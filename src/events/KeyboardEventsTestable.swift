@@ -25,8 +25,6 @@ enum DismissalInput {
             cancel()
             return false
         }
-        // The gate takes no focus, so AltTab can be the app receiving the Escape meant to close it.
-        if event.type == .keyDown && event.keyCode == kVK_Escape { Day15HardGatePopover.dismissOnEscape() }
         Logger.debug { "discarded key during switcher dismissal" }
         return true
     }
@@ -36,17 +34,6 @@ enum DismissalInput {
 func handleKeyboardEvent(_ globalId: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?,
                          _ modifiers: NSEvent.ModifierFlags?, _ isARepeat: Bool, _ event: NSEvent? = nil,
                          _ recordedHoldRelease: Bool = false) -> Bool {
-    // The Escape absorption tap can consume the key before NSEvent dismissal monitors see it.
-    if keyCode == UInt32(kVK_Escape) { Day15HardGatePopover.dismissOnEscape() }
-    if let event, shouldAbsorbSearchEditingKeyDown(event) {
-        switch TilesView.handleSearchEditingKeyDown(event) {
-        case .handled: return true
-        case .passToField:
-            TilesView.giveTheFieldTheCaretNow()
-            return false
-        case .passToShortcuts: break
-        }
-    }
     logKeyboardEvent(globalId, shortcutState, keyCode, modifiers, isARepeat)
     let someShortcutTriggered = triggerMatchingShortcuts(globalId, shortcutState, keyCode, modifiers,
                                                           isARepeat, recordedHoldRelease)
@@ -79,13 +66,6 @@ private func settleLostHoldRelease(_ recordedHoldRelease: Bool = false) {
     guard let session = SwitcherSession.current else { return }
     ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", session.shortcutIndex)]?
         .settleLostRelease(recordedHoldRelease)
-}
-
-private func shouldAbsorbSearchEditingKeyDown(_ event: NSEvent?) -> Bool {
-    guard let event, event.type == .keyDown, SwitcherSession.isActive, TilesPanel.shared.isKeyWindow, TilesView.isSearchEditing else {
-        return false
-    }
-    return true
 }
 
 private func triggerMatchingShortcuts(_ globalId: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?,

@@ -172,7 +172,7 @@ class WindowServerEvents {
     /// to synchronously query the window list before handing back the keyboard.
     /// The panel IDs cover creation before inventory admission; unknown owners remain conservative.
     private static func missionControlSurfaceChanged(_ wid: CGWindowID) {
-        guard wid != TilesPanel.windowIdSnapshot, wid != PreviewPanel.windowId,
+        guard wid != TilesPanel.windowIdSnapshot,
               WindowSurfaceInventory.raw(wid)?.pid != getpid() else { return }
         MissionControl.surfacesChanged()
     }

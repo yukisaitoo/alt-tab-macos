@@ -9,7 +9,6 @@ import XCTest
 ///   - InitialPick (A): first call after the switcher opens (`selectedTarget == nil`)
 ///   - PreserveTarget (B): list reorders but the user's chosen tile stays selected (#5665)
 ///   - TargetRemoved (C): user's window closed / filtered out
-///   - SearchMode (D): search filter / clear interactions
 ///   - EdgeCases (E): corruption, single-window flips, multi-step sequences
 final class SelectionResolverTests: XCTestCase {
 
@@ -33,8 +32,6 @@ final class SelectionResolverTests: XCTestCase {
                        // defaults to true so the existing target-preservation cases read as what they model:
                        // a target the USER picked. The default-selection cases pass false explicitly.
                        userPickedSelection: Bool = true,
-                       restoreDefaultOnSearchClear: Bool = false,
-                       bestMatchOnSearchChange: Bool = false,
                        // defaults to "the list is the length it was at the summon", i.e. nothing arrived —
                        // the cases about a window appearing behind the switcher pass the shorter count.
                        visibleCountAtSummon: Int? = nil,
@@ -47,8 +44,6 @@ final class SelectionResolverTests: XCTestCase {
                         useLastFocusedRule: useLastFocusedRule,
                         visibleCountAtSummon: visibleCountAtSummon ?? list.filter { $0.visible }.count,
                         userPickedSelection: userPickedSelection,
-                        restoreDefaultOnSearchClear: restoreDefaultOnSearchClear,
-                        bestMatchOnSearchChange: bestMatchOnSearchChange,
                         currentWindowIsDrawn: currentWindowIsDrawn)
     }
 
@@ -87,7 +82,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(1))
     }
 
-    /// A6. All windows filtered out (e.g. by search). Same as A1 — empty visible list.
+    /// A6. All windows filtered out. Same as A1 — empty visible list.
     func testInitialPickAllInvisible() {
         let list = [w("a", visible: false), w("b", visible: false), w("c", visible: false)]
         let i = inputs(list: list)
@@ -267,8 +262,8 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
-    /// C2. Target still in `list` but filtered out by `visible == false` (e.g. search match miss
-    /// or app went to a non-visible space). Same flow as C1 — target lookup excludes invisible.
+    /// C2. Target still in `list` but filtered out by `visible == false` (e.g. its app went to a
+    /// non-visible Space). Same flow as C1 — target lookup excludes invisible.
     func testTargetBecameInvisible() {
         let list = [w("a"), w("b", visible: false), w("c")]
         let i = inputs(list: list, selectedIndex: 1, selectedTarget: "b")
@@ -340,33 +335,6 @@ final class SelectionResolverTests: XCTestCase {
     func testActionHeirIgnoredForAnotherTarget() {
         var i = inputs(list: [w("A2"), w("X"), w("B")], selectedIndex: 2, selectedTarget: "Y")
         i.removalFallback = SelectionResolver.removalFallback([w("X"), w("A1"), w("A2"), w("B")], target: "A1", tabSiblings: [])
-        XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
-    }
-
-    // MARK: - D. Search-mode interactions
-
-    /// D1. User types a search query that produces a new best match — jump to firstVisible.
-    func testSearchBestMatchOnSearchChange() {
-        let list = [w("a", visible: false), w("b"), w("c")]
-        let i = inputs(list: list, selectedIndex: 0, selectedTarget: "a",
-                       bestMatchOnSearchChange: true)
-        XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
-    }
-
-    /// D2. User cleared a non-empty search query — restore the default initial pick.
-    func testSearchRestoreDefaultOnClear() {
-        let list = [w("a"), w("b"), w("c")]
-        let i = inputs(list: list, selectedIndex: 0, selectedTarget: "a",
-                       restoreDefaultOnSearchClear: true)
-        // Same flow as A3 — default rules, picks index 1.
-        XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(1))
-    }
-
-    /// D3. Target preservation works the same whether or not search is active — the resolver has no
-    /// search-empty branch, and this pins that it never grows one.
-    func testTargetPreservedInSearchMode() {
-        let list = [w("p", focusOrder: 0), w("a", focusOrder: 1), w("b", focusOrder: 2)]
-        let i = inputs(list: list, selectedIndex: 2, selectedTarget: "b")
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
     }
 
@@ -471,14 +439,6 @@ final class SelectionResolverTests: XCTestCase {
         let filtered = inputs(list: list, useLastFocusedRule: true, currentWindowIsDrawn: false)
         XCTAssertEqual(SelectionResolver.decide(drawn), .resetThenSelect(1))
         XCTAssertEqual(SelectionResolver.decide(filtered), .resetThenSelect(1))
-    }
-
-    /// F10. Clearing a search query restores the default pick, and the restored default is the #5941 one.
-    func testSearchRestoreDefaultOnClearHonorsTheFilteredOutCurrentWindow() {
-        let list = [w("C1"), w("C2"), w("C3")]
-        let i = inputs(list: list, selectedIndex: 2, selectedTarget: "C3",
-                       restoreDefaultOnSearchClear: true, currentWindowIsDrawn: false)
-        XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(0))
     }
 
     /// F11. Once the USER has moved the selection it is a commitment, followed by id however the list

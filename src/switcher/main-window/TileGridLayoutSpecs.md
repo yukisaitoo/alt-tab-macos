@@ -45,14 +45,9 @@ frame's origin is one tile width before it.
   panel rather than under the middle of the tiles.
 - **RTL origins are translated from the maximum layout width into the final viewport before centering.**
   A short row must remain fully visible when the panel shrinks. The document is at least as wide as the
-  viewport, including the search field's minimum width, so centered tiles stay inside its bounds.
+  viewport, including the panel's minimum width, so centered tiles stay inside its bounds.
   `testShortRtlRowRemainsInsideTheShrunkenViewport` and
   `testRtlSearchMinimumWidthKeepsTheShortRowCenteredAndVisible` pin both cases.
-- **The auto size takes the first that fits, and the last one regardless.** `firstSizeThatFits` walks
-  large → medium → small and stops at the first whose grid is no taller than the space available; if none
-  fit, the smallest is used anyway. The measurement is a closure because the production caller has to apply
-  the size to `Appearance` before it can measure it — which means the appearance is left on the size that is
-  returned, and the closure is called once per candidate up to and including that one.
 
 ---
 
@@ -90,10 +85,3 @@ Mirrors `TileGridLayoutTests.swift` 1:1.
 - **testAShortRowIsCentered** — a half-empty last row is offset by half the slack, rounded away from zero.
 - **testAnEmptyRowGetsNoOffset** — the empty row 0 left by an oversized first tile.
 - **testARowWiderThanTheSpaceIsNotPulledBack** — the offset is clamped at zero, never negative.
-
-### F. The auto size
-- **testAutoTakesTheFirstSizeThatFits** — large is measured first and kept when its grid fits.
-- **testAutoFallsThroughToTheNextSize** — large does not fit, medium does; both are measured, small is not.
-- **testAutoKeepsTheSmallestWhenNothingFits** — every candidate is measured and the last one is returned.
-- **testAutoMeasuresEachCandidateExactlyOnce** — the measurement has side effects in production
-  (`Appearance.applySize`), so the call order and count are part of the contract.

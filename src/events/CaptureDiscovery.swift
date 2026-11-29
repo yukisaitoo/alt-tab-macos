@@ -2,7 +2,6 @@ import Foundation
 
 struct CaptureDiscoveryKey: Hashable {
     let wid: UInt32
-    let fullRes: Bool
 }
 
 /// Caller holds the discovery lock. A snapshot covers the keys present when its request started.

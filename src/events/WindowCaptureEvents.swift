@@ -27,7 +27,6 @@ class WindowCaptureScreenshots {
         let size: CGSize
         let scaleFactor: CGFloat
         let isFullscreen: Bool
-        let fullRes: Bool
         /// top-left global, like `Window.position`; nil when AX hasn't reported the position
         let frame: CGRect?
         let pid: pid_t
@@ -43,9 +42,8 @@ class WindowCaptureScreenshots {
         let prioritized: Bool
     }
 
-    /// `fullRes: false` = thumbnail-scale captures, delivered to `Window.thumbnail`.
-    /// `fullRes: true` = full-resolution Preview frames, delivered to the session's capped cache (#5861).
-    static func oneTimeScreenshots(_ windowsToScreenshot: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil, fullRes: Bool = false) {
+    /// Thumbnail-scale captures, delivered to `Window.thumbnail`.
+    static func oneTimeScreenshots(_ windowsToScreenshot: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil) {
         // Snapshot Window state on the main thread before hopping to screenshotsQueue. Windows.byWindowId,
         // Window.size, Window.screenId, Screens.all, and NSScreen.preferred are plain (lock-free) dictionaries
         // and mutable properties touched only on main; reading them from screenshotsQueue (8-way concurrent)
@@ -58,7 +56,7 @@ class WindowCaptureScreenshots {
             guard let wid = window.cgWindowId, let size = window.size else { continue }
             let scaleFactor = WindowThumbnails.captureScaleFactor(window)
             requests[wid] = CaptureRequest(window: window, size: size, scaleFactor: scaleFactor,
-                isFullscreen: window.isFullscreen, fullRes: fullRes,
+                isFullscreen: window.isFullscreen,
                 frame: window.position.map { CGRect(origin: $0, size: size) }, pid: window.application.pid,
                 childCandidates: candidatesByPid[window.application.pid] ?? [])
         }
@@ -106,7 +104,7 @@ class WindowCaptureScreenshots {
         shareableContentLock.lock()
         for wid in notCachedWindows {
             guard let request = requests[wid] else { continue }
-            let key = CaptureDiscoveryKey(wid: wid, fullRes: request.fullRes)
+            let key = CaptureDiscoveryKey(wid: wid)
             let next = PendingCapture(request: request, source: source, prioritized: prioritized.contains(wid))
             dropped += shareableCaptures.insert(key, next, prioritized: next.prioritized, merge: merge)
         }
@@ -205,14 +203,11 @@ class WindowCaptureScreenshots {
 
     private static func oneTimeCapture(_ scWindow: SCWindow, _ request: CaptureRequest, _ source: RefreshCausedBy, _ isPrioritized: Bool = false) {
         let scaleFactor = request.scaleFactor
-        // distinct key per resolution: a preview fetch must not be coalesced away by the thumbnail
-        // capture of the same window submitted milliseconds earlier at show time
-        let keyPrefix = request.fullRes ? "preview" : "capture"
         // [weak window] avoids keeping a closed Window alive while the capture is queued or in-flight with the OS
-        Applications.screenshotThrottler.throttleOrProceed(key: "\(keyPrefix)-wid-\(scWindow.windowID)", queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window = request.window] in
+        Applications.screenshotThrottler.throttleOrProceed(key: "capture-wid-\(scWindow.windowID)", queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window = request.window] in
             guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, let window else { return }
             let area = captureArea(request, scWindow.windowID)
-            let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, scaleFactor, request.fullRes)
+            let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, scaleFactor)
             let filter = SCContentFilter(desktopIndependentWindow: scWindow)
             // These APIs return before the OS answers, so `screenshotsQueue` cannot bound their concurrency.
             // The gate limits bursts that can wedge replayd machine-wide (#5861).
@@ -229,19 +224,18 @@ class WindowCaptureScreenshots {
                 // churn leaks WindowServer memory until the session is force-logged-out (#5786), and the per-call
                 // replayd attribution work can wedge screenshots machine-wide under bursts (#5861). captureScreenshot
                 // avoids the churn but fails (SCStreamError -3811) on fullscreen windows whose Space is inactive, so
-                // that one case stays on captureSampleBuffer. Its CGImage copy (vs a shared IOSurface) is acceptable
-                // even at full resolution now that Preview frames are fetched lazily, a few per session (#5861).
+                // that one case stays on captureSampleBuffer.
                 if #available(macOS 26.0, *), !request.isFullscreen {
-                    captureScreenshot(filter, config, window, source, request.fullRes, area, finish)
+                    captureScreenshot(filter, config, window, source, area, finish)
                 } else {
-                    captureSampleBuffer(filter, config, window, source, request.fullRes, area, finish)
+                    captureSampleBuffer(filter, config, window, source, area, finish)
                 }
             }
         }
     }
 
     @available(macOS 26.0, *)
-    private static func captureScreenshot(_ filter: SCContentFilter, _ streamConfig: SCStreamConfiguration, _ window: Window, _ source: RefreshCausedBy, _ fullRes: Bool, _ area: CGRect?, _ finish: @escaping () -> Void) {
+    private static func captureScreenshot(_ filter: SCContentFilter, _ streamConfig: SCStreamConfiguration, _ window: Window, _ source: RefreshCausedBy, _ area: CGRect?, _ finish: @escaping () -> Void) {
         let config = SCScreenshotConfiguration()
         config.width = streamConfig.width
         config.height = streamConfig.height
@@ -254,38 +248,25 @@ class WindowCaptureScreenshots {
             // fullscreen transition, and the next refresh re-routes it. Retrying here would silently reintroduce
             // the stream churn this path exists to avoid, and would hide new failure modes from the logs.
             guard let cgImage = output?.sdrImage, error == nil else { Logger.error { "\(window.debugId) \(output == nil) \(error)" }; return }
-            deliver(window, source, .cgImage(cgImage), fullRes, area)
+            deliver(window, source, .cgImage(cgImage), area)
         }
     }
 
-    private static func captureSampleBuffer(_ filter: SCContentFilter, _ config: SCStreamConfiguration, _ window: Window, _ source: RefreshCausedBy, _ fullRes: Bool, _ area: CGRect?, _ finish: @escaping () -> Void) {
+    private static func captureSampleBuffer(_ filter: SCContentFilter, _ config: SCStreamConfiguration, _ window: Window, _ source: RefreshCausedBy, _ area: CGRect?, _ finish: @escaping () -> Void) {
         SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config) { [weak window] sampleBuffer, error in
             finish()
             guard let window else { return }
             guard let sampleBuffer, error == nil else { Logger.error { "\(window.debugId) \(sampleBuffer == nil) \(error)" }; return }
             guard let pixelBuffer = sampleBuffer.pixelBuffer() ?? sampleBuffer.imageBuffer else { Logger.error { "\(window.debugId) no pixelBuffer" }; return }
-            deliver(window, source, .pixelBuffer(pixelBuffer), fullRes, area)
+            deliver(window, source, .pixelBuffer(pixelBuffer), area)
         }
     }
 
-    private static func deliver(_ window: Window, _ source: RefreshCausedBy, _ contents: CALayerContents, _ fullRes: Bool, _ area: CGRect?) {
+    private static func deliver(_ window: Window, _ source: RefreshCausedBy, _ contents: CALayerContents, _ area: CGRect?) {
         guard source != .refreshOnlyThumbnailsAfterShowUi || SwitcherSession.isActive else { return }
         DispatchQueue.main.async { [weak window] in
             guard let window, source != .refreshOnlyThumbnailsAfterShowUi || SwitcherSession.isActive else { return }
-            if fullRes {
-                // full-res Preview frames go to the session's capped cache, not Window.thumbnail, so they
-                // are released when the session ends; swap the sharp frame in if it's the one being previewed
-                guard let session = SwitcherSession.current, let wid = window.cgWindowId else { return }
-                // a mid-animation frame is refused here too; leaving the cache empty makes the next selection
-                // move re-fetch it, and the thumbnail stands in as the Preview's placeholder meanwhile
-                guard !WindowThumbnails.isPartialFrame(window, contents, fullRes: true) else { return }
-                session.storePreviewFrame(wid, contents, area)
-                if let area = area ?? window.frame {
-                    PreviewPanel.updateIfShowing(wid, contents, area)
-                }
-            } else {
-                window.refreshThumbnail(contents, area)
-            }
+            window.refreshThumbnail(contents, area)
         }
     }
 }
@@ -333,16 +314,16 @@ class WindowCaptureScreenshotsPrivateApi {
 extension SCStreamConfiguration {
     // size/scaleFactor are snapshotted on the main thread by the caller; we do not touch Window state here
     // (Window properties are mutated on main and would race with this background work).
-    static func forWindow(_ size: CGSize, _ scaleFactor: CGFloat, _ fullRes: Bool) -> SCStreamConfiguration {
+    static func forWindow(_ size: CGSize, _ scaleFactor: CGFloat) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        config.setWindowSize(size, scaleFactor, fullRes)
+        config.setWindowSize(size, scaleFactor)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
         return config
     }
 
-    private func setWindowSize(_ size: CGSize, _ scaleFactor: CGFloat, _ fullRes: Bool) {
-        guard let pixels = WindowThumbnails.capturePixelSize(size, scaleFactor, fullRes) else { return }
+    private func setWindowSize(_ size: CGSize, _ scaleFactor: CGFloat) {
+        guard let pixels = WindowThumbnails.capturePixelSize(size, scaleFactor) else { return }
         width = Int(pixels.width)
         height = Int(pixels.height)
     }

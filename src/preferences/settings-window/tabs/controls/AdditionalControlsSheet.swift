@@ -10,13 +10,12 @@ class AdditionalControlsSheet: SheetWindow {
     private static let labelVim = NSLocalizedString("Select windows using vim keys", comment: "")
     private static let labelMouse = NSLocalizedString("Select windows on mouse hover", comment: "")
     private static let labelCursorFollow = NSLocalizedString("Cursor follows focus", comment: "")
-    private static let labelTrackpad = NSLocalizedString("Trackpad haptic feedback", comment: "")
 
     /// Pre-build search index for the open-button. See `SettingsSearchIndex.sheetSearchableStrings`.
     static let searchableStrings: [String] = [
         title, titleMiscellaneous,
         labelArrows, labelVim, labelMouse,
-        labelCursorFollow, labelTrackpad,
+        labelCursorFollow,
     ] + CursorFollowFocus.allCases.map { $0.localizedString }
 
     override func makeContentView() -> NSView {
@@ -28,8 +27,6 @@ class AdditionalControlsSheet: SheetWindow {
             rightViews: [LabelAndControl.makeSwitch("mouseHoverEnabled")])
         let enableCursorFollowFocus = TableGroupView.Row(leftTitle: Self.labelCursorFollow,
             rightViews: [LabelAndControl.makeDropdown("cursorFollowFocus", CursorFollowFocus.allCases)])
-        let enableTrackpadHapticFeedback = TableGroupView.Row(leftTitle: Self.labelTrackpad,
-            rightViews: [LabelAndControl.makeSwitch("trackpadHapticFeedbackEnabled")])
         ControlsTab.arrowKeysCheckbox = enableArrows.rightViews[0] as? Switch
         ControlsTab.vimKeysCheckbox = enableVimKeys.rightViews[0] as? Switch
         ControlsTab.arrowKeysEnabledCallback(ControlsTab.arrowKeysCheckbox)
@@ -40,7 +37,6 @@ class AdditionalControlsSheet: SheetWindow {
         _ = table1.addRow(enableMouse)
         let table2 = TableGroupView(title: Self.titleMiscellaneous, width: SheetWindow.width)
         _ = table2.addRow(enableCursorFollowFocus)
-        _ = table2.addRow(enableTrackpadHapticFeedback)
         let view = TableGroupSetView(originalViews: [table1, table2], padding: 0)
         return view
     }

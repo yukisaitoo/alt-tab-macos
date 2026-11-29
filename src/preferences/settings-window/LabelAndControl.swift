@@ -62,50 +62,6 @@ class ClickHoverImageView: MouseHoverView {
 class LabelAndControl: NSObject {
     private static let overrideSymbolButtonSize = CGFloat(20)
 
-    static func makeImageRadioButtons(_ rawName: String,
-                                      _ macroPreferences: [ImageMacroPreference],
-                                      extraAction: ActionClosure? = nil,
-                                      buttonSpacing: CGFloat = 15,
-                                      proGatedIndices: Set<Int> = []) -> NSStackView {
-        SettingsSearchIndex.registerStrings(macroPreferences.map { $0.localizedString })
-        let buttonViews = macroPreferences.enumerated().map { (index, preference) -> ImageTextButtonView in
-            let state: NSControl.StateValue = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences) == index ? .on : .off
-            let buttonView = ImageTextButtonView(title: preference.localizedString, rawName: rawName, image: preference.image, state: state)
-            buttonView.onClick = { [weak buttonView] control in
-                guard let buttonView else { return }
-                let siblings = (buttonView.superview as? NSStackView)?.arrangedSubviews.compactMap { $0 as? ImageTextButtonView } ?? []
-                if LicenseManager.shared.isProLocked && proGatedIndices.contains(index) {
-                    // Snap the radio group back to the stored value and bounce to the upgrade tab.
-                    let storedIndex = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences)
-                    siblings.enumerated().forEach { (i, b) in b.state = (i == storedIndex) ? .on : .off }
-                    UpgradeTab.navigateToUpgradeTab(for: .styles)
-                    return
-                }
-                siblings.enumerated().forEach { (i, otherButtonView) in
-                    if otherButtonView != buttonView {
-                        otherButtonView.state = i == index ? .on : .off
-                    }
-                }
-                controlWasChanged(buttonView.button, String(index))
-                extraAction?(buttonView.button)
-            }
-            return buttonView
-        }
-        let view = NSStackView(views: buttonViews)
-        view.orientation = .horizontal
-        view.distribution = .fillEqually
-        view.spacing = buttonSpacing
-        view.alignment = .centerY
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        buttonViews.forEach {
-            $0.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            $0.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        return view
-    }
-
     static func makeLabelWithRecorder(_ labelText: String, _ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true, labelPosition: LabelPosition = .leftWithSeparator) -> [NSView] {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
         let views = makeLabelWithProvidedControl(labelText, rawName, input, labelPosition: labelPosition, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })

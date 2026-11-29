@@ -77,7 +77,6 @@ class TileFontIconView: NSView {
         static let maxTextHeight = CGFloat(18)
         static let horizontalPaddingRatio = CGFloat(0.10)
         static let minHorizontalPadding = CGFloat(2)
-        static let appIconsMinRectWidthRatio = CGFloat(1.35)
         static let maxDigits = 4
     }
 
@@ -224,11 +223,7 @@ class TileFontIconView: NSView {
 
     private func badgeFrameSize(textWidth: CGFloat, text: String) -> NSSize {
         let height = badgeContainerHeight
-        var width = max(height, textWidth + badgeHorizontalPadding * 2)
-        if Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .appIcons, text.count > 1 {
-            let minRectWidth = (height * BadgeSizing.appIconsMinRectWidthRatio).rounded(.up)
-            width = max(width, minRectWidth)
-        }
+        let width = max(height, textWidth + badgeHorizontalPadding * 2)
         return NSSize(width: ceil(width), height: ceil(height))
     }
 

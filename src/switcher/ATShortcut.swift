@@ -44,8 +44,7 @@ class ATShortcut {
         let session = SwitcherSession.current
         let holdModifiersCleaned = ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", session?.shortcutIndex ?? 0)]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         let shortcutModifiersCleaned = shortcut.carbonModifierFlags.cleaned()
-        // The match decision (incl. the search-editing gate for modifier-only shortcuts like
-        // previousWindow = ⇧) is a pure kernel so its branch order is unit-tested; see
+        // The match decision is a pure kernel so its branch order is unit-tested; see
         // `ShortcutModifierResolverTests`. This stays a thin adapter that gathers the inputs.
         return ShortcutModifierResolver.matches(
             eventModifiers: modifiers.cleaned(),
@@ -53,10 +52,7 @@ class ATShortcut {
             holdModifiers: holdModifiersCleaned,
             isHoldShortcut: id.hasPrefix("holdShortcut"),
             isNextWindowShortcut: id.hasPrefix("nextWindowShortcut"),
-            sessionActive: session != nil,
-            isModifierOnly: shortcut.keyCode == .none,
-            isSearchEditing: TilesView.isSearchEditing,
-            shortcutHasCommandModifier: (shortcutModifiersCleaned & (UInt32(cmdKey) | UInt32(controlKey))) != 0)
+            sessionActive: session != nil)
     }
 
     func shouldTrigger() -> Bool {

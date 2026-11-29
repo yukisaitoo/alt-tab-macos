@@ -1,2 +1,2 @@
-#import "AppCenterApplication.h"
+#import "ExceptionGuardApplication.h"
 #import "ObjCExceptionCatcher.h"

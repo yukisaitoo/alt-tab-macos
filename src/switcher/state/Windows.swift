@@ -46,44 +46,16 @@ class Windows {
     }
     private static var surfaceRetirements = [SurfaceRetirement]()
     private static var lastWindowActivityType = WindowActivityType.none
-    private static var shouldSelectBestMatchOnSearchChange = false
-    private static var shouldRestoreDefaultSelectionOnSearchClear = false
 
     static func shouldDisplay(_ window: Window) -> Bool {
-        window.shouldShowTheUser && Search.matches(window, query: (SwitcherSession.current?.searchQuery ?? ""))
-    }
-
-    static func updateSearchQuery(_ query: String) {
-        let previousTrimmedQuery = Search.normalizedQuery(SwitcherSession.current?.searchQuery ?? "")
-        let newTrimmedQuery = Search.normalizedQuery(query)
-        SwitcherSession.current?.searchQuery = query
-        guard let session = SwitcherSession.current else {
-            shouldSelectBestMatchOnSearchChange = false
-            shouldRestoreDefaultSelectionOnSearchClear = false
-            sort()
-            return
-        }
-        if previousTrimmedQuery != newTrimmedQuery {
-            if newTrimmedQuery.isEmpty {
-                shouldRestoreDefaultSelectionOnSearchClear = !previousTrimmedQuery.isEmpty
-                shouldSelectBestMatchOnSearchChange = false
-            } else {
-                shouldSelectBestMatchOnSearchChange = true
-                shouldRestoreDefaultSelectionOnSearchClear = false
-                session.hoveredIndex = nil
-                session.hoveredTarget = nil
-            }
-        }
-        sort()
+        window.shouldShowTheUser
     }
 
     static func voiceOverWindow(_ windowIndex: Int = (SwitcherSession.current?.selectedIndex ?? 0)) {
         guard SwitcherSession.isActive && TilesPanel.shared.isKeyWindow else { return }
-        if TilesView.isSearchEditing { return }
         // it seems that sometimes makeFirstResponder is called before the view is visible
         // and it creates a delay in showing the main window; calling it with some delay seems to work around this
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10)) {
-            if TilesView.isSearchEditing { return }
             let window = TilesView.recycledViews[windowIndex]
             if window.window_ != nil && window.window != nil {
                 TilesPanel.shared.makeFirstResponder(window)
@@ -252,8 +224,6 @@ class Windows {
         let inputs = selectionInputs(session)
         let decision = SelectionResolver.decide(inputs)
         Logger.debug { "select decide=\(decision) fromTarget=\(session.selectedTarget ?? "nil") sel=\(session.selectedIndex)" }
-        shouldRestoreDefaultSelectionOnSearchClear = false
-        shouldSelectBestMatchOnSearchChange = false
         applySelectionDecision(decision, session: session)
         reanchorHover(session)
     }
@@ -283,8 +253,6 @@ class Windows {
                 && Preferences.windowOrder[session.shortcutIndex] != .recentlyFocused,
             visibleCountAtSummon: visibleCountAtSummon,
             userPickedSelection: session.userPickedSelection,
-            restoreDefaultOnSearchClear: shouldRestoreDefaultSelectionOnSearchClear,
-            bestMatchOnSearchChange: shouldSelectBestMatchOnSearchChange,
             currentWindowIsDrawn: currentWindowIsDrawn(),
             removalFallback: session.removalFallback)
     }
@@ -387,7 +355,6 @@ class Windows {
         var index: Int?
         if fromMouse {
             session.userPickedSelection = true
-            session.searchDiscovery.lastNavigationAt = ProcessInfo.processInfo.systemUptime
         }
         if fromMouse && (newIndex != session.hoveredIndex || lastWindowActivityType == .focus) {
             let oldIndex = session.hoveredIndex
@@ -402,8 +369,8 @@ class Windows {
         if !fromMouse && !fromRefresh {
             TilesView.thumbnailOverView.resetHoveredWindow()
         }
-        // Search can replace the best match at the same index. Its identity must still move so the
-        // Preview fetches the new filtered neighborhood instead of treating the previous match as selected.
+        // The window at the same index can change. Its identity must still move so the selection follows
+        // the new window instead of treating the previous one as selected.
         if (!fromMouse || Preferences.mouseHoverEnabled)
                && (newIndex != session.selectedIndex || session.selectedTarget != newWindow.id || lastWindowActivityType == .hover) {
             let oldIndex = session.selectedIndex
@@ -411,8 +378,6 @@ class Windows {
             session.selectedIndex = newIndex
             session.selectedTarget = newWindow.id
             TilesView.highlight(oldIndex)
-            WindowThumbnails.previewSelectedIfNeeded()
-            WindowThumbnails.fetchPreviewFrames()
             index = session.selectedIndex
             lastWindowActivityType = .focus
         }
@@ -536,36 +501,23 @@ class Windows {
     }
 
     private static func sort() {
-        // Raw, as `shouldDisplay` passes it: smart-case reads its uppercase letters, and `Search` caches per raw query.
-        let query = SwitcherSession.current?.searchQuery ?? ""
-        let normalizedQuery = Search.normalizedQuery(query)
         let shortcutIndex = (SwitcherSession.current?.shortcutIndex ?? 0)
         // Hoisted once per sort: locals are captured by the comparator closure so each of the
         // O(n log n) comparisons reads them directly.
-        let searchActive = !normalizedQuery.isEmpty
         let windowlessAtEnd = Preferences.showWindowlessApps(shortcutIndex) == .showAtTheEnd
         let hiddenAtEnd = Preferences.showHiddenWindows(shortcutIndex) == .showAtTheEnd
         let minimizedAtEnd = Preferences.showMinimizedWindows(shortcutIndex) == .showAtTheEnd
         let sortType = orderSortType(Preferences.windowOrder(shortcutIndex))
-        // Precompute each window's ordering facts once (O(n) Search calls), then sort on the snapshots.
-        let facts = Dictionary(uniqueKeysWithValues: list.map { (ObjectIdentifier($0), orderWindow($0, query, searchActive)) })
+        // Precompute each window's ordering facts once, then sort on the snapshots.
+        let facts = Dictionary(uniqueKeysWithValues: list.map { (ObjectIdentifier($0), OrderWindow(state: $0.state, app: $0.application.state)) })
         list.sort {
             WindowOrderResolver.isOrderedBefore(
                 facts[ObjectIdentifier($0)]!, facts[ObjectIdentifier($1)]!,
-                searchActive: searchActive,
                 windowlessAtEnd: windowlessAtEnd,
                 hiddenAtEnd: hiddenAtEnd,
                 minimizedAtEnd: minimizedAtEnd,
                 sortType: sortType)
         }
-    }
-
-    private static func orderWindow(_ window: Window, _ query: String, _ searchActive: Bool) -> OrderWindow {
-        OrderWindow(
-            state: window.state,
-            app: window.application.state,
-            searchMatches: searchActive ? Search.matches(window, query: query) : false,
-            searchRelevance: searchActive ? Search.relevance(for: window, query: query) : 0)
     }
 
     private static func orderSortType(_ p: WindowOrderPreference) -> OrderSortType {
@@ -851,12 +803,6 @@ class Windows {
                 view.thumbnail.releaseImage()
                 view.appIcon.releaseImage()
                 view.window_ = nil
-            }
-        }
-        // Same for PreviewPanel: if the previewed window is being removed, drop its IOSurface.
-        for w in windows {
-            if let wid = w.cgWindowId {
-                PreviewPanel.clearIfShowing(wid)
             }
         }
         for w in windows {

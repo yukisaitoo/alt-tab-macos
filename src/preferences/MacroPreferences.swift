@@ -1,131 +1,11 @@
-enum MenubarIconPreference: CaseIterable, MacroPreference {
-    // Persisted indices and menubar-N.pdf assets share this order; preserve it across icon redesigns.
-    case outlined
-    case filled
-    case colored
-    case legacyOutlined
-    case legacyFilled
-    case legacyColored
-
-    var isTemplate: Bool { self != .colored && self != .legacyColored }
-
-    var localizedString: LocalizedString {
-        switch self {
-            // NSPopUpButton requires unique titles, including the image-only choices.
-            case .outlined: return " "
-            case .filled: return " "
-            case .colored: return " "
-            case .legacyOutlined: return "  "
-            case .legacyFilled: return "  "
-            case .legacyColored: return "  "
-        }
-    }
-}
-
-enum GesturePreference: CaseIterable, MacroPreference {
-    case disabled
-    case threeFingerHorizontalSwipe
-    case threeFingerVerticalSwipe
-    case fourFingerHorizontalSwipe
-    case fourFingerVerticalSwipe
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .disabled: return NSLocalizedString("Disabled", comment: "")
-            case .threeFingerHorizontalSwipe: return NSLocalizedString("3-finger Horizontal Swipe", comment: "")
-            case .threeFingerVerticalSwipe: return NSLocalizedString("3-finger Vertical Swipe", comment: "")
-            case .fourFingerHorizontalSwipe: return NSLocalizedString("4-finger Horizontal Swipe", comment: "")
-            case .fourFingerVerticalSwipe: return NSLocalizedString("4-finger Vertical Swipe", comment: "")
-        }
-    }
-
-    func isHorizontal() -> Bool {
-        return self == .threeFingerHorizontalSwipe || self == .fourFingerHorizontalSwipe
-    }
-
-    func isThreeFinger() -> Bool {
-        return self == .threeFingerHorizontalSwipe || self == .threeFingerVerticalSwipe
-    }
-}
-
-enum LanguagePreference: CaseIterable, MacroPreference {
-    case systemDefault
-    case indonesian
-    case german
-    case english
-    case spanish
-    case french
-    case italian
-    case dutch
-    case polish
-    case portugueseBrasil
-    case swedish
-    case vietnamese
-    case turkish
-    case russian
-    case hebrew
-    case arabic
-    case thai
-    case japanese
-    case chineseSimplified
-    case chineseTraditional
-    case chineseHongKong
-    case korean
-
-    private static let metadata: [LanguagePreference: (name: String, code: String?)] = [
-        .systemDefault: (NSLocalizedString("System Default", comment: ""), nil),
-        .arabic: ("العربية", "ar"),
-        .german: ("Deutsch", "de"),
-        .english: ("English", "en"),
-        .spanish: ("Español", "es"),
-        .hebrew: ("עִבְרִית", "he"),
-        .french: ("Français", "fr"),
-        .indonesian: ("Bahasa Indonesia", "id"),
-        .italian: ("Italiano", "it"),
-        .japanese: ("日本語", "ja"),
-        .korean: ("한국어", "ko"),
-        .dutch: ("Nederlands", "nl"),
-        .polish: ("Polski", "pl"),
-        .portugueseBrasil: ("Português (Brasil)", "pt-BR"),
-        .russian: ("Русский", "ru"),
-        .swedish: ("Svenska", "sv"),
-        .thai: ("ภาษาไทย", "th"),
-        .turkish: ("Türkçe", "tr"),
-        .vietnamese: ("Tiếng Việt", "vi"),
-        .chineseSimplified: ("简体中文", "zh-CN"),
-        .chineseTraditional: ("繁體中文", "zh-TW"),
-        .chineseHongKong: ("繁體中文 (香港)", "zh-HK"),
-    ]
-
-    var localizedString: String {
-        Self.metadata[self]!.name
-    }
-
-    var appleLanguageCode: String? {
-        Self.metadata[self]!.code
-    }
-
-    /// AppKit resolves which `.lproj` the app loads from `AppleLanguages` at launch, so writing it
-    /// only takes effect after a restart. `.systemDefault` means removing the key, not writing one.
-    func applyToAppleLanguages() {
-        if self == .systemDefault {
-            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
-        } else {
-            UserDefaults.standard.set([appleLanguageCode!], forKey: "AppleLanguages")
-        }
-    }
-}
-
 enum ShortcutStylePreference: CaseIterable, SfSymbolMacroPreference {
     case focusOnRelease
     case doNothingOnRelease
-    case searchOnRelease
 
     var localizedString: LocalizedString {
         switch self {
             case .focusOnRelease: return NSLocalizedString("Focus", comment: "")
             case .doNothingOnRelease: return NSLocalizedString("Hold", comment: "")
-            case .searchOnRelease: return NSLocalizedString("Search", comment: "")
         }
     }
 
@@ -133,7 +13,6 @@ enum ShortcutStylePreference: CaseIterable, SfSymbolMacroPreference {
         switch self {
             case .focusOnRelease: return .cursorarrowRays
             case .doNothingOnRelease: return .pauseRectangle
-            case .searchOnRelease: return .magnifyingglass
         }
     }
 }
@@ -304,42 +183,16 @@ enum ShowTitlesPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum AppearanceStylePreference: CaseIterable, ImageMacroPreference {
-    case thumbnails
-    case appIcons
-    case titles
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .thumbnails: return NSLocalizedString("Thumbnails", comment: "")
-            case .appIcons: return NSLocalizedString("App Icons", comment: "")
-            case .titles: return NSLocalizedString("Titles", comment: "")
-        }
-    }
-
-    var image: WidthHeightImage {
-        let width = CGFloat(150)
-        let height = width / 1.6
-        switch self {
-            case .thumbnails: return WidthHeightImage(width: width, height: height, name: "thumbnails")
-            case .appIcons: return WidthHeightImage(width: width, height: height, name: "app_icons")
-            case .titles: return WidthHeightImage(width: width, height: height, name: "titles")
-        }
-    }
-}
-
 enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
     case small
     case medium
     case large
-    case auto
 
     var localizedString: LocalizedString {
         switch self {
             case .small: return NSLocalizedString("Small", comment: "")
             case .medium: return NSLocalizedString("Medium", comment: "")
             case .large: return NSLocalizedString("Large", comment: "")
-            case .auto: return NSLocalizedString("Auto", comment: "")
         }
     }
 
@@ -348,7 +201,6 @@ enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
             case .small: return .moonphaseWaningGibbousInverse
             case .medium: return .moonphaseLastQuarterInverse
             case .large: return .moonphaseWaningCrescentInverse
-            case .auto: return .sparkles
         }
     }
 }
@@ -371,34 +223,6 @@ enum AppearanceThemePreference: CaseIterable, SfSymbolMacroPreference {
             case .light: return .sunMax
             case .dark: return .moonFill
             case .system: return .laptopcomputer
-        }
-    }
-}
-
-enum UpdatePolicyPreference: CaseIterable, MacroPreference {
-    case manual
-    case autoCheck
-    case autoInstall
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .manual: return NSLocalizedString("Don’t check for updates periodically", comment: "")
-            case .autoCheck: return NSLocalizedString("Check for updates periodically", comment: "")
-            case .autoInstall: return NSLocalizedString("Auto-install updates periodically", comment: "")
-        }
-    }
-}
-
-enum CrashPolicyPreference: CaseIterable, MacroPreference {
-    case never
-    case ask
-    case always
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .never: return NSLocalizedString("Never send crash reports", comment: "")
-            case .ask: return NSLocalizedString("Ask whether to send crash reports", comment: "")
-            case .always: return NSLocalizedString("Always send crash reports", comment: "")
         }
     }
 }
@@ -441,10 +265,6 @@ protocol MacroPreference {
 
 protocol SfSymbolMacroPreference: MacroPreference {
     var symbol: Symbols { get }
-}
-
-protocol ImageMacroPreference: MacroPreference {
-    var image: WidthHeightImage { get }
 }
 
 struct WidthHeightImage {

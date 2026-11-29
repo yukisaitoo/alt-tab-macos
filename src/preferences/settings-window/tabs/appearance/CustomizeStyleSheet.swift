@@ -15,21 +15,19 @@ class CustomizeStyleSheet: SheetWindow {
         ShowHideIllustratedView.hideStatusIconsSubtitle,
         ShowHideIllustratedView.hideSpaceNumberLabelsLabel,
         ShowHideIllustratedView.hideColoredCirclesLabel,
-        IllustratedImageThemeView.placeholderLabelText,
     ] + ShowTitlesPreference.allCases.map { $0.localizedString }
       + TitleTruncationPreference.allCases.map { $0.localizedString }
 
     static let illustratedImageWidth = width
 
-    let style = Preferences.appearanceStyle
     var illustratedImageView: IllustratedImageThemeView!
     var showHideIllustratedView: ShowHideIllustratedView!
 
     override func makeContentView() -> NSView {
-        // This sheet carries only the style-tied GLOBAL toggles. Anything per-shortcut
+        // This sheet carries only GLOBAL toggles. Anything per-shortcut
         // (`showAppsOrWindows`, `showTabsAsWindows`) belongs in `ControlsTab` instead.
-        illustratedImageView = IllustratedImageThemeView(style, CustomizeStyleSheet.illustratedImageWidth)
-        showHideIllustratedView = ShowHideIllustratedView(style, illustratedImageView)
+        illustratedImageView = IllustratedImageThemeView(CustomizeStyleSheet.illustratedImageWidth)
+        showHideIllustratedView = ShowHideIllustratedView(illustratedImageView)
         let showHideView = showHideIllustratedView.makeView()
         let advancedTable = TableGroupView(width: CustomizeStyleSheet.width)
         let showTitles = TableGroupView.Row(leftTitle: Self.labelShowTitles,

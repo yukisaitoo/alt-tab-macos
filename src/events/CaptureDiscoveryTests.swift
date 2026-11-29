@@ -1,8 +1,8 @@
 import XCTest
 
 final class CaptureDiscoveryTests: XCTestCase {
-    private let first = CaptureDiscoveryKey(wid: 1, fullRes: false)
-    private let late = CaptureDiscoveryKey(wid: 2, fullRes: false)
+    private let first = CaptureDiscoveryKey(wid: 1)
+    private let late = CaptureDiscoveryKey(wid: 2)
 
     @discardableResult
     private func insert(_ buffer: inout CaptureDiscovery<Int>, _ key: CaptureDiscoveryKey,
@@ -53,7 +53,7 @@ final class CaptureDiscoveryTests: XCTestCase {
 
     func testArrivalsDuringFollowUpBelongToAnotherGeneration() {
         var buffer = CaptureDiscovery<Int>(capacity: 256)
-        let third = CaptureDiscoveryKey(wid: 3, fullRes: false)
+        let third = CaptureDiscoveryKey(wid: 3)
         insert(&buffer, first)
         XCTAssertNotNil(buffer.begin())
         insert(&buffer, late)
@@ -68,25 +68,25 @@ final class CaptureDiscoveryTests: XCTestCase {
 
     func testCapacityAndPriorityApplyAcrossBothGenerations() {
         var buffer = CaptureDiscovery<Int>(capacity: 2)
-        let preview = CaptureDiscoveryKey(wid: 1, fullRes: true)
+        let other = CaptureDiscoveryKey(wid: 4)
         XCTAssertEqual(insert(&buffer, first, prioritized: true), 0)
         XCTAssertNotNil(buffer.begin())
         XCTAssertEqual(insert(&buffer, late), 0)
-        XCTAssertEqual(insert(&buffer, preview, prioritized: true), 1)
+        XCTAssertEqual(insert(&buffer, other, prioritized: true), 1)
         XCTAssertEqual(insert(&buffer, late), 1)
-        XCTAssertEqual(buffer.finish(generation: buffer.generation) { _ in true }, [first: 1, preview: 1])
+        XCTAssertEqual(buffer.finish(generation: buffer.generation) { _ in true }, [first: 1, other: 1])
         XCTAssertNil(buffer.begin())
     }
 
-    func testMergingUpgradesPriorityAndPreservesResolution() {
+    func testMergingUpgradesPriority() {
         var buffer = CaptureDiscovery<Int>(capacity: 2)
-        let preview = CaptureDiscoveryKey(wid: 1, fullRes: true)
+        let other = CaptureDiscoveryKey(wid: 4)
         insert(&buffer, first)
         insert(&buffer, first, value: 2, prioritized: true)
-        insert(&buffer, preview, value: 4, prioritized: true)
+        insert(&buffer, other, value: 4, prioritized: true)
         XCTAssertEqual(insert(&buffer, late, prioritized: true), 1)
         XCTAssertNotNil(buffer.begin())
-        XCTAssertEqual(buffer.finish(generation: buffer.generation) { _ in true }, [first: 3, preview: 4])
+        XCTAssertEqual(buffer.finish(generation: buffer.generation) { _ in true }, [first: 3, other: 4])
     }
 
     func testTimeoutAllowsTheNextOrdinaryRequestToDiscoverAgain() throws {

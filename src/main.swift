@@ -1,16 +1,6 @@
 import AppKit
 import Darwin
 
-#if DEBUG
-if let cleanup = CommandLine.arguments.first(where: { $0.hasPrefix("--qa-lifecycle-cleanup=") }) {
-    exit(QaLifecycle.cleanup(String(cleanup.dropFirst("--qa-lifecycle-cleanup=".count))))
-}
-#endif
-
-if let command = CliClient.detectCommand() {
-    CliClient.sendCommandAndProcessResponse(command)
-}
-
 // - SIGTRAP: if the app crashes in swift code (e.g. unexpected nil object), SIGTRAP is sent
 // - SIGKILL: if we stop the app using SIGKILL (e.g. stopping from IntelliJ, or from the terminal), there is no chance to intercept it
 //
@@ -79,7 +69,6 @@ fileprivate func emergencyExit(_ logs: Any?...) {
     print(logs)
     printStackTrace()
     makeSureAllCapturesAreFinished()
-    StapledTicket.restoreBeforeExit()
     fflush(stdout)
     fflush(stderr)
     _exit(0)

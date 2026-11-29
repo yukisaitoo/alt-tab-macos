@@ -41,10 +41,10 @@ class TileOverView: FlippedView {
     // MARK: - Mouse hover management
 
     func updateHover() {
-        guard let scrollView, !scrollView.isCurrentlyScrolling, !TilesView.hasMarkedText(), !ContextMenuEvents.isMenuOpen else { return }
+        guard let scrollView, !scrollView.isCurrentlyScrolling, !ContextMenuEvents.isMenuOpen else { return }
         let location = convert(TilesPanel.shared.mouseLocationOutsideOfEventStream, from: nil)
         updateButtonHover(location)
-        let newTarget = SearchDiscoveryHint.shared.containsMouseLocation ? nil : findTarget(location)
+        let newTarget = findTarget(location)
         if let target = newTarget ?? previousTarget {
             let statusFrame = target.convert(target.statusIcons.frame, to: superview)
             if statusFrame.contains(location) {
@@ -124,9 +124,7 @@ class TileOverView: FlippedView {
     // MARK: - Window controls
 
     func showWindowControls(for view: TileView) {
-        guard Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .thumbnails else { hideWindowControls(); return }
-        let shouldShow = !Preferences.hideColoredCircles && !Appearance.hideThumbnails
-        guard shouldShow, let window = view.window_ else { hideWindowControls(); return }
+        guard !Preferences.hideColoredCircles, let window = view.window_ else { hideWindowControls(); return }
         isShowingWindowControls = true
         for button in windowControlButtons { button.window_ = window }
         let thumbnailOrigin = NSPoint(

@@ -126,19 +126,7 @@ extension NSView {
     }
 }
 
-enum SearchKeyResult {
-    case handled
-    case passToField
-    case passToShortcuts
-}
-
-class TilesViewMock {
-    var isSearchEditing = false
-    func handleSearchEditingKeyDown(_ event: NSEvent) -> SearchKeyResult { return .passToField }
-}
-
 class TilesPanelMock {
-    var tilesView = TilesViewMock()
     var isKeyWindow = false
 }
 
@@ -156,19 +144,6 @@ class TilesPanel {
         get { App.app.tilesPanel.isKeyWindow }
         set { App.app.tilesPanel.isKeyWindow = newValue }
     }
-}
-
-class TilesView {
-    static var isSearchEditing: Bool {
-        get { App.app.tilesPanel.tilesView.isSearchEditing }
-        set { App.app.tilesPanel.tilesView.isSearchEditing = newValue }
-    }
-
-    static func handleSearchEditingKeyDown(_ event: NSEvent) -> SearchKeyResult {
-        return App.app.tilesPanel.tilesView.handleSearchEditingKeyDown(event)
-    }
-
-    static func giveTheFieldTheCaretNow() {}
 }
 
 class ControlsTab {
@@ -196,7 +171,6 @@ class ControlsTab {
         "focusWindowShortcut": ATShortcut(Shortcut(keyEquivalent: " ")!, "focusWindowShortcut", .local, .down),
         "previousWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "⇧")!, "previousWindowShortcut", .local, .down),
         "cancelShortcut": ATShortcut(Shortcut(keyEquivalent: "⎋")!, "cancelShortcut", .local, .down),
-        "searchShortcut": ATShortcut(Shortcut(keyEquivalent: "s")!, "searchShortcut", .local, .down),
         "closeWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "w")!, "closeWindowShortcut", .local, .down),
         "minDeminWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "m")!, "minDeminWindowShortcut", .local, .down),
         "toggleFullscreenWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "f")!, "toggleFullscreenWindowShortcut", .local, .down),
@@ -266,7 +240,6 @@ class Preferences {
 enum ShortcutStylePreference: CaseIterable {
     case focusOnRelease
     case doNothingOnRelease
-    case searchOnRelease
 }
 
 class ModifierFlags {

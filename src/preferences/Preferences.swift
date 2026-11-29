@@ -6,7 +6,6 @@ class Preferences {
     static var defaultValues: [String: Any] = {
         var values: [String: Any] = [
             "shortcutCount": "2",
-            "nextWindowGesture": GesturePreference.disabled.indexAsString,
             "focusWindowShortcut": defaultShortcut(returnKeyEquivalent()),
             "previousWindowShortcut": defaultShortcut("⇧"),
             "cancelShortcut": defaultShortcut("⎋"),
@@ -15,36 +14,26 @@ class Preferences {
             "toggleFullscreenWindowShortcut": defaultShortcut("F"),
             "quitAppShortcut": defaultShortcut("Q"),
             "hideShowAppShortcut": defaultShortcut("H"),
-            "searchShortcut": defaultShortcut("S"),
-            "showSearchHint": "true",
             "arrowKeysEnabled": "true",
             "vimKeysEnabled": "false",
             "mouseHoverEnabled": "false",
             "cursorFollowFocus": CursorFollowFocus.never.indexAsString,
             "hideColoredCircles": "false",
             "windowDisplayDelay": "100",
-            "appearanceStyle": AppearanceStylePreference.thumbnails.indexAsString,
-            "appearanceSize": AppearanceSizePreference.auto.indexAsString,
+            "appearanceSize": AppearanceSizePreference.medium.indexAsString,
             "appearanceTheme": AppearanceThemePreference.system.indexAsString,
             "showOnScreen": ShowOnScreenPreference.active.indexAsString,
             "titleTruncation": TitleTruncationPreference.end.indexAsString,
             "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
             "fadeOutAnimation": "false",
-            "previewFadeInAnimation": "true",
             "startAtLogin": "true",
-            "menubarIcon": MenubarIconPreference.outlined.indexAsString,
             "menubarIconShown": "true",
-            "language": LanguagePreference.systemDefault.indexAsString,
             "exceptions": defaultExceptions(),
-            "updatePolicy": UpdatePolicyPreference.autoCheck.indexAsString,
-            "crashPolicy": CrashPolicyPreference.ask.indexAsString,
             "hideThumbnails": "false",
             "hideSpaceNumberLabels": "true",
             "hideStatusIcons": "false",
-            "previewFocusedWindow": "false",
             "captureWindowsInBackground": "true",
             "screenRecordingPermissionSkipped": "false",
-            "trackpadHapticFeedbackEnabled": "true",
             "settingsWindowShownOnFirstLaunch": "false",
         ]
         (0..<maxShortcutCount).forEach { index in
@@ -67,12 +56,14 @@ class Preferences {
             // is a no-op for unset overrides), and the global default for non-gated prefs.
             // `hasOverride(_:_:)` consults `persistentDomain` so registered defaults don't make
             // an unset override look set.
-            values[indexToName("appearanceStyleOverride", index)] = AppearanceStylePreference.thumbnails.indexAsString
             values[indexToName("appearanceSizeOverride", index)] = AppearanceSizePreference.medium.indexAsString
             values[indexToName("appearanceThemeOverride", index)] = AppearanceThemePreference.system.indexAsString
             values[indexToName("shortcutStyleOverride", index)] = ShortcutStylePreference.doNothingOnRelease.indexAsString
-            values[indexToName("previewFocusedWindowOverride", index)] = "false"
         }
+        // the second shortcut is Cmd+Tab over every app
+        values[indexToName("holdShortcut", 1)] = defaultShortcut("⌘")
+        values[indexToName("nextWindowShortcut", 1)] = defaultShortcut("⇥")
+        values[indexToName("appsToShow", 1)] = AppsToShowPreference.all.indexAsString
         return values
     }()
 
@@ -82,7 +73,7 @@ class Preferences {
     }
     static let staticShortcutKeys = [
         "focusWindowShortcut", "previousWindowShortcut", "cancelShortcut", "closeWindowShortcut",
-        "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "quitAppShortcut", "hideShowAppShortcut", "searchShortcut",
+        "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "quitAppShortcut", "hideShowAppShortcut",
     ]
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
     private static let shortcutStorageStringField = "string"
@@ -91,7 +82,6 @@ class Preferences {
     // persisted values
     static var holdShortcut: [Shortcut?] { (0..<shortcutCount).map { CachedUserDefaults.shortcut(indexToName("holdShortcut", $0)) } }
     static var nextWindowShortcut: [Shortcut?] { (0..<shortcutCount).map { CachedUserDefaults.shortcut(indexToName("nextWindowShortcut", $0)) } }
-    static var nextWindowGesture: GesturePreference { CachedUserDefaults.macroPref("nextWindowGesture", GesturePreference.allCases) }
     static var focusWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("focusWindowShortcut") }
     static var previousWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("previousWindowShortcut") }
     static var cancelShortcut: Shortcut? { CachedUserDefaults.shortcut("cancelShortcut") }
@@ -100,35 +90,28 @@ class Preferences {
     static var toggleFullscreenWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("toggleFullscreenWindowShortcut") }
     static var quitAppShortcut: Shortcut? { CachedUserDefaults.shortcut("quitAppShortcut") }
     static var hideShowAppShortcut: Shortcut? { CachedUserDefaults.shortcut("hideShowAppShortcut") }
-    static var searchShortcut: Shortcut? { CachedUserDefaults.shortcut("searchShortcut") }
     static var arrowKeysEnabled: Bool { CachedUserDefaults.bool("arrowKeysEnabled") }
     static var vimKeysEnabled: Bool { CachedUserDefaults.bool("vimKeysEnabled") }
     static var mouseHoverEnabled: Bool { CachedUserDefaults.bool("mouseHoverEnabled") }
     static var cursorFollowFocus: CursorFollowFocus { CachedUserDefaults.macroPref("cursorFollowFocus", CursorFollowFocus.allCases) }
-    static var trackpadHapticFeedbackEnabled: Bool { CachedUserDefaults.bool("trackpadHapticFeedbackEnabled") }
     static var hideColoredCircles: Bool { CachedUserDefaults.bool("hideColoredCircles") }
     static var windowDisplayDelayInMs: Int { CachedUserDefaults.int("windowDisplayDelay") }
     static var windowDisplayDelay: DispatchTimeInterval { DispatchTimeInterval.milliseconds(windowDisplayDelayInMs) }
     static var fadeOutAnimation: Bool { CachedUserDefaults.bool("fadeOutAnimation") }
-    static var previewFadeInAnimation: Bool { CachedUserDefaults.bool("previewFadeInAnimation") }
     static var hideSpaceNumberLabels: Bool { CachedUserDefaults.bool("hideSpaceNumberLabels") }
     static var hideStatusIcons: Bool { CachedUserDefaults.bool("hideStatusIcons") }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
     static var exceptions: [ExceptionEntry] { CachedUserDefaults.json("exceptions", [ExceptionEntry].self) }
-    static var previewSelectedWindow: Bool { CachedUserDefaults.bool("previewFocusedWindow") }
     static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
     static var screenRecordingPermissionSkipped: Bool { CachedUserDefaults.bool("screenRecordingPermissionSkipped") }
     static var settingsWindowShownOnFirstLaunch: Bool { CachedUserDefaults.bool("settingsWindowShownOnFirstLaunch") }
 
     // macro values
-    static var appearanceStyle: AppearanceStylePreference { ProGatedPreferences.appearanceStyle.read() }
-    static var appearanceSize: AppearanceSizePreference { ProGatedPreferences.appearanceSize.read() }
+    static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.macroPref("appearanceSize", AppearanceSizePreference.allCases) }
     static var appearanceTheme: AppearanceThemePreference { CachedUserDefaults.macroPref("appearanceTheme", AppearanceThemePreference.allCases) }
     static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.macroPref("showOnScreen", ShowOnScreenPreference.allCases) }
     static var titleTruncation: TitleTruncationPreference { CachedUserDefaults.macroPref("titleTruncation", TitleTruncationPreference.allCases) }
     static var showTitles: ShowTitlesPreference { CachedUserDefaults.macroPref("showTitles", ShowTitlesPreference.allCases) }
-    static var updatePolicy: UpdatePolicyPreference { CachedUserDefaults.macroPref("updatePolicy", UpdatePolicyPreference.allCases) }
-    static var crashPolicy: CrashPolicyPreference { CachedUserDefaults.macroPref("crashPolicy", CrashPolicyPreference.allCases) }
     static var appsToShow: [AppsToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("appsToShow", $0), AppsToShowPreference.allCases) } }
     static var spacesToShow: [SpacesToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("spacesToShow", $0), SpacesToShowPreference.allCases) } }
     static var screensToShow: [ScreensToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("screensToShow", $0), ScreensToShowPreference.allCases) } }
@@ -144,22 +127,16 @@ class Preferences {
     static func windowOrder(_ i: Int) -> WindowOrderPreference { CachedUserDefaults.macroPref(indexToName("windowOrder", i), WindowOrderPreference.allCases) }
     static func groupApps(_ i: Int) -> GroupAppsPreference { CachedUserDefaults.macroPref(indexToName("showAppsOrWindows", i), GroupAppsPreference.allCases) }
     static func groupTabs(_ i: Int) -> GroupTabsPreference { CachedUserDefaults.macroPref(indexToName("showTabsAsWindows", i), GroupTabsPreference.allCases) }
-    static var shortcutStyle: ShortcutStylePreference { ProGatedPreferences.shortcutStyle.read() }
-    static var menubarIcon: MenubarIconPreference { CachedUserDefaults.macroPref("menubarIcon", MenubarIconPreference.allCases) }
+    static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
-    static var language: LanguagePreference { CachedUserDefaults.macroPref("language", LanguagePreference.allCases) }
 
-    static let minShortcutCount = 1
     static let maxShortcutCount = 9
-    static var shortcutCount: Int {
-        max(minShortcutCount, min(maxShortcutCount, CachedUserDefaults.int("shortcutCount")))
-    }
-
-    static let gestureIndex = maxShortcutCount
+    /// Exactly two: Option+Tab and Cmd+Tab.
+    static let shortcutCount = 2
 
     static func initialize() {
-        PreferencesMigrations.removeCorruptedPreferences()
-        PreferencesMigrations.migratePreferences()
+        markFreshInstallIfUnknown(UserDefaults.standard.string(forKey: "preferencesVersion") == nil)
+        UserDefaults.standard.set(App.version, forKey: "preferencesVersion")
         registerDefaults()
     }
 
@@ -170,25 +147,15 @@ class Preferences {
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: defaultValues)
-        #if DEBUG
-        pinToDefaultsForQa()
-        #endif
     }
 
-    #if DEBUG
-    static var qaPristine: Bool { CommandLine.arguments.contains("--qa-pristine-prefs") }
+    /// Set on the first launch that finds no stored `preferencesVersion`, and never changed after.
+    static var isFreshInstall: Bool { UserDefaults.standard.bool(forKey: "isFreshInstall") }
 
-    /// `--qa-pristine-prefs`: every preference reads as its default unless the launch arguments say otherwise,
-    /// whatever this machine's debug build has saved. The QA suite's visual test needs Settings to look the
-    /// same on every run. Nothing saved is touched: the defaults are layered under the argument domain.
-    private static func pinToDefaultsForQa() {
-        guard qaPristine else { return }
-        let domain = UserDefaults.argumentDomain
-        let args = UserDefaults.standard.volatileDomain(forName: domain)
-        UserDefaults.standard.removeVolatileDomain(forName: domain)
-        UserDefaults.standard.setVolatileDomain(defaultValues.merging(args) { _, arg in arg }, forName: domain)
+    static func markFreshInstallIfUnknown(_ value: Bool) {
+        guard UserDefaults.standard.object(forKey: "isFreshInstall") == nil else { return }
+        UserDefaults.standard.set(value, forKey: "isFreshInstall")
     }
-    #endif
 
     static func markSettingsWindowShownOnFirstLaunch() {
         set("settingsWindowShownOnFirstLaunch", "true", false)
@@ -260,20 +227,17 @@ class Preferences {
 
     // MARK: - Per-shortcut appearance overrides
 
-    /// The 5 override base names. Their indexed forms (e.g. `appearanceStyleOverride2`) live in
+    /// The override base names. Their indexed forms (e.g. `appearanceSizeOverride2`) live in
     /// `Preferences.all` only when the user has explicitly set an override on that shortcut.
     static let appearanceOverrideBaseNames = [
-        "appearanceStyleOverride", "appearanceSizeOverride", "appearanceThemeOverride",
-        "shortcutStyleOverride", "previewFocusedWindowOverride",
+        "appearanceSizeOverride", "appearanceThemeOverride", "shortcutStyleOverride",
     ]
 
     /// Reverse lookup from an override base name to the global key it overrides.
     static let overrideToGlobalKey: [String: String] = [
-        "appearanceStyleOverride": "appearanceStyle",
         "appearanceSizeOverride": "appearanceSize",
         "appearanceThemeOverride": "appearanceTheme",
         "shortcutStyleOverride": "shortcutStyle",
-        "previewFocusedWindowOverride": "previewFocusedWindow",
     ]
 
     /// True when the user has explicitly set an override for `baseName` on shortcut `index`.
@@ -283,25 +247,9 @@ class Preferences {
         all[indexToName(baseName, index)] != nil
     }
 
-    /// Remove an override (the user "unlinks" it from the global). For the 3 Pro-gated overrides on
-    /// shortcut 0, also clear the remembered Pro index in `ProTransitionState` — otherwise an
-    /// unrelated unlock pass would re-create the override from that snapshot.
+    /// Remove an override (the user "unlinks" it from the global).
     static func removeOverride(_ baseName: String, _ index: Int) {
         remove(indexToName(baseName, index))
-        if index == 0, let rememberedKey = overrideRememberedKey(baseName) {
-            ProTransitionState.setInt(rememberedKey, nil)
-        }
-    }
-
-    /// Maps the 3 Pro-gated index-0 override base names to their remembered-key in `ProTransitionState`.
-    /// Returns nil for the 2 non-gated overrides and for index >= 1.
-    private static func overrideRememberedKey(_ baseName: String) -> String? {
-        switch baseName {
-        case "appearanceStyleOverride": return ProGatedPreferences.appearanceStyleOverride0.gate?.rememberedKey
-        case "appearanceSizeOverride": return ProGatedPreferences.appearanceSizeOverride0.gate?.rememberedKey
-        case "shortcutStyleOverride": return ProGatedPreferences.shortcutStyleOverride0.gate?.rememberedKey
-        default: return nil
-        }
     }
 
     /// Indices (0..shortcutCount) whose stored override value differs from the current global.
@@ -315,15 +263,8 @@ class Preferences {
         }
     }
 
-    static func effectiveAppearanceStyle(_ index: Int) -> AppearanceStylePreference {
-        guard hasOverride("appearanceStyleOverride", index) else { return appearanceStyle }
-        if index == 0 { return ProGatedPreferences.appearanceStyleOverride0.read() }
-        return CachedUserDefaults.macroPref(indexToName("appearanceStyleOverride", index), AppearanceStylePreference.allCases)
-    }
-
     static func effectiveAppearanceSize(_ index: Int) -> AppearanceSizePreference {
         guard hasOverride("appearanceSizeOverride", index) else { return appearanceSize }
-        if index == 0 { return ProGatedPreferences.appearanceSizeOverride0.read() }
         return CachedUserDefaults.macroPref(indexToName("appearanceSizeOverride", index), AppearanceSizePreference.allCases)
     }
 
@@ -334,46 +275,9 @@ class Preferences {
 
     static func effectiveShortcutStyle(_ index: Int) -> ShortcutStylePreference {
         guard hasOverride("shortcutStyleOverride", index) else { return shortcutStyle }
-        if index == 0 { return ProGatedPreferences.shortcutStyleOverride0.read() }
         return CachedUserDefaults.macroPref(indexToName("shortcutStyleOverride", index), ShortcutStylePreference.allCases)
     }
 
-    static func effectivePreviewSelectedWindow(_ index: Int) -> Bool {
-        guard hasOverride("previewFocusedWindowOverride", index) else { return previewSelectedWindow }
-        return CachedUserDefaults.bool(indexToName("previewFocusedWindowOverride", index))
-    }
-
-    /// captures aren't tied to a specific shortcut, so anything sized or routed for Preview
-    /// must consider every slot's effective setting
-    static var anyShortcutUsesPreview: Bool {
-        (0...maxShortcutCount).contains { effectivePreviewSelectedWindow($0) }
-    }
-
-    /// Whether any shortcut's effective settings display window captures at all: the Thumbnails style
-    /// (tile screenshots) and/or the Preview overlay (whose instant first frame upscales the stored
-    /// thumbnail). When neither is configured, stored images would never be shown, so all capture work
-    /// is skipped and no image RAM is held.
-    static var anyShortcutShowsWindowCaptures: Bool {
-        anyShortcutUsesPreview || (0...maxShortcutCount).contains { effectiveAppearanceStyle($0) == .thumbnails }
-    }
-
-    /// Which Screen-Recording-dependent features any shortcut's effective settings rely on: the
-    /// Thumbnails appearance style (window screenshots) and/or the "preview selected window" overlay.
-    /// These are the only features needing the permission, so when none are configured the menubar
-    /// callout that nags about the missing permission is pointless and is suppressed (see #5623). The
-    /// result also drives which feature(s) the callout names. We OR each flag across every shortcut
-    /// slot, so a per-shortcut override that enables Thumbnails/Preview on any one slot flips it on.
-    /// The pure classification lives in `PermissionCalloutResolver` (unit-tested).
-    static var screenRecordingDependentFeatures: PermissionCalloutResolver.DependentFeatures {
-        var usesThumbnails = false
-        var usesPreviews = false
-        for index in 0...maxShortcutCount {
-            usesThumbnails = usesThumbnails || effectiveAppearanceStyle(index) == .thumbnails
-            usesPreviews = usesPreviews || effectivePreviewSelectedWindow(index)
-            if usesThumbnails && usesPreviews { break }
-        }
-        return PermissionCalloutResolver.dependentFeatures(usesThumbnails: usesThumbnails, usesPreviews: usesPreviews)
-    }
 
     /// key-above-tab is ` on US keyboard, but can be different on other keyboards
     static func keyAboveTabDependingOnInputSource() -> String {

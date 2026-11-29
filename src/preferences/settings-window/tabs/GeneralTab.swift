@@ -1,42 +1,15 @@
 import Cocoa
-import Sparkle
 import UniformTypeIdentifiers
 
 class GeneralTab {
-    static var menubarIconDropdown: NSPopUpButton?
     static var menuIconShownToggle: Switch?
-    static var updatesPolicyDropdown: NSPopUpButton?
-    static var crashPolicyDropdown: NSPopUpButton?
-    static var policyLock = false
 
     static func initTab() -> NSView {
         let startAtLogin = TableGroupView.Row(leftTitle: NSLocalizedString("Start at login", comment: ""),
             rightViews: [LabelAndControl.makeSwitch("startAtLogin")])
-        menubarIconDropdown = LabelAndControl.makeDropdown("menubarIcon", MenubarIconPreference.allCases)
         menuIconShownToggle = LabelAndControl.makeSwitch("menubarIconShown")
         let menubarIcon = TableGroupView.Row(leftTitle: NSLocalizedString("Menubar icon", comment: ""),
-            rightViews: [
-                menubarIconDropdown!,
-                menuIconShownToggle!,
-            ])
-        let language = TableGroupView.Row(leftTitle: NSLocalizedString("Language", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("language", LanguagePreference.allCases, extraAction: setLanguageCallback)])
-        updatesPolicyDropdown = LabelAndControl.makeDropdown("updatePolicy", UpdatePolicyPreference.allCases)
-        let checkForUpdates = NSButton(title: NSLocalizedString("Check for updates now…", comment: ""), target: nil, action: nil)
-        checkForUpdates.onAction = { control in checkForUpdatesNow(control) }
-        crashPolicyDropdown = LabelAndControl.makeDropdown("crashPolicy", CrashPolicyPreference.allCases)
-        let crashPolicy = TableGroupView.Row(leftTitle: NSLocalizedString("Crash reports policy", comment: ""),
-            rightViews: [crashPolicyDropdown!])
-        for i in 0..<MenubarIconPreference.allCases.count {
-            let image = NSImage.initCopy("menubar-\(i)")
-            image.isTemplate = MenubarIconPreference.allCases[i].isTemplate
-            image.size = NSSize(width: 22, height: 22)
-            menubarIconDropdown!.item(at: i)!.image = image
-        }
-        let cell = menubarIconDropdown!.cell! as! NSPopUpButtonCell
-        cell.bezelStyle = .regularSquare
-        cell.arrowPosition = .arrowAtBottom
-        cell.imagePosition = .imageOnly
+            rightViews: [menuIconShownToggle!])
         let captureWindowsInBackground = TableGroupView.Row(leftTitle: NSLocalizedString("Capture windows in the background", comment: ""),
             subTitle: NSLocalizedString("When disabled, avoids the macOS purple screen-recording indicator, and avoids flickers when playing DRM video. Thumbnails will be less up-to-date.", comment: ""),
             rightViews: [LabelAndControl.makeSwitch("captureWindowsInBackground")])
@@ -44,15 +17,6 @@ class GeneralTab {
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
         table.addRow(captureWindowsInBackground)
-        table.addNewTable()
-        table.addRow(language)
-        table.addNewTable()
-        table.addRow(leftViews: [TableGroupView.makeText(NSLocalizedString("Updates policy", comment: ""))],
-            rightViews: [updatesPolicyDropdown!],
-            secondaryViews: [checkForUpdates],
-            secondaryViewsAlignment: .right,
-            secondaryViewsTopGap: 8)
-        table.addRow(crashPolicy)
         let exportButton = NSButton(title: NSLocalizedString("Export settings…", comment: ""), target: nil, action: nil)
         exportButton.onAction = { _ in exportSettings() }
         let importButton = NSButton(title: NSLocalizedString("Import settings…", comment: ""), target: nil, action: nil)
@@ -67,17 +31,7 @@ class GeneralTab {
     }
 
     static func cleanup() {
-        menubarIconDropdown = nil
         menuIconShownToggle = nil
-        updatesPolicyDropdown = nil
-        crashPolicyDropdown = nil
-    }
-
-    static func refreshControlsFromPreferences() {
-        menubarIconDropdown?.selectItem(at: CachedUserDefaults.intFromMacroPref("menubarIcon", MenubarIconPreference.allCases))
-        menubarIconDropdown?.isEnabled = Preferences.menubarIconShown
-        updatesPolicyDropdown?.selectItem(at: CachedUserDefaults.intFromMacroPref("updatePolicy", UpdatePolicyPreference.allCases))
-        crashPolicyDropdown?.selectItem(at: CachedUserDefaults.intFromMacroPref("crashPolicy", CrashPolicyPreference.allCases))
     }
 
     @objc static func resetPreferences() {
@@ -94,13 +48,6 @@ class GeneralTab {
             Preferences.resetAll()
             App.restart()
         }
-    }
-
-    @objc static func checkForUpdatesNow(_ sender: Any?) {
-        // The updater is lazy-started 30s after launch; if the user presses this button before
-        // then, defensively start it first (idempotent — second call is a no-op).
-        App.updaterController?.startUpdater()
-        App.updaterController?.checkForUpdates(sender)
     }
 
     private static func exportSettings() {
@@ -150,21 +97,5 @@ class GeneralTab {
         }
         guard let settings = SettingsWindow.shared, settings.isVisible else { return handle(panel.runModal()) }
         panel.beginSheetModal(for: settings, completionHandler: handle)
-    }
-
-    // periphery:ignore:parameters sender - LabelAndControl callback signature
-    static func setLanguageCallback(_ sender: NSControl) {
-        Preferences.language.applyToAppleLanguages()
-        // Inform the user that the app needs to restart to apply the language change
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = NSLocalizedString("Language Change", comment: "")
-        alert.informativeText = NSLocalizedString("The application needs to restart to apply the language change.", comment: "")
-        alert.addButton(withTitle: NSLocalizedString("Restart Now", comment: ""))
-        let laterButton = alert.addButton(withTitle: NSLocalizedString("Later", comment: ""))
-        laterButton.keyEquivalent = "\u{1b}" // Escape
-        alert.present(attachedTo: SettingsWindow.shared) {
-            if $0 == .alertFirstButtonReturn { App.restart() }
-        }
     }
 }

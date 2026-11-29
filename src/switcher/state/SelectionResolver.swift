@@ -38,8 +38,6 @@ struct SelectionInputs: Equatable {
     /// True once the user moved the selection themselves. Until then `selectedTarget` is merely where the
     /// DEFAULT landed, not a commitment to that window — see `SwitcherSession.userPickedSelection`.
     let userPickedSelection: Bool
-    let restoreDefaultOnSearchClear: Bool
-    let bestMatchOnSearchChange: Bool
     /// Is the window the user is looking at among the drawn tiles? The default pick steps over the front of
     /// the list because that is normally the window you are ON, and you summoned the switcher to leave it —
     /// but filters can drop it from the list entirely (`Apps to show: Non-active apps`, a blacklisted active
@@ -89,7 +87,7 @@ enum SelectionDecision: Equatable {
     /// `selectedTarget` first, then move selection to `index`.
     case resetThenSelect(Int)
 
-    /// "From scratch" but list has nothing to land on (e.g. search-clear with no visible).
+    /// "From scratch" but list has nothing to land on.
     /// Wrapper: clear hovered + reset `selectedTarget`; leave `selectedIndex`.
     case resetWithoutSelection
 
@@ -109,23 +107,15 @@ enum SelectionResolver {
         return windows.first { id($0) == target }
     }
 
-    /// Reconcile the rendered selection with the current model. Search and default-selection rules take
-    /// precedence until the user commits to a target; a missing target is replaced by a visible neighbor.
+    /// Reconcile the rendered selection with the current model. Default-selection rules take precedence
+    /// until the user commits to a target; a missing target is replaced by a visible neighbor.
     static func decide(_ i: SelectionInputs) -> SelectionDecision {
-        // 1) Search-clear path takes precedence — runs even when no visible windows.
-        if i.restoreDefaultOnSearchClear {
-            return resetInitialPick(i)
-        }
-        // 2) Empty visible list.
+        // 1) Empty visible list.
         let visibleIndexes = i.list.indices.filter { i.list[$0].visible }
-        guard let firstVisibleIndex = visibleIndexes.first else {
+        guard !visibleIndexes.isEmpty else {
             return .clearTargetAndHover
         }
-        // 3) Search-best-match path.
-        if i.bestMatchOnSearchChange {
-            return .selectAt(firstVisibleIndex)
-        }
-        // 4) Re-pick from scratch while the selection is still just the DEFAULT — no target yet, or the user
+        // 2) Re-pick from scratch while the selection is still just the DEFAULT — no target yet, or the user
         // hasn't moved it. The window set is still settling as the switcher opens (tabs group, Spaces settle),
         // so a default computed a moment ago may no longer BE the second visible window; re-deriving keeps it
         // meaning "the window you were on before". Only a target the USER chose is followed by id below —
@@ -134,15 +124,15 @@ enum SelectionResolver {
         if i.selectedTarget == nil || !i.userPickedSelection {
             return resetInitialPick(i)
         }
-        // 5) Try to restore the user's chosen target by id.
+        // 3) Try to restore the user's chosen target by id.
         if let targetIndex = findTarget(i.list, i.selectedTarget) {
             return .selectAt(targetIndex)
         }
-        // 6) Target gone after a shortcut action — hand the selection to the heir recorded at the press.
+        // 4) Target gone after a shortcut action — hand the selection to the heir recorded at the press.
         if let heir = removalHeir(i) {
             return .selectAt(heir)
         }
-        // 7) Target gone — adapt to the closest visible.
+        // 5) Target gone — adapt to the closest visible.
         return adapt(i, visibleIndexes: visibleIndexes, lastVisible: visibleIndexes.last!)
     }
 

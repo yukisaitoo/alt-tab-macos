@@ -1,6 +1,6 @@
 protocol EffectView: NSView {
     func updateAppearance(cornerRadius: CGFloat)
-    /// Where `TilesView` places its content (scroll view, search field, empty-state label).
+    /// Where `TilesView` places its content (scroll view, empty-state label).
     /// For `NSVisualEffectView` that's the view itself; for `NSGlassEffectView` it's `contentView`,
     /// the only place Apple guarantees rendering for embedded views.
     var hostView: NSView { get }
@@ -59,54 +59,22 @@ class FrostedGlassEffectView: NSVisualEffectView, EffectView {
     }
 }
 
-/// The App Icons style uses the private `set_variant:` on `NSGlassEffectView` to get the macOS
-/// Cmd-Tab-like clear glass look. `style = .clear` alone renders nearly fully transparent, so the
-/// variant is what makes the panel visible. Lives here as a free helper (no NSGlassEffectView subclass).
-enum LiquidGlass {
-    private static let setVariantSelector = NSSelectorFromString("set_variant:")
-    private typealias SetVariantFn = @convention(c) (AnyObject, Selector, Int) -> Void
-
-    static let canUsePrivateLook: Bool = {
-        if #available(macOS 26.0, *) {
-            return class_getInstanceMethod(object_getClass(NSGlassEffectView()), setVariantSelector) != nil
-        }
-        return false
-    }()
-
-    @available(macOS 26.0, *)
-    static func applyClearVariant(_ view: NSGlassEffectView) {
-        guard let method = class_getInstanceMethod(object_getClass(view), setVariantSelector) else { return }
-        let f = unsafeBitCast(method_getImplementation(method), to: SetVariantFn.self)
-        f(view, setVariantSelector, 3)
-    }
-}
-
 enum EffectViewKind {
     case frosted
     case liquidGlassRegular
-    case liquidGlassClear
 }
 
 func requiredEffectViewKind() -> EffectViewKind {
-    if #available(macOS 26.0, *) {
-        if Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .appIcons,
-           LiquidGlass.canUsePrivateLook {
-            return .liquidGlassClear
-        }
-        return .liquidGlassRegular
-    }
+    if #available(macOS 26.0, *) { return .liquidGlassRegular }
     return .frosted
 }
 
 @available(macOS 26.0, *)
-private func makeGlassEffectView(clear: Bool) -> NSGlassEffectView {
+private func makeGlassEffectView() -> NSGlassEffectView {
     let glass = NSGlassEffectView()
-    glass.style = clear ? .clear : .regular
-    if clear {
-        LiquidGlass.applyClearVariant(glass)
-    }
+    glass.style = .regular
     // NSGlassEffectView only renders views embedded in `contentView`; this single host holds the
-    // scroll view, search field and empty-state label so they all sit inside the glass.
+    // scroll view and empty-state label so they all sit inside the glass.
     glass.contentView = NSView()
     // without this, there are weird shadows around the corners (most visible with .regular glass)
     glass.wantsLayer = true
@@ -120,16 +88,8 @@ private func makeGlassEffectView(clear: Bool) -> NSGlassEffectView {
 func makeEffectView(for kind: EffectViewKind) -> EffectView {
     if #available(macOS 26.0, *) {
         switch kind {
-            case .liquidGlassClear:
-                return makeGlassEffectView(clear: true)
             case .liquidGlassRegular:
-                if Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .appIcons {
-                    Logger.error {
-                        let os = ProcessInfo.processInfo.operatingSystemVersion
-                        return "Private API set_variant is no longer available. macOS version: \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-                    }
-                }
-                return makeGlassEffectView(clear: false)
+                return makeGlassEffectView()
             case .frosted:
                 break
         }

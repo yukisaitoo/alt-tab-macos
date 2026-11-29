@@ -1,9 +1,8 @@
 import Cocoa
-import Sparkle
 
 /// Side-effect dispatcher for preference changes. Each branch of `preferenceChanged(_:)`
-/// calls into a domain-specific owner (Menubar, TrackpadEvents, SparkleDelegate, LoginItem,
-/// ProFeature) rather than implementing the side effect inline. Over time each call-site
+/// calls into a domain-specific owner (Menubar, LoginItem, ControlsTab) rather than implementing
+/// the side effect inline. Over time each call-site
 /// should subscribe directly to its own preference; this file is a transition scaffold.
 class PreferencesEvents {
     private static var initialized = false
@@ -41,21 +40,7 @@ class PreferencesEvents {
     static func initialize() {
         guard !initialized else { return }
         initialized = true
-        #if DEBUG
-        if !Preferences.qaPristine { UserDefaultsEvents.observe() }
-        #else
-        UserDefaultsEvents.observe()
-        #endif
         ControlsTab.initializePreferencesDependentState()
-        #if DEBUG
-        if !Preferences.qaPristine && !QaLifecycle.enabled { applyUpdatePolicyPreference() }
-        #else
-        applyUpdatePolicyPreference()
-        #endif
-        TrackpadEvents.toggle(Preferences.nextWindowGesture != .disabled)
-        #if DEBUG
-        guard !Preferences.qaPristine && !QaLifecycle.enabled else { return }
-        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             LoginItem.applyCurrentPreference()
         }
@@ -70,17 +55,10 @@ class PreferencesEvents {
             }
             return
         }
-        if LicenseManager.shared.isProLocked && ProFeature.isStoredValuePro(preferenceKey: key) {
-            let feature: ProJourneyFeature = key.hasPrefix("appearanceStyle") ? .styles : key.hasPrefix("appearanceSize") ? .autoSize : .search
-            UpgradeTab.navigateToUpgradeTab(for: feature)
-        }
-        SearchDiscoveryHint.shared.cancel()
         ControlsTab.preferenceChanged(key)
         switch key {
         case "menubarIcon", "menubarIconShown": applyMenubarPreferencesIfReady()
-        case "nextWindowGesture": TrackpadEvents.toggle(Preferences.nextWindowGesture != .disabled)
         case "startAtLogin": LoginItem.applyCurrentPreference()
-        case "updatePolicy": applyUpdatePolicyPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()
         case let k where isOverrideKey(k) || isPerShortcutGroupingKey(k): App.resetPreferencesDependentComponents()
         default: break
@@ -90,13 +68,5 @@ class PreferencesEvents {
     private static func applyMenubarPreferencesIfReady() {
         guard Menubar.isInitialized else { return }
         Menubar.menubarIconCallback(nil)
-    }
-
-    private static func applyUpdatePolicyPreference() {
-        GeneralTab.policyLock = true
-        let policy = Preferences.updatePolicy
-        App.updaterController?.updater.automaticallyDownloadsUpdates = policy == .autoInstall
-        App.updaterController?.updater.automaticallyChecksForUpdates = policy == .autoInstall || policy == .autoCheck
-        GeneralTab.policyLock = false
     }
 }

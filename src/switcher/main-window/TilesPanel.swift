@@ -2,11 +2,6 @@ import Cocoa
 
 class TilesPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func accessibilityChildren() -> [Any]? {
-        let children = super.accessibilityChildren() ?? []
-        guard let hint = SearchDiscoveryHint.shared.accessibilityGroup else { return children }
-        return children + [hint]
-    }
     static var maxPossibleThumbnailSize = NSSize.zero
     static var maxPossibleAppIconSize = NSSize.zero
     static var shared: TilesPanel!
@@ -18,8 +13,6 @@ class TilesPanel: NSPanel {
         defer { windowIdLock.unlock() }
         return windowId
     }
-    private var frozenTopCenter: NSPoint?
-    private var highWaterHeight: CGFloat = 0
     private var showGeneration: UInt = 0
     private var afterOrderOut: (() -> Void)?
 
@@ -54,33 +47,10 @@ class TilesPanel: NSPanel {
             guard SwitcherSession.isActive else { return }
             setContentSize(TilesView.contentView.frame.size)
             guard SwitcherSession.isActive else { return }
-            repositionOrFreeze()
+            NSScreen.preferred.repositionPanel(self)
         }
         // prevent further AppKit work
         TilesView.clearNeedsLayout()
-        SearchDiscoveryHint.shared.refreshAfterVisibleWork()
-    }
-
-
-    private func repositionOrFreeze() {
-        let size = frame.size
-        guard TilesView.isSearchModeOn else {
-            NSScreen.preferred.repositionPanel(self)
-            resetFrozenPosition()
-            return
-        }
-        if size.height > highWaterHeight {
-            NSScreen.preferred.repositionPanel(self)
-            highWaterHeight = size.height
-            frozenTopCenter = NSPoint(x: frame.midX, y: frame.maxY)
-        } else if let topCenter = frozenTopCenter {
-            setFrameOrigin(NSPoint(x: topCenter.x - size.width * 0.5, y: topCenter.y - size.height))
-        }
-    }
-
-    func resetFrozenPosition() {
-        frozenTopCenter = nil
-        highWaterHeight = 0
     }
 
     override func orderOut(_ sender: Any?) {
@@ -149,7 +119,6 @@ class TilesPanel: NSPanel {
 
     private func beginOrderOut() {
         MainThreadStall.step()
-        SearchDiscoveryHint.shared.cancel()
         TilesView.clearNeedsLayout()
     }
 
@@ -172,20 +141,9 @@ class TilesPanel: NSPanel {
         ContextMenuEvents.toggle(true)
         CursorEvents.toggle(true)
         DispatchQueue.main.async { TilesView.scrollView.flashScrollers() }
-        SearchDiscoveryHint.shared.switcherShown()
     }
 
     static func maxThumbnailsWidth(_ screen: NSScreen = NSScreen.preferred) -> CGFloat {
-        if Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .titles,
-           let readableWidth = TilesView.layoutCache.comfortableReadabilityWidth {
-            return (
-                min(
-                    screen.frame.width * Appearance.maxWidthOnScreen,
-                    readableWidth + Appearance.intraCellPadding * 2 + Appearance.appIconLabelSpacing + Appearance.iconSize
-                    // widthOfLongestTitle + Appearance.intraCellPadding * 2 + Appearance.appIconLabelSpacing + Appearance.iconSize
-                ) - Appearance.windowPadding * 2
-            ).rounded()
-        }
         return (screen.frame.width * Appearance.maxWidthOnScreen - Appearance.windowPadding * 2).rounded()
     }
 
@@ -203,15 +161,9 @@ class TilesPanel: NSPanel {
 
     static func updateMaxPossibleAppIconSize() {
         let (w, h) = NSScreen.screens.reduce((CGFloat.zero, CGFloat.zero)) { acc, screen in
-            // in Thumbnails Appearance, AppIcons can be used for windowless apps, thus much bigger than the app icon near the title
-            if Preferences.effectiveAppearanceStyle(SwitcherSession.activeShortcutIndex) == .thumbnails {
-                return (max(acc.0, TileView.maxThumbnailWidth(screen) * screen.backingScaleFactor),
-                    max(acc.1, TileView.maxThumbnailHeight(screen) * screen.backingScaleFactor))
-            } else {
-                let size = TileView.iconSize(screen)
-                return (max(acc.0, size.width * screen.backingScaleFactor),
-                    max(acc.1, size.height * screen.backingScaleFactor))
-            }
+            // app icons stand in for windowless apps' thumbnails, so they can be as big as a thumbnail
+            (max(acc.0, TileView.maxThumbnailWidth(screen) * screen.backingScaleFactor),
+                max(acc.1, TileView.maxThumbnailHeight(screen) * screen.backingScaleFactor))
         }
         maxPossibleAppIconSize = NSSize(width: w.rounded(), height: h.rounded())
     }
@@ -234,9 +186,6 @@ extension TilesPanel: NSWindowDelegate {
         // this avoids command+q from quitting AltTab itself, or command+p from printing
         DispatchQueue.main.async {
             MainMenu.toggle(false)
-            if TilesView.isSearchEditing {
-                MainMenu.toggleEditMenu(true)
-            }
         }
         // Refresh the window model once the main run loop next goes idle after showing — i.e. after AppKit has
         // finished ALL the show's main-thread work for this frame. A one-shot kCFRunLoopBeforeWaiting observer

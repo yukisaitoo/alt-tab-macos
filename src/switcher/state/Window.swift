@@ -70,13 +70,9 @@ class Window {
     var application: Application
     var rowIndex: Int?
     var debugId: String!
-    var lastSearchQuery: String?
     /// AX answered this window's last title read, or its discovery, with an empty title
     /// (`AxTitleNotificationPolicy.pushCoversTitle`).
     var axTitleIsEmpty = false
-    var swAppMatchSpan: Range<Int>?
-    var swTitleMatchSpan: Range<Int>?
-    var swBestSimilarity = 0.0
 
     /// Forwards every `TrackedWindow` field by name — `window.title` resolves to the backing record,
     /// `window.isFullscreen = true` writes through. Replaces a stack of one-per-field computed
@@ -156,7 +152,6 @@ class Window {
         self.isFullscreen = isFullscreen ?? false
         self.isMinimized = isMinimized ?? false
         self.isFullscreenMirrored = false
-        lastSearchQuery = nil
     }
 
     /// DERIVED "phantom" verdict, computed at read time and never latched — so a window whose Space
@@ -259,11 +254,6 @@ class Window {
                 if newSize {
                     App.refreshOpenUiAfterExternalEvent([])
                 }
-            }
-            // a thumbnail-scale refresh must not downgrade the sharp full-res frame the Preview may be
-            // showing; the thumbnail only serves as the instant placeholder before the full-res fetch lands
-            if cgWindowId.flatMap({ SwitcherSession.current?.hasPreviewFrame($0) }) != true {
-                PreviewPanel.updateIfShowing(cgWindowId, screenshot, shownArea)
             }
         }
     }
@@ -368,7 +358,6 @@ class Window {
             FocusIntents.shared.supersede()
             App.shared.activate(ignoringOtherApps: true)
             altTabWindow.makeKeyAndOrderFront(nil)
-            WindowThumbnails.previewSelectedIfNeeded()
         } else if self.isWindowlessApp || cgWindowId == nil {
             FocusIntents.shared.supersede()
             if let bundleUrl = application.bundleURL, self.isWindowlessApp {
@@ -381,7 +370,6 @@ class Window {
             } else {
                 application.runningApplication.activate(options: .activateAllWindows)
             }
-            WindowThumbnails.previewSelectedIfNeeded()
         } else {
             // macOS bug: when switching to a System Preferences window in another space, it switches to that space,
             // but quickly switches back to another window in that space
@@ -448,9 +436,6 @@ class Window {
         guard FocusIntents.shared.mayProceed(generation) else { return }
         hearWhereFocusLanded(target.pid)
         verifyNotCovered(target, generation)
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
-            WindowThumbnails.previewSelectedIfNeeded()
-        }
     }
 
     private func hearWhereFocusLanded(_ pid: pid_t) {

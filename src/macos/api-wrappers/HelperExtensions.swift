@@ -398,9 +398,6 @@ extension CGEvent {
 
     static func createInputTap(control: String, tap: CGEventTapLocation, options: CGEventTapOptions,
                                eventsOfInterest: CGEventMask, callback: @escaping CGEventTapCallBack) -> CFMachPort? {
-        #if DEBUG
-        guard !StartupRecovery.shouldFail(control) else { return nil }
-        #endif
         return CGEvent.tapCreate(tap: tap, place: .headInsertEventTap, options: options,
             eventsOfInterest: eventsOfInterest, callback: callback, userInfo: nil)
     }

@@ -115,7 +115,7 @@ final class LocalizedIllustrationTests: XCTestCase {
         let drawer = try IllustrationDrawer(directory: resources)
         let languages = try FileManager.default.contentsOfDirectory(at: resources.deletingLastPathComponent()
             .appendingPathComponent("l10n"), includingPropertiesForKeys: nil).filter { $0.pathExtension == "lproj" }
-        XCTAssertEqual(languages.count, 21)
+        XCTAssertEqual(languages.count, 1) // English only
         for language in languages {
             let data = try Data(contentsOf: language.appendingPathComponent("Localizable.strings"))
             let strings = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])

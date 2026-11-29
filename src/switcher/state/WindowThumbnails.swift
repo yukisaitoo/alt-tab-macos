@@ -1,24 +1,7 @@
 import Cocoa
 
-/// Off-main-thread screenshot capture for window thumbnails, plus the
-/// "preview the selected window" overlay shown next to the switcher panel.
+/// Off-main-thread screenshot capture for window thumbnails.
 enum WindowThumbnails {
-    static func previewSelectedIfNeeded() {
-        if let session = SwitcherSession.current, ScreenRecordingPermission.status == .granted
-               && Preferences.effectivePreviewSelectedWindow(session.shortcutIndex)
-               && TilesPanel.shared.isKeyWindow,
-           let window = Windows.selectedWindow(),
-           let id = window.cgWindowId,
-           // the session's full-res frame if already fetched, else the thumbnail upscaled while
-           // fetchPreviewFrames' capture is in flight (it swaps in via PreviewPanel.updateIfShowing)
-           let preview = session.previewFrame(id) ?? window.thumbnail.map({ ($0, window.capturedArea) }),
-           let area = preview.area ?? window.frame {
-            PreviewPanel.show(id, preview.contents, area)
-        } else {
-            PreviewPanel.hide()
-        }
-    }
-
     /// ≤1 background capture of a given focused window per 800ms.
     static let focusedCaptureThrottler = ThrottlerWithKey(delayInMs: 800)
 
@@ -38,14 +21,10 @@ enum WindowThumbnails {
     /// How many pixels a capture of a window that size should come back with. Shared by the capture request
     /// (which configures ScreenCaptureKit with it) and by `acceptCapture` below, so what we ask for and what
     /// we expect back can't drift apart.
-    /// `fullRes` = no thumbnail downscale: full resolution is only for windows the Preview panel may
-    /// imminently show (the selected window and its cycling neighbors, decided by the caller). Capturing
-    /// every window full-res floods the system capture path and can wedge screenshots machine-wide (#5861).
-    static func capturePixelSize(_ size: CGSize, _ scaleFactor: CGFloat, _ fullRes: Bool) -> CGSize? {
+    static func capturePixelSize(_ size: CGSize, _ scaleFactor: CGFloat) -> CGSize? {
         // window.size is the logical size and doesn't change with scaleFactor. We need to correct for this as we need to capture more or less pixels depending on DPI.
         let pixels = CGSize(width: size.width * scaleFactor, height: size.height * scaleFactor)
         guard pixels.width > 0, pixels.height > 0 else { return nil }
-        if fullRes { return pixels }
         // capture screenshots as small as needed for the thumbnails
         let maxSize = TilesPanel.maxPossibleThumbnailSize
         guard maxSize.width > 0, maxSize.height > 0 else { return nil }
@@ -105,18 +84,18 @@ enum WindowThumbnails {
     /// Compare what came back against what a capture of this window should measure now — the window's CURRENT
     /// size, not the one snapshotted when the request was queued, so a request made off a mid-animation frame
     /// is caught too. Main-thread only (it reads live `Window` state).
-    static func isPartialFrame(_ window: Window, _ contents: CALayerContents, fullRes: Bool) -> Bool {
+    static func isPartialFrame(_ window: Window, _ contents: CALayerContents) -> Bool {
         // Only the ScreenCaptureKit path is judged: there the capture is configured with the exact pixel size
         // we expect back, so a smaller frame is the OS's own admission that it drew a partial one. Below
         // macOS 26 captures go through `CGSHWCaptureWindowList`, which sizes its output itself — there is no
         // exact expectation to compare against, and a wrong one would loop every capture through the retries.
         guard #available(macOS 26.0, *) else { return false }
         guard let size = window.size, let actual = contents.size(),
-              let expected = capturePixelSize(size, captureScaleFactor(window), fullRes)
+              let expected = capturePixelSize(size, captureScaleFactor(window))
         else { return false }
         let partial = actual.width < expected.width * partialFrameRatio
             || actual.height < expected.height * partialFrameRatio
-        if partial { Logger.debug { "\(window.debugId) partial frame \(actual) expected \(expected) fullRes:\(fullRes)" } }
+        if partial { Logger.debug { "\(window.debugId) partial frame \(actual) expected \(expected)" } }
         return partial
     }
 
@@ -126,7 +105,7 @@ enum WindowThumbnails {
     /// tile stuck forever on a stale thumbnail would be worse than one that is briefly off.
     static func acceptCapture(_ window: Window, _ contents: CALayerContents) -> Bool {
         guard let wid = window.cgWindowId else { return true }
-        guard isPartialFrame(window, contents, fullRes: false) else {
+        guard isPartialFrame(window, contents) else {
             partialFrameRetries[wid] = nil
             return true
         }
@@ -146,14 +125,11 @@ enum WindowThumbnails {
         return false
     }
 
-    /// Dispatch screenshot requests off the main-thread. These captures are thumbnail-scale ONLY (on
-    /// macOS 26+): full-resolution frames for the Preview panel are fetched separately and just-in-time
-    /// by `fetchPreviewFrames` into the session's capped cache, so idle RAM stays small and a show
-    /// doesn't burst N full-res captures at the system capture path (#5861).
+    /// Dispatch screenshot requests off the main-thread. On macOS 26+ captures are thumbnail-scale, so idle
+    /// RAM stays small and a show doesn't burst full-size captures at the system capture path (#5861).
     static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, windowRemoved: Bool = false, prioritizedIds: Set<CGWindowID>? = nil, force: Bool = false) {
         guard (!windows.isEmpty || windowRemoved) && ScreenRecordingPermission.status == .granted
                && !ScreenLockEvents.isScreenLocked
-               && Preferences.anyShortcutShowsWindowCaptures
                // `force` = a targeted background capture of the frontmost window (captureFocusedInBackground),
                // which must run even when the switcher is closed and background capture is off.
                && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force) else { return }
@@ -176,22 +152,5 @@ enum WindowThumbnails {
         } else {
             WindowCaptureScreenshotsPrivateApi.oneTimeScreenshots(eligibleWindows, source, prioritizedIds: prioritizedIds)
         }
-    }
-
-    /// Fetch just-in-time full-resolution Preview frames for the selected window and its ±2 cycling
-    /// neighbors (so quick Tab presses land on a sharp Preview). Frames go to the session's capped cache,
-    /// not `Window.thumbnail`, and die with the session. Called on show and on every selection move; the
-    /// cache and the per-wid throttler keep re-requests cheap. No-op below macOS 26, where
-    /// CGSHWCaptureWindowList always captures full-size, so `Window.thumbnail` is already sharp.
-    static func fetchPreviewFrames() {
-        guard #available(macOS 26.0, *), let session = SwitcherSession.current,
-              ScreenRecordingPermission.status == .granted, !ScreenLockEvents.isScreenLocked,
-              Preferences.effectivePreviewSelectedWindow(session.shortcutIndex) else { return }
-        let missingIds = Windows.selectedNeighborhoodIds().filter { !session.hasPreviewFrame($0) && !restoringWids.contains($0) }
-        guard !missingIds.isEmpty else { return }
-        let windowsToFetch = Windows.list.filter { $0.cgWindowId.map { missingIds.contains($0) } ?? false }
-        let selectedId = Windows.selectedWindow()?.cgWindowId
-        WindowCaptureScreenshots.oneTimeScreenshots(windowsToFetch, .refreshOnlyThumbnailsAfterShowUi,
-            prioritizedIds: selectedId.map { [$0] } ?? [], fullRes: true)
     }
 }

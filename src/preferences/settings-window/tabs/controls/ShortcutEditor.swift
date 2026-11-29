@@ -393,98 +393,43 @@ final class OrderingPane {
 // MARK: - Appearance pane (override controls)
 
 final class AppearancePane {
-    /// See `FilteringPane.searchableStrings`. The labels (Size / Theme / After keys released /
-    /// Preview selected window) are shared with the global appearance UI; reference the same
-    /// constants from `AppearanceTab` rather than re-declaring them.
+    /// See `FilteringPane.searchableStrings`. The labels (Size / Theme / After keys released) are shared
+    /// with the global appearance UI; reference the same constants from `AppearanceTab` rather than
+    /// re-declaring them.
     static let searchableStrings: [String] = [
         AppearanceTab.labelSize,
         AppearanceTab.labelTheme,
         AppearanceTab.labelShortcutStyle,
-        AppearanceTab.labelPreviewSelectedWindow,
-        ProBadgeView.proLabel,
-    ] + AppearanceStylePreference.allCases.map { $0.localizedString }
-      + AppearanceSizePreference.allCases.map { $0.localizedString }
+    ] + AppearanceTab.sizes.map { $0.localizedString }
       + AppearanceThemePreference.allCases.map { $0.localizedString }
-      + ShortcutStylePreference.allCases.map { $0.localizedString }
+      + AppearanceTab.shortcutStyles.map { $0.localizedString }
 
     let view: NSView
-    private let style: ShortcutOverrideRadios
     private let size: ShortcutOverrideSegmented
     private let theme: ShortcutOverrideSegmented
     private let shortcutStyle: ShortcutOverrideSegmented
-    private let preview: ShortcutOverrideSwitch
 
     init(width: CGFloat) {
         let onChange: () -> Void = {
             AppearanceTab.refreshAllOverrideInfoLabels()
         }
-
-        style = ShortcutOverrideRadios(
-            baseName: "appearanceStyleOverride",
-            cases: AppearanceStylePreference.allCases,
-            globalIndex: { Preferences.appearanceStyle.index },
-            proGatedIndices: AppearanceTab.proGatedAppearanceStyleIndices(),
-            onChange: onChange)
-        AppearanceTab.addProBadgesToStyleButtons(style.stack)
-
-        size = ShortcutOverrideSegmented(
-            baseName: "appearanceSizeOverride",
-            cases: AppearanceSizePreference.allCases,
-            globalIndex: { Preferences.appearanceSize.index },
-            proGatedIndices: [AppearanceSizePreference.allCases.firstIndex(of: .auto)!],
-            segmentWidth: 100,
-            attachBadge: { c in AppearanceTab.addProBadgeToAutoSegment(c) },
-            refreshBadge: { c, overlay in
-                AppearanceTab.refreshTrailingSegmentBadge(c, proIndex: AppearanceSizePreference.allCases.firstIndex(of: .auto)!, overlay: overlay)
-            },
-            onChange: onChange)
-
-        theme = ShortcutOverrideSegmented(
-            baseName: "appearanceThemeOverride",
-            cases: AppearanceThemePreference.allCases,
-            globalIndex: { Preferences.appearanceTheme.index },
-            proGatedIndices: [],
-            segmentWidth: 100,
-            attachBadge: nil,
-            refreshBadge: nil,
-            onChange: onChange)
-
-        shortcutStyle = ShortcutOverrideSegmented(
-            baseName: "shortcutStyleOverride",
-            cases: ShortcutStylePreference.allCases,
-            globalIndex: { Preferences.shortcutStyle.index },
-            proGatedIndices: [ShortcutStylePreference.allCases.firstIndex(of: .searchOnRelease)!],
-            segmentWidth: 100,
-            attachBadge: { c in AppearanceTab.addProBadgeToShortcutStyleSegment(c, proIndex: ShortcutStylePreference.allCases.firstIndex(of: .searchOnRelease)!) },
-            refreshBadge: { c, overlay in
-                AppearanceTab.refreshTrailingSegmentBadge(c, proIndex: ShortcutStylePreference.allCases.firstIndex(of: .searchOnRelease)!, overlay: overlay)
-            },
-            onChange: onChange)
-
-        preview = ShortcutOverrideSwitch(
-            baseName: "previewFocusedWindowOverride",
-            globalValue: { Preferences.previewSelectedWindow },
-            onChange: onChange)
-
+        size = ShortcutOverrideSegmented(baseName: "appearanceSizeOverride", cases: AppearanceTab.sizes,
+            globalIndex: { Preferences.appearanceSize.index }, segmentWidth: 100, onChange: onChange)
+        theme = ShortcutOverrideSegmented(baseName: "appearanceThemeOverride", cases: AppearanceThemePreference.allCases,
+            globalIndex: { Preferences.appearanceTheme.index }, segmentWidth: 100, onChange: onChange)
+        shortcutStyle = ShortcutOverrideSegmented(baseName: "shortcutStyleOverride", cases: AppearanceTab.shortcutStyles,
+            globalIndex: { Preferences.shortcutStyle.index }, segmentWidth: 100, onChange: onChange)
         let table = TableGroupView(width: width)
-        let styleRow = NSStackView(views: [style.stack, style.unlink])
-        styleRow.orientation = .horizontal
-        styleRow.alignment = .centerY
-        styleRow.spacing = TableGroupView.padding
-        table.addRow(secondaryViews: [styleRow], secondaryViewsAlignment: .centerX)
         table.addRow(leftText: AppearanceTab.labelSize, rightViews: [size.segmented, size.unlink])
         table.addRow(leftText: AppearanceTab.labelTheme, rightViews: [theme.segmented, theme.unlink])
         table.addRow(leftText: AppearanceTab.labelShortcutStyle, rightViews: [shortcutStyle.segmented, shortcutStyle.unlink])
-        table.addRow(leftText: AppearanceTab.labelPreviewSelectedWindow, rightViews: [preview.toggle, preview.unlink])
         view = table
     }
 
     func bind(toShortcut index: Int) {
-        style.bind(toShortcut: index)
         size.bind(toShortcut: index)
         theme.bind(toShortcut: index)
         shortcutStyle.bind(toShortcut: index)
-        preview.bind(toShortcut: index)
     }
 }
 
@@ -551,14 +496,12 @@ class ShortcutOverrideBinding {
         currentShortcutIndex = index
         render()
         unlink.isHidden = !hasOverride
-        didRender()
     }
 
     final func unlinkOverride() {
         Preferences.removeOverride(baseName, currentShortcutIndex)
         renderGlobal()
         unlink.isHidden = true
-        didRender()
         notifyChanged()
     }
 
@@ -570,43 +513,25 @@ class ShortcutOverrideBinding {
     func render() {}
     /// Show the global value, whatever is stored.
     func renderGlobal() {}
-    /// Anything the control needs after its value changed (the segmented control's Pro badge).
-    func didRender() {}
 }
 
 /// A segmented control wired to a per-shortcut "override" preference (e.g. `appearanceSizeOverride2`).
-/// Displays the override value when one is set, otherwise the global. Owns its own unlink button
-/// and an optional pro-badge overlay on a Pro-gated segment.
+/// Displays the override value when one is set, otherwise the global. Owns its own unlink button.
 final class ShortcutOverrideSegmented: ShortcutOverrideBinding {
     let segmented: NSSegmentedControl
-    private let badgeOverlay: ProBadgeView.SegmentOverlay?
 
     private let cases: [MacroPreference]
     private let globalIndex: () -> Int
-    private let proGatedIndices: Set<Int>
-    private let refreshBadge: ((NSSegmentedControl, ProBadgeView.SegmentOverlay) -> Void)?
 
     init(baseName: String,
          cases: [MacroPreference],
          globalIndex: @escaping () -> Int,
-         proGatedIndices: Set<Int>,
          segmentWidth: CGFloat,
-         attachBadge: ((NSSegmentedControl) -> ProBadgeView.SegmentOverlay)?,
-         refreshBadge: ((NSSegmentedControl, ProBadgeView.SegmentOverlay) -> Void)?,
          onChange: (() -> Void)?) {
         self.cases = cases
         self.globalIndex = globalIndex
-        self.proGatedIndices = proGatedIndices
-        self.refreshBadge = refreshBadge
         segmented = LabelAndControl.makeSegmentedControl(
             Preferences.indexToName(baseName, 0), cases, segmentWidth: segmentWidth, extraAction: nil)
-        badgeOverlay = attachBadge?(segmented)
-        if let overlay = badgeOverlay {
-            overlay.badge.onWindowKeyChanged = { [weak segmented] in
-                guard let segmented, let refreshBadge else { return }
-                refreshBadge(segmented, overlay)
-            }
-        }
         super.init(baseName: baseName, onChange: onChange)
         let weakSelf = WeakRef(self)
         segmented.onAction = { control in
@@ -623,28 +548,13 @@ final class ShortcutOverrideSegmented: ShortcutOverrideBinding {
         select(globalIndex())
     }
 
-    override func didRender() {
-        if let overlay = badgeOverlay, let refreshBadge {
-            refreshBadge(segmented, overlay)
-        }
-    }
-
     private func select(_ index: Int) {
         segmented.selectedSegment = max(0, min(index, cases.count - 1))
     }
 
     private func handleClick(_ control: NSSegmentedControl) {
-        let newIndex = control.selectedSegment
-        // Pro-lock intercept: clicking a Pro-gated segment while locked redirects to Upgrade.
-        if proGatedIndices.contains(newIndex) && LicenseManager.shared.isProLocked {
-            let stored = CachedUserDefaults.intFromMacroPref(key, cases)
-            select(hasOverride ? stored : globalIndex())
-            didRender()
-            UpgradeTab.navigateToUpgradeTab(for: key.hasPrefix("appearanceSize") ? .autoSize : .search)
-            return
-        }
         let decision = OverrideClickResolver.decide(
-            newIndex: newIndex,
+            newIndex: control.selectedSegment,
             hasOverride: hasOverride,
             storedOverrideValue: storedValue,
             globalIndex: globalIndex(),
@@ -654,120 +564,6 @@ final class ShortcutOverrideSegmented: ShortcutOverrideBinding {
             unlink.isHidden = false
             notifyChanged()
         }
-        didRender()
-    }
-}
-
-/// Radio-button equivalent (an NSStackView of `ImageTextButtonView`s) bound to a per-shortcut
-/// override preference. Used for the Appearance Style picker.
-final class ShortcutOverrideRadios: ShortcutOverrideBinding {
-    let stack: NSStackView
-
-    private let cases: [MacroPreference]
-    private let globalIndex: () -> Int
-    private let proGatedIndices: Set<Int>
-
-    init(baseName: String,
-         cases: [MacroPreference],
-         globalIndex: @escaping () -> Int,
-         proGatedIndices: Set<Int>,
-         onChange: (() -> Void)?) {
-        self.cases = cases
-        self.globalIndex = globalIndex
-        self.proGatedIndices = proGatedIndices
-        stack = LabelAndControl.makeImageRadioButtons(
-            Preferences.indexToName(baseName, 0),
-            cases as! [ImageMacroPreference],
-            extraAction: nil,
-            buttonSpacing: 10,
-            proGatedIndices: proGatedIndices)
-        super.init(baseName: baseName, onChange: onChange)
-        let weakSelf = WeakRef(self)
-        for (i, buttonView) in buttonViews.enumerated() {
-            buttonView.onClick = { [weak stack] _ in
-                guard let _ = stack else { return }
-                weakSelf.value?.handleClick(buttonIndex: i)
-            }
-        }
-    }
-
-    private var buttonViews: [ImageTextButtonView] {
-        stack.arrangedSubviews.compactMap { $0 as? ImageTextButtonView }
-    }
-
-    // Radios don't use NSControl.identifier for their writes — they call controlWasChanged with a
-    // manually computed value. So no identifier-swap here, unlike the segmented and switch bindings.
-    override func render() {
-        select(hasOverride ? CachedUserDefaults.intFromMacroPref(key, cases) : globalIndex())
-    }
-
-    override func renderGlobal() {
-        select(globalIndex())
-    }
-
-    private func select(_ index: Int) {
-        buttonViews.enumerated().forEach { $1.state = $0 == index ? .on : .off }
-    }
-
-    private func storedIndex() -> Int {
-        Int(storedValue ?? "") ?? -1
-    }
-
-    private func handleClick(buttonIndex i: Int) {
-        if proGatedIndices.contains(i) && LicenseManager.shared.isProLocked {
-            // Snap back to the stored value.
-            select(storedIndex())
-            UpgradeTab.navigateToUpgradeTab(for: .styles)
-            return
-        }
-        let decision = OverrideClickResolver.decide(
-            newIndex: i,
-            hasOverride: hasOverride,
-            storedOverrideValue: storedValue,
-            globalIndex: globalIndex(),
-            valueAtIndex: { String($0) })
-        switch decision {
-        case .skip:
-            select(hasOverride ? storedIndex() : globalIndex())
-        case .write(let value):
-            Preferences.set(key, value)
-            select(i)
-            unlink.isHidden = false
-            notifyChanged()
-        }
-    }
-}
-
-/// Switch bound to a per-shortcut override preference. Used for "Preview selected window".
-final class ShortcutOverrideSwitch: ShortcutOverrideBinding {
-    let toggle: Switch
-
-    private let globalValue: () -> Bool
-
-    init(baseName: String, globalValue: @escaping () -> Bool, onChange: (() -> Void)?) {
-        self.globalValue = globalValue
-        toggle = LabelAndControl.makeSwitch(Preferences.indexToName(baseName, 0), extraAction: nil)
-        super.init(baseName: baseName, onChange: onChange)
-        let weakSelf = WeakRef(self)
-        toggle.onAction = { c in
-            weakSelf.value?.handleToggle(c as! Switch)
-        }
-    }
-
-    override func render() {
-        toggle.identifier = NSUserInterfaceItemIdentifier(key)
-        toggle.setSilently((hasOverride ? CachedUserDefaults.bool(key) : globalValue()) ? .on : .off)
-    }
-
-    override func renderGlobal() {
-        toggle.setSilently(globalValue() ? .on : .off)
-    }
-
-    private func handleToggle(_ control: Switch) {
-        // Toggling always changes state — always write the override.
-        Preferences.set(key, control.state == .on ? "true" : "false")
-        unlink.isHidden = false
-        notifyChanged()
     }
 }
 

@@ -10,9 +10,6 @@ enum StartupRecovery {
     static var directory: URL {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(App.bundleIdentifier)
-        #if DEBUG
-        if let session = QaLifecycle.session { return root.appendingPathComponent("qa/" + session) }
-        #endif
         return root
     }
     private static var store: StartupRecoveryStore { StartupRecoveryStore(directory: directory) }
@@ -21,15 +18,9 @@ enum StartupRecovery {
         precondition(Thread.isMainThread)
         guard policy.beginFailure() else { return }
         Logger.error { "Mandatory input unavailable: \(reason)" }
-        ProTransitionManager.shared.suspendForRecovery()
         App.hideUi()
         KeyboardEvents.stopForRecovery()
         CursorEvents.stopForRecovery()
-        TrackpadEvents.stopForRecovery()
-        ScrollwheelEvents.stopForRecovery()
-        #if DEBUG
-        QaLifecycle.finishedLaunching = false
-        #endif
         do {
             let record = try store.recordFailure()
             failureCount = record.failures
@@ -75,28 +66,6 @@ enum StartupRecovery {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-
-    #if DEBUG
-    static var recordedFailuresForQa: Int { (try? store.read()?.failures) ?? 0 }
-
-    static func configureForQa(control: String, recoverAfter: Int?) throws {
-        guard QaLifecycle.enabled else { return }
-        try store.retryManually()
-        let defaults = UserDefaults(suiteName: QaLifecycle.licenseSuite)!
-        defaults.set(control, forKey: "qa.inputFailure")
-        defaults.set(recoverAfter, forKey: "qa.inputRecoveryAfter")
-        guard defaults.synchronize() else { throw CocoaError(.fileWriteUnknown) }
-    }
-
-    static func shouldFail(_ control: String) -> Bool {
-        guard QaLifecycle.enabled else { return false }
-        let defaults = UserDefaults(suiteName: QaLifecycle.licenseSuite)!
-        guard defaults.string(forKey: "qa.inputFailure") == control else { return false }
-        let count = (try? store.read()?.failures) ?? 0
-        let recoverAfter = defaults.object(forKey: "qa.inputRecoveryAfter") as? Int
-        return recoverAfter.map { count < $0 } ?? true
-    }
-    #endif
 }
 
 final class StartupRecoveryWindow: NSWindow {
