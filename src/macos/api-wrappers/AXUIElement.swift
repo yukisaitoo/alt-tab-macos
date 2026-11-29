@@ -87,8 +87,8 @@ extension AXUIElement {
     /// at id 0, which is what made the inactive-tab scan find anything (`InactiveTabScanPolicy.scanStart`).
     func id() -> AXUIElementID? {
         let pointer = UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()).advanced(by: 0x20)
-        let cfDataPointer = pointer.load(as: CFData?.self)
-        let cfData = cfDataPointer
+        guard let cfData = pointer.load(as: CFData?.self), CFGetTypeID(cfData) == CFDataGetTypeID(),
+              CFDataGetLength(cfData) >= MemoryLayout<AXUIElementID>.size else { return nil }
         let bytePtr = CFDataGetBytePtr(cfData)
         return bytePtr?.withMemoryRebound(to: AXUIElementID.self, capacity: 1) { $0.pointee }
     }
@@ -166,13 +166,23 @@ extension AXUIElement {
             Self.onCorrectThread(pid: pid) {
                 var values: CFArray?
                 guard AXUIElementCopyAttributeValues(self, kAXChildrenAttribute as CFString, offset, amount, &values) == .success,
-                      let elements = values as? [AXUIElement] else { return nil }
-                return elements
+                      let values else { return nil }
+                return Self.onlyElements(values)
             }
         }, visit: visit)
     }
 
+    /// `as?` to a CoreFoundation type is not checked at runtime: it succeeds on any object. The app answering an AX
+    /// call chooses what it answers with, so an element's type has to be checked by hand before it is used as one.
+    private static func onlyElements(_ value: CFTypeRef) -> [AXUIElement]? {
+        guard CFGetTypeID(value) == CFArrayGetTypeID(), let elements = value as? [AXUIElement] else { return nil }
+        let isElement: (AXUIElement) -> Bool = { CFGetTypeID($0) == AXUIElementGetTypeID() }
+        return elements.allSatisfy(isElement) ? elements : elements.filter(isElement)
+    }
+
     func castSafely<T>(_ value: CFTypeRef) -> T? {
+        if T.self == AXUIElement.self, CFGetTypeID(value) != AXUIElementGetTypeID() { return nil }
+        if T.self == [AXUIElement].self { return Self.onlyElements(value) as? T }
         switch CFGetTypeID(value) {
         case AXValueGetTypeID():
             let axValue = value as! AXValue

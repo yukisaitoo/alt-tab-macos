@@ -1,9 +1,13 @@
 class CliEvents {
     private static var messagePort: CFMessagePort?
     static let portName = "\(App.bundleIdentifier).cli"
+    /// Off in this fork. The port answers any process running as the same user, and a message port gives no way to
+    /// identify the caller: `--list` hands every window title to programs that hold neither Accessibility nor
+    /// Screen Recording.
+    static let isEnabled = false
 
     static func observe() {
-        guard messagePort == nil else { return }
+        guard isEnabled, messagePort == nil else { return }
         var context = CFMessagePortContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
         if let messagePort = CFMessagePortCreateLocal(nil, portName as CFString, handleEvent, &context, nil),
            let source = CFMessagePortCreateRunLoopSource(nil, messagePort, 0) {

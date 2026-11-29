@@ -27,6 +27,15 @@ class SparkleDelegate: NSObject, SPUUpdaterDelegate {
         return Endpoints.appcastUrl
     }
 
+    /// This fork has no feed of its own, and the feed above describes the official app: its releases are signed
+    /// with the `SUPublicEDKey` this bundle still carries, so Sparkle would offer them as updates to this build.
+    /// Refusing here covers every kind of check (scheduled, manual, the feedback window's preflight).
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        throw NSError(domain: App.bundleIdentifier, code: 0, userInfo: [
+            NSLocalizedDescriptionKey: "Updates are disabled in this fork.",
+        ])
+    }
+
     /// `day` is `LicenseManager.trialDay`, the same count the "Get Pro" links carry, so trial cohorts can be sized
     /// against purchases. A count rather than the start date: it changes every day, so unlike a date it doesn't
     /// single out one install across checks. Omitted when there is no trial start.

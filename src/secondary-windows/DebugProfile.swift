@@ -112,8 +112,7 @@ class DebugProfile {
     }
 
     private static func resourcesUtilization() -> String {
-        let topOutput = Bash.command("top -pid " + String(ProcessInfo.processInfo.processIdentifier) + " -l 2 -stats \"cpu,mem,threads\" | tail -n 1") ?? ""
-        let metrics = topOutput.split(separator: " ")
+        let metrics = topOutput().split(separator: "\n").last?.split(separator: " ") ?? []
         if metrics.count >= 3 {
             return nestedSeparator + [
                 "CPU\(intraSeparator)\(metrics[0])%",
@@ -122,6 +121,20 @@ class DebugProfile {
             ].joined(separator: nestedSeparator)
         }
         return ""
+    }
+
+    /// No shell and an empty environment. A child of this process runs with its Accessibility and Screen Recording
+    /// grants, and a shell resolves `top` through the inherited `PATH` and sources the inherited `BASH_ENV`, both
+    /// of which whoever launched the app controls.
+    private static func topOutput() -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/top")
+        process.arguments = ["-pid", String(ProcessInfo.processInfo.processIdentifier), "-l", "2", "-stats", "cpu,mem,threads"]
+        process.environment = [:]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        guard (try? process.run()) != nil else { return "" }
+        return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
     }
 
     static func inputSource() -> String {

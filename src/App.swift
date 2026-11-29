@@ -702,32 +702,10 @@ extension App: NSApplicationDelegate {
         SystemPermissions.ensurePermissionsAreGranted()
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls {
-            if url.scheme == App.bundleIdentifier {
-                handleCustomUrl(url)
-            }
-        }
-    }
-
-    private func handleCustomUrl(_ url: URL) {
-        guard url.host == "activate",
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let licenseKey = components.queryItems?.first(where: { $0.name == "license_key" })?.value,
-              !licenseKey.isEmpty else {
-            return
-        }
-        UpgradeTab.showAutoActivating()
-        LicenseManager.shared.activate(licenseKey) { result in
-            switch result {
-            case .success:
-                UpgradeTab.showAutoActivationSuccess()
-                App.resetPreferencesDependentComponents()
-            case .failure:
-                UpgradeTab.showAutoActivationFailed(licenseKey)
-            }
-        }
-    }
+    /// Licence links (`<bundle id>://activate?license_key=…`) are deliberately not acted on in this fork. Any web page
+    /// or app can open one, and activating sends this Mac's hardware fingerprint and name to the licence server,
+    /// so it must not happen without the user asking for it. Keys are entered in Settings instead.
+    func application(_ application: NSApplication, open urls: [URL]) {}
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         App.showSettingsWindow()
