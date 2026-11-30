@@ -1,8 +1,8 @@
 #if DEBUG
 import Cocoa
 
-/// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet and
-/// shortcut-editor tab, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
+/// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet,
+/// shortcut-editor tab and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
 /// contents such as window thumbnails and blur may come out blank.
 enum UiSnapshots {
@@ -30,7 +30,9 @@ enum UiSnapshots {
         for segment in 0..<3 {
             steps.append(("editor-tab-\(segment)", { selectEditorTab(segment); return SettingsWindow.shared.contentView }))
         }
-        steps.append(("", { selectEditorTab(0); App.shared.terminate(nil); return nil }))
+        steps.append(("", { selectEditorTab(0); App.showAboutWindow(); return nil }))
+        steps.append(("about", { (AboutWindow.shared?.contentView as? NSScrollView)?.documentView }))
+        steps.append(("", { AboutWindow.shared?.close(); App.shared.terminate(nil); return nil }))
         runNext()
     }
 

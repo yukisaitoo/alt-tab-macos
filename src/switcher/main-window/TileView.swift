@@ -323,7 +323,7 @@ class TileView: FlippedView {
 
     private func getAccessibilityTextForBadge(_ dockLabel: String) -> String {
         if let dockLabelInt = Int(dockLabel) {
-            return String(format: NSLocalizedString("Red badge with number %@", comment: "VoiceOver description of an app notification badge"), UsageStats.formatCount(dockLabelInt))
+            return String(format: NSLocalizedString("Red badge with number %@", comment: "VoiceOver description of an app notification badge"), NumberFormatter.localizedString(from: NSNumber(value: dockLabelInt), number: .decimal))
         }
         return NSLocalizedString("Red badge", comment: "VoiceOver description of an app notification badge")
     }

@@ -302,7 +302,6 @@ class App: ExceptionGuardApplication {
         }()
         session.forceDoNothingOnRelease = forceDoNothingOnRelease_
         Logger.debug { "isFirstSummon:\(session.isFirstSummon) shortcutIndex:\(shortcutIndex)" }
-        UsageStats.recordTrigger()
         if session.isFirstSummon || shortcutIndex != session.shortcutIndex {
             delayedDisplayWork?.cancel()
             delayedDisplayWork = nil
@@ -466,7 +465,6 @@ class App: ExceptionGuardApplication {
             pendingShowSettingsWindow = false
             showSettingsWindow()
         }
-        UsageStats.prune()
         StartupRecovery.becameReady()
         Logger.info { "Finished launching AltTab" }
     }
@@ -513,8 +511,6 @@ extension App: NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // symbolic hotkeys state persist after the app is quit; we restore this shortcut before quitting
         setNativeCommandTabEnabled(true)
-        // usage counters are appended in memory and written back on a debounce; land the pending ones
-        UsageStats.flushNow()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
