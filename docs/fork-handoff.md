@@ -4,15 +4,28 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 
 ## Read this first: where things stand
 
-**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes), `981acf9f` (the removal work: about 830 files, roughly 108k lines deleted), `68a5e5d7` (Settings search removed, Debug snapshot mode added), `39016c3e` (About's Usage section and the summon counter removed). `72b083fb` (the per-app window panel, step 1 below). After that, uncommitted unless the owner has committed it: a polish pass (Troubleshooting moved into Settings, About sized to its content, unused illustrations and shortcut slots removed, stale comments and upstream-only `AGENTS.md` rules removed). **Ask the owner before committing**, or ask them to commit.
+**Commits.** On top of upstream, oldest first:
+- `8cd57620` identity, updates off, security fixes
+- `981acf9f` the removal work (about 830 files, roughly 108k lines deleted)
+- `68a5e5d7` Settings search removed, Debug snapshot mode added
+- `39016c3e` About's Usage section and the summon counter removed
+- `72b083fb` the per-app window panel (step 1 below)
+- `484032b4` polish: Troubleshooting moved into Settings, About sized to its content, unused illustrations, shortcut slots and settings entries removed, stale comments and upstream-only `AGENTS.md` rules removed
+- `8ffeab49` the menubar trimmed to Settings / About / Quit, settings export/import removed, every "…" removed from labels, a red Reset button with a proper confirmation dialog, a red Quit button in Settings, the permissions window's Quit button and the panel's Debug menu items removed
 
-**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,165 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring. The snapshot mode (see "Working in this codebase") shows the switcher for both shortcuts, every Settings section, sheet and shortcut-editor tab, the per-app window panel in both Space scopes, the windows the Troubleshooting buttons open, and About; all render correctly, the panel hides when the switcher opens and is never listed as a switcher window.
+Uncommitted at the time of writing (check `git status` and `git log -1` first; the owner may have committed since): `ai/snapshot.sh` and this doc's rewrite. Suggested message: "Add a snapshot script and update the handoff notes".
 
-**Not verified (saved for one owner check at the very end):** the real keys, clicking a switcher tile, the hover buttons, info-button popovers, how it feels, and the step 1 manual list below (panel clicks and buttons). **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead. On the owner's Mac every open app had one window at the time, so the panel's multi-window ordering was only checked by unit tests.
+**Verified (for everything above):** `ai/build.sh` succeeds; `ai/test.sh` passes (1,165 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring. The snapshot mode (see "Working in this codebase") covers the switcher for both shortcuts, every Settings section, sheet and shortcut-editor tab, the per-app window panel in both Space scopes, the windows the two Troubleshooting buttons open (pressed like a click), the Reset confirmation (cancelled), and About. All render correctly; the panel hides when the switcher opens and is never listed as a switcher window.
 
-**Next steps, in order:**
-1. On hold at the owner's request while polishing: step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section. Until then the panel has no trigger in the app at all (the owner had the Debug menu items removed); only the snapshot mode opens it.
-2. At the very end, one owner check: the "Not verified" list above.
+**Not verified (saved for one owner check at the very end):** the real keys, clicking a switcher tile, the switcher's hover buttons, info-button popovers, how it feels, and left- and right-click on the menubar icon both open the menu, the step 1 manual list below (panel clicks and buttons; the panel currently has no trigger, so this waits for the Dock trigger). **The owner prefers not to test until the end;** verify by reading the code, unit tests and the snapshot mode instead. On the owner's Mac every open app had one window at the time, so the panel's multi-window ordering was only checked by unit tests.
+
+**Where we are:** a polish phase the owner is driving with small requests (labels, menus, buttons, removing things they don't use). The Dock hover trigger is **on hold** at their request until they say otherwise.
+
+**Next steps:**
+1. Follow the owner's polish requests.
+2. When the owner lifts the hold: step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section. Plan it the way step 1 was planned: check the hook sites and DockDoor's approach first, write the plan, then build.
+3. Step 3, the two-level Cmd+Tab, after step 2.
+4. At the very end, one owner check: the "Not verified" list above.
 
 ## About the owner and how to work with them
 
@@ -20,6 +33,10 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 - They asked several times for things "in plain language". Explain decisions without jargon, say why something matters, and keep questions concrete.
 - They want to avoid "bad blood" with upstream's author: **no upstream Pro feature may be made available in the fork**, including in what gets pushed to GitHub. The paid features were deleted, not unlocked. The one overlap they accepted is a second shortcut (Cmd+Tab).
 - Their global instructions (in `~/.claude/CLAUDE.md`): use an Opus subagent for investigation that needs judgment; in plan mode, don't restate the plan in chat, don't call ExitPlanMode, and ask clarifying questions in chat rather than with AskUserQuestion.
+- **Testing:** they don't want to test until the very end. Prove changes with the build, unit tests, the snapshot mode (look at the pictures) and code reading. Say before each snapshot run that windows will pop up for about 30 seconds.
+- **Commits:** they commit themselves. Propose **one short, plain, one-line message** when a chunk is done. Before proposing, check `git log -1` and `git status`: they sometimes commit with an earlier suggested message, and then only the later work is left.
+- **When they leave choices to your judgement**, decide and say briefly why; don't re-ask. Off-limits even then: **don't rename the app and don't change its icon.**
+- **UI taste learned so far:** no "…" on any button or menu label; destructive actions are red (filled red button for Reset, red text for Quit) and confirm first; a minimal menubar menu (Settings, About, Quit; Settings has no keyboard shortcut); they don't use settings export/import. Keep both shortcuts identical for now, and keep overriding Cmd+Tab (they weighed dropping Cmd+Tab and chose to keep the override).
 
 ## Goal
 
@@ -35,7 +52,7 @@ The visual reference is [DockDoor](https://github.com/ejbills/DockDoor), checked
 - **Base:** AltTab, for its tracking and switching reliability. DockDoor's SwiftUI views are not ported: they read 93 preference keys directly and are tied to DockDoor's own window model and Dock observer.
 - **UI framework:** AppKit everywhere, including the new panel (`AGENTS.md` forbids SwiftUI).
 - **Out of scope:** live video previews (snapshots are fine), Dock widgets, window snapping, trackpad and scroll gestures, drag interactions on previews, Dock indicator and Dock locking, AppleScript and the command-line interface.
-- **Shortcuts:** exactly two. Option+Tab (shortcut 1) opens today's window grid. Cmd+Tab (shortcut 2) opens the grid until step 3, then the two-level switcher. `Preferences.shortcutCount` is a constant 2; shortcut 2 defaults to ⌘⇥ over all apps (set in `Preferences.defaultValues`). `NativeHotkeyResolver` disables the system Cmd+Tab while AltTab owns it; the emergency-exit path in `main.swift` restores it on SIGTERM.
+- **Shortcuts:** exactly two, identical for now (same window grid, all apps, same settings). Option+Tab is shortcut 1, Cmd+Tab shortcut 2; Cmd+Tab becomes the two-level switcher in step 3. `Preferences.shortcutCount` is a constant 2 and every per-shortcut setting spans exactly `0..<shortcutCount`. AltTab switches the system ⌘⇥ / ⌘⇧⇥ off itself while it runs (`ControlsTab.toggleNativeCommandTabIfNeeded` → `NativeHotkeyResolver`) and back on at quit (`App.applicationWillTerminate`) and on SIGTERM/SIGINT/SIGHUP/SIGTRAP and uncaught exceptions (`emergencyExit` in `src/main.swift`). Only a SIGKILL leaves it off, until AltTab runs and quits normally again. Nothing needs unbinding in System Settings (macOS doesn't list ⌘⇥ there anyway).
 - **No trackpad gesture.** The owner likes Mission Control and keeps every swipe for it. Overriding Mission Control's window area was investigated and isn't possible (it is drawn by the Dock process and takes all input while open).
 - **Git:** work on `master`; pushing to `origin` (`github.com/yukisaitoo/alt-tab-macos`) is allowed. `upstream` is fetch-only (push URL `DISABLED`). **The fork no longer merges upstream**: too much was removed. To pick up an upstream fix, `git fetch upstream`, read the commit with `git show <sha>`, and write an equivalent change here. Nothing is ever proposed upstream.
 
@@ -104,7 +121,7 @@ Sizes are constants for now (thumbnail box about 280×180pt, 12pt title, DockDoo
 - `Windows.removeWindows` releases images from switcher tiles; the panel should release images of removed windows on refresh too.
 - Dock badges are only read during a switcher session (`Applications.refreshBadgesAsync`).
 
-**Verification for step 1:** `ai/build.sh` and `ai/test.sh` pass (with the new layout and selection tests). Then manually, from the Debug menu item:
+**Verification for step 1:** `ai/build.sh` and `ai/test.sh` pass (with the new layout and selection tests). Then manually, once a trigger exists (the Dock trigger in step 2):
 - an app with windows on several Spaces, one minimized and one fullscreen (all shown, last-focused order, minimized dimmed at the end)
 - the current-Space option (other Spaces' windows disappear, minimized stay; with two displays, both displays' current Spaces count)
 - a windowless app (icon tile) and a hidden app (dimmed tiles)
@@ -143,12 +160,14 @@ DockDoor's own Cmd+Tab feature overlays the *system* switcher by reading the Doc
 
 **Smaller leftovers:**
 - `src/coverage.md` predates the removals (regenerate with the `coverage-explore` skill).
+- `src/MainMenu.swift` builds a standard main menu (Preferences… ⌘,, Find…, Print…) that is never visible because AltTab is an agent app (`LSUIElement`); it exists for key equivalents such as copy/paste in Settings text fields. Left as is; its labels keep their "…".
+- The Debug build folder can keep stale JPEGs in `AltTab.app/Contents/Resources/native-illustrations` after illustrations are removed (the folder copy doesn't delete). Harmless; a clean build drops them.
 - `resources/l10n/en.lproj/Localizable.strings` still holds strings only the deleted illustrations and features used (`scripts/l10n/extract_l10n_strings.sh` rebuilds it; needs `genstrings`). Harmless.
 - Don't rename the app or change its icon (the owner's decision).
 
 ## State of the fork
 
-Changes in commit `8cd57620` and the uncommitted work:
+Security and identity changes (commit `8cd57620`):
 - **Identity:** bundle id `com.yukisaitoo.alt-tab-macos` (`config/base.xcconfig`). The app name and icon are still AltTab's.
 - **No URL scheme:** the licence-activation link is gone with the paid tier; it activated a key without confirmation and sent the Mac's fingerprint and name to the licence server.
 - **No shell:** `Bash.swift` was deleted; nothing spawns a shell. Don't reintroduce one when porting upstream code.
@@ -161,10 +180,12 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - **Paid tier:** `src/pro/` (trial, licence server, keychain licence, prompts, badges), `UpgradeTab`, `EmailLineWrap`, the Upgrade button and Pro menu items, the licence URL scheme, `PreferenceDefinition` (the Pro preference gates).
 - **Upstream services:** Sparkle (auto-update), AppCenter (crash reporting), the feedback window, `DebugProfile`, `Endpoints` and the `DOMAIN`/`API_DOMAIN` settings. `ExceptionGuardApplication` (formerly `AppCenterApplication`, the `NSPrincipalClass`) keeps only the `@try/@catch` around event dispatch.
 - **Developer and release tooling:** the command-line port, the QA menus and scripted QA lifecycle, the live queue graph, `.github/`, notarize/appcast/website scripts, npm and Python tooling, `appcast.xml`, `changelog.md`, readme assets, `MoveToApplicationsFolder`, `StapledTicket`. Kept: `Benchmark` (used by `ai/run.sh`), `MainThreadStall`, `MainThreadWatchdog`, `TrackingTelemetry`, the Debug Logs window, the test scenario simulator (the safety net for window tracking).
+- **About's Usage section** and `UsageStats`, the summon counter behind it (its own `<bundle id>.usage` defaults suite).
+- **Settings export/import.**
 - **Preferences history:** `PreferencesMigrations`. `Preferences.initialize` records `preferencesVersion` and the fresh-install flag (`Preferences.isFreshInstall`, read by the first-launch welcome popover).
 - **Translations:** English only; the language picker is gone.
 - **Switcher features:** search (with search-on-release, the search shortcut, the discovery hint), window preview (and the full-resolution capture path it needed), drag-and-drop onto tiles, the App Icons and Titles styles, Auto size, the trackpad trigger, extra shortcuts (+/- buttons), menubar icon variants. Thumbnails is the only style. `CursorEvents` still lets through the mouse-up of a drag that started in another app before the switcher showed (#5350).
-- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, a red "Reset settings and restart" button (asks for confirmation), and a Troubleshooting box (Permissions: Check, Debug logs: Show). The sidebar's "Quit AltTab" is red. No button or menu label ends in "…" (the owner's preference). The permissions window has no Quit button; Cmd-W before the permissions pass quits. Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more, Multiple screens, Animations. Controls lists the two shortcuts. The menubar has Settings (no keyboard shortcut), About, Quit; right-clicking the icon still opens the switcher. Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Settings export/import was removed (the owner never uses it). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
+- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, and a Troubleshooting box (Permissions: Check, Debug logs: Show, All settings: a red Reset that asks for confirmation, then restarts). The sidebar's "Quit AltTab" is red. No button or menu label ends in "…" (the owner's preference). The permissions window has no Quit button; Cmd-W before the permissions pass quits. Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more, Multiple screens, Animations. Controls lists the two shortcuts. The menubar menu has Settings, About, Quit, none with a keyboard shortcut (the hidden main menu in `MainMenu.swift` keeps ⌘Q so it quits while Settings is in front; the owner wants that). Any click on the menubar icon opens the menu (`statusItem.menu` is assigned); nothing opens the switcher from the icon. Opening the app again while it runs shows Settings (`applicationShouldHandleReopen`). Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Settings export/import was removed (the owner never uses it). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
 - **Kept on purpose:** the Exceptions list, the welcome popover and permissions window, window tracking.
 
 ## Working in this codebase
@@ -176,7 +197,12 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - Warnings are errors (`-warnings-as-errors`): an unused variable or a "will never be executed" closure fails the build.
 - The `unit-tests` target has its **own source list** and never builds the app target. App-only symbols it needs are stubbed in `src/_test-support/` (`Mocks.swift`, `ExceptionModel.swift`). When a test-target file references something app-only, add a small stub there. Always run `ai/build.sh` too; `ai/test.sh` alone doesn't check the app.
 - Release compile check: `xcodebuild -project alt-tab-macos.xcodeproj -scheme Release -configuration Release -derivedDataPath <scratch dir> CODE_SIGNING_ALLOWED=NO`.
-- **Snapshot mode (Debug only):** `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug --benchmark snapshot <dir>` opens the switcher for each shortcut, every Settings section, sheet and shortcut-editor tab, saves a PNG of each into `<dir>`, logs `snapshot:` warnings (ambiguous layout, zero-size controls), then quits. Settings pictures are drawn in light mode (the capture can't draw the window background); thumbnails and blur can come out blank. Today's baseline warnings: `SettingsFlippedView` per section, and a few `NSStackView`s in the sheets; compare before and after a UI change. It shows windows on the owner's screen for about 20 seconds, so say so first.
+- **Snapshot mode (Debug only):** `bash ai/build.sh && bash ai/snapshot.sh <dir>` (use a scratch directory). `src/debug/UiSnapshots.swift` (started by `--benchmark snapshot <dir>`, see `src/debug/Benchmark.swift`) walks a fixed list of steps 0.8s apart: the switcher for each shortcut; the app windows panel for the app with the most listed windows, in both Space scopes, then summons the switcher and logs an error if the panel stayed visible or became a switcher window; every Settings section; the four sheets; the three shortcut-editor tabs; presses General's "Check" and "Show" buttons and captures the permissions window and Debug Logs; opens the Reset confirmation and answers Cancel; About. It saves a PNG per step, logs `snapshot:` lines (ambiguous layout, zero-size controls, errors), then quits.
+  - Read the PNGs (the Read tool shows images). Compare the `snapshot:` lines with a run made **before** your change. Keep that baseline under its own name and don't rerun it after editing (an earlier session overwrote its baseline that way).
+  - Current baseline: one ambiguous-layout line per Settings picture (`SettingsFlippedView`, the scroll document), `FlippedView` in About, one `NSStackView` in the permissions window, `NSStackView`s in the Animations (2), Additional controls (7) and Shortcuts when active (8) sheets, and two `TableGroupSetView`s in Customize. They predate this fork's changes. Treat new lines as regressions.
+  - Settings, sheets and About are drawn in light mode for the capture (`cacheDisplay` leaves the window background out, so dark-mode text would vanish); the switcher keeps its own theme. Layer contents (some thumbnails, blur) may come out blank.
+  - When adding a step that presses a button by title, match plain `NSButton`s only (`type(of:) == NSButton.self`): dropdowns are `NSButton`s too, and one of them shows "Show".
+  - It writes `appWindowsPanelSpaces` to exercise both scopes and restores the original value.
 - Smoke run: `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug`, wait for "Finished launching AltTab" in the log, then `kill -TERM <pid>` (the signal handler restores the system Cmd+Tab). Launching takes over Option+Tab and Cmd+Tab on the owner's Mac while it runs.
 
 **Xcode project edits:** the project lists every file explicitly, so adding or deleting a source file means editing `alt-tab-macos.xcodeproj/project.pbxproj`. Two helpers do it:
@@ -198,4 +224,4 @@ Hardening, from the security review:
 - **Low-severity findings not yet fixed:** the Dock is recognised by bundle id alone (`Applications.swift`, `DockEvents.observe`), the screen-lock state trusts a spoofable distributed notification (`ScreenLockEvents.swift`), the input-tap thread reads `SwitcherSession.current` while main replaces it (`KeyboardEvents.swift`), and `kAXTrustedCheckOptionPrompt.takeRetainedValue()` in `SystemPermissions.swift` should be unretained.
 
 Fork housekeeping:
-- **Rename:** the app name, icon and Release signing identity are still upstream's.
+- The app name and icon stay AltTab's (the owner's decision). The Release scheme's signing identity is still upstream's Developer ID (see the Release-build note above).

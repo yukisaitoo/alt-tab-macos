@@ -16,14 +16,7 @@ class GeneralTab {
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
         table.addRow(captureWindowsInBackground)
-        let resetButton = NSButton(title: NSLocalizedString("Reset settings and restart", comment: ""), target: nil, action: nil)
-        resetButton.bezelStyle = .rounded
-        resetButton.bezelColor = .systemRed
-        resetButton.hasDestructiveAction = true
-        resetButton.onAction = { _ in resetPreferences() }
-        let tools = StackView([resetButton], .horizontal)
-        let view = TableGroupSetView(originalViews: [table, tools, makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
-        return view
+        return TableGroupSetView(originalViews: [table, makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
     }
 
     private static func makeTroubleshootingTable() -> TableGroupView {
@@ -31,9 +24,15 @@ class GeneralTab {
         permissionsButton.onAction = { _ in App.showPermissionsWindow() }
         let logsButton = NSButton(title: NSLocalizedString("Show", comment: ""), target: nil, action: nil)
         logsButton.onAction = { _ in App.showDebugLogsWindow() }
+        let resetButton = NSButton(title: NSLocalizedString("Reset", comment: ""), target: nil, action: nil)
+        resetButton.bezelStyle = .rounded
+        resetButton.bezelColor = .systemRed
+        resetButton.hasDestructiveAction = true
+        resetButton.onAction = { _ in resetPreferences() }
         let table = TableGroupView(title: NSLocalizedString("Troubleshooting", comment: ""), width: SettingsWindow.contentWidth)
         table.addRow(leftText: NSLocalizedString("Permissions", comment: ""), rightViews: [permissionsButton])
         table.addRow(leftText: NSLocalizedString("Debug logs", comment: ""), rightViews: [logsButton])
+        table.addRow(leftText: NSLocalizedString("All settings", comment: ""), rightViews: [resetButton])
         return table
     }
 

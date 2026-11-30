@@ -213,10 +213,6 @@ class App: ExceptionGuardApplication {
         showUiOrCycleSelection(shortcutIndex, true)
     }
 
-    static func showUiFromShortcut0() {
-        showUi(0)
-    }
-
     static func cycleSelection(_ direction: Direction, allowWrap: Bool = true) {
         CursorEvents.resetDeadzone()
         if direction == .up || direction == .down {

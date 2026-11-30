@@ -40,7 +40,7 @@ class Menubar {
         addMenuItem(NSLocalizedString("Settings", comment: "Menubar option"), #selector(App.showSettingsWindow), "", "gear", nil, App.self)
         addMenuItem(NSLocalizedString("About", comment: "Menubar option"), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
         menu.addItem(NSMenuItem.separator())
-        addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "q", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
+        addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
         isInitialized = true
         // Apply icon prefs eagerly here, while the status item is still being added to the
         // menubar. Doing it later (from PreferencesEvents.initialize) sets `button.image` after
@@ -69,29 +69,6 @@ class Menubar {
         }
     }
 
-    @objc static func statusItemOnClick() {
-        // NSApp.currentEvent == nil if the icon is "clicked" through VoiceOver
-        if let type = NSApp.currentEvent?.type, type != .leftMouseDown {
-            App.showUiFromShortcut0()
-        } else {
-            popUpMenu()
-        }
-    }
-
-    /// Replaces `NSStatusItem.popUpStatusItemMenu`, deprecated in 10.14. Neither documented
-    /// alternative works on its own: leaving `statusItem.menu` assigned makes macOS open the menu on
-    /// every click, swallowing the right-click that must show the switcher, and `NSMenu.popUp` puts
-    /// the menu at the wrong place on a status item (it lands over the menubar, offset sideways).
-    /// Assigning the menu only for the duration of a synthesized click keeps the branch above while
-    /// letting AppKit position the menu and highlight the icon. Clearing `menu` on the next line is
-    /// safe because `performClick` doesn't return until menu tracking ends.
-    static func popUpMenu() {
-        guard let statusItem else { return }
-        statusItem.menu = menu
-        statusItem.button!.performClick(nil)
-        statusItem.menu = nil
-    }
-
     static func menubarIconCallback(_: NSControl?) {
         // Preference changes can arrive before the menu is initialized.
         guard isInitialized else { return }
@@ -104,9 +81,7 @@ class Menubar {
 
     private static func makeStatusItem() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button!.target = self
-        item.button!.action = #selector(statusItemOnClick)
-        item.button!.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        item.menu = menu
         return item
     }
 
