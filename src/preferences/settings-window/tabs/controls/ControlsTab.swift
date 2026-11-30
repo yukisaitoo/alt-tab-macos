@@ -29,13 +29,6 @@ class ControlsTab {
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
     static var additionalControlsSheet: AdditionalControlsSheet!
 
-    /// Map from a tab-segment `NSSegmentedControl` (Filtering / Appearance / Ordering) to the
-    /// per-segment list of searchable strings. Consulted by
-    /// `SettingsWindow.highlightTarget(_ segmentedControl:)` to bubble a search match into the
-    /// parent segment so a query that targets a (possibly unbuilt — see lazy panes) pane lights
-    /// up the corresponding tab segment yellow.
-    static var tabSegmentSearchableStrings = [ObjectIdentifier: [[String]]]()
-
     // MARK: - Layout constants
 
     private static let shortcutSidebarWidth = CGFloat(180)
@@ -91,17 +84,12 @@ class ControlsTab {
 
     static func initTab() -> NSView {
         editor = ShortcutEditor(width: shortcutEditorContentWidth)
-        let shortcutEntry = editor.tabSegmentSearchableStringsEntry
-        tabSegmentSearchableStrings[shortcutEntry.key] = shortcutEntry.perSegmentStrings
 
         let shortcutsView = makeShortcutsView()
         let additionalControlsButton = NSButton(title: NSLocalizedString("Additional controls", comment: "") + "…", target: self, action: #selector(showAdditionalControlsSettings))
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts when active", comment: "") + "…", target: self, action: #selector(showShortcutsSettings))
         let tools = StackView([additionalControlsButton, shortcutsButton], .horizontal)
         let view = TableGroupSetView(originalViews: [shortcutsView], toolsViews: [tools], padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
-
-        // Sheets are built lazily on first show. Pre-build search visibility is provided by
-        // their static `searchableStrings`, consulted through `SettingsSearchIndex`.
 
         refreshShortcutUi()
         editor.bind(toShortcut: selectedShortcutIndex)
@@ -117,7 +105,6 @@ class ControlsTab {
         vimKeysCheckbox = nil
         shortcutControls.removeAll()
         shortcutRows.removeAll()
-        tabSegmentSearchableStrings.removeAll()
         editor = nil
         shortcutRowsStackView = nil
         shortcutRowsScrollView = nil
@@ -256,8 +243,7 @@ class ControlsTab {
         // Recycle the row instances: grow/shrink the pool to `count`, creating new `SidebarListRow`s
         // only when the count actually increases. Reusing instances avoids rebuilding the
         // label/observer machinery on every refresh (this runs on recorder edits and input-source
-        // changes). The search index is re-published below
-        // regardless, so added/removed rows stay correct.
+        // changes).
         while shortcutRows.count < count {
             shortcutRows.append(makeShortcutRow(index: shortcutRows.count))
         }
@@ -282,12 +268,6 @@ class ControlsTab {
             }
         }
         syncShortcutSidebarHoverState()
-        // The rows were (re)built outside the section's build-time `indexed { }` scope, so their own
-        // `registerSearchContent` can't reach an active builder. Ask the window to re-publish the
-        // Controls section's dynamic search content from the current rows so a "sho" query keeps
-        // highlighting them. No-ops until `SettingsWindow.shared` is set (initial build is covered
-        // by `SettingsWindow.setupView`).
-        SettingsWindow.shared?.refreshSectionSearchContent("controls")
     }
 
     private static func makeShortcutRow(index: Int) -> SidebarListRow {
@@ -329,17 +309,6 @@ class ControlsTab {
     static func refreshShortcutRowContent(forIndex index: Int) {
         guard index >= 0, index < shortcutRows.count else { return }
         shortcutRows[index].setContent(shortcutTitle(index), shortcutSummary(index))
-    }
-
-    /// Register the current sidebar rows into the
-    /// active search-index builder. Invoked by `SettingsWindow.refreshSectionSearchContent("controls")`
-    /// inside a fresh `indexed { }` scope — at build time and after every `refreshShortcutRows`. The
-    /// rows can't self-register at creation because they're (re)built outside the build scope; this
-    /// is the single place that publishes them, so a "sho" query lights up "Shortcut 1"/"Shortcut 2".
-    /// Targets read the labels' `stringValue` live, so in-place content edits don't
-    /// need re-registration.
-    static func registerSidebarRowsSearchContent() {
-        shortcutRows.forEach { $0.registerSearchContent() }
     }
 
     // MARK: - Hover state
@@ -398,12 +367,12 @@ class ControlsTab {
 
     @objc static func showShortcutsSettings() {
         if shortcutsWhenActiveSheet == nil { shortcutsWhenActiveSheet = ShortcutsWhenActiveSheet() }
-        SettingsWindow.shared.beginSheetWithSearchHighlight(shortcutsWhenActiveSheet)
+        SettingsWindow.shared.beginSheet(shortcutsWhenActiveSheet)
     }
 
     @objc static func showAdditionalControlsSettings() {
         if additionalControlsSheet == nil { additionalControlsSheet = AdditionalControlsSheet() }
-        SettingsWindow.shared.beginSheetWithSearchHighlight(additionalControlsSheet)
+        SettingsWindow.shared.beginSheet(additionalControlsSheet)
     }
 
     private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String, _ index: Int?) {

@@ -33,7 +33,6 @@ class MouseHoverView: NSView {
 class ClickHoverImageView: MouseHoverView {
     var infoCircle: NSView!
     var onClick: EventClosure?
-    var searchableStrings = [String]()
 
     init(infoCircle: NSView) {
         super.init(frame: .zero)
@@ -100,20 +99,12 @@ class LabelAndControl: NSObject {
     }
 
     static func makeInfoButton(size: CGFloat = 16,
-                               searchableTooltipTexts: [String] = [],
                                onClick: EventClosure? = nil,
                                onMouseEntered: EventClosure? = nil,
                                onMouseExited: EventClosure? = nil) -> ClickHoverImageView {
         let imageView = TileFontIconView(symbol: .circledInfo, size: size, color: .labelColor)
         imageView.translatesAutoresizingMaskIntoConstraints = false
         let view = ClickHoverImageView(infoCircle: imageView)
-        view.searchableStrings = Array(Set(searchableTooltipTexts.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter {
-            !$0.isEmpty
-        }))
-        SettingsSearchIndex.registerStrings(view.searchableStrings)
-        SettingsSearchIndex.registerTarget(SettingsWindow.highlightTarget(view))
         view.onClick = onClick
         view.onMouseEntered = onMouseEntered
         view.onMouseExited = onMouseExited
@@ -137,8 +128,6 @@ class LabelAndControl: NSObject {
 
     static func makeDropdown(_ rawName: String, _ macroPreferences: [MacroPreference], extraAction: ActionClosure? = nil) -> NSPopUpButton {
         let dropdown = dropdown_(rawName, macroPreferences)
-        SettingsSearchIndex.registerStrings(macroPreferences.map { $0.localizedString })
-        SettingsSearchIndex.registerTarget(SettingsWindow.highlightTarget(dropdown))
         return setupControl(dropdown, rawName, extraAction: extraAction) as! NSPopUpButton
     }
 
@@ -148,7 +137,6 @@ class LabelAndControl: NSObject {
             let button = NSButton(radioButtonWithTitle: $0.localizedString, target: nil, action: nil)
             button.translatesAutoresizingMaskIntoConstraints = false
             button.state = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences) == i ? .on : .off
-            SettingsSearchIndex.registerString($0.localizedString)
             _ = setupControl(button, rawName, String(i), extraAction: extraAction)
             i += 1
             return button
@@ -160,8 +148,6 @@ class LabelAndControl: NSObject {
             $0.localizedString
         }, trackingMode: .selectOne, target: nil, action: nil)
         button.translatesAutoresizingMaskIntoConstraints = false
-        SettingsSearchIndex.registerStrings(macroPreferences.map { $0.localizedString })
-        SettingsSearchIndex.registerTarget(SettingsWindow.highlightTarget(button))
         for (i, preference) in macroPreferences.enumerated() {
             if segmentWidth > 0 {
                 button.setWidth(segmentWidth, forSegment: i)
@@ -297,8 +283,6 @@ class LabelAndControl: NSObject {
         if shouldFit {
             label.fit()
         }
-        SettingsSearchIndex.registerString(labelText)
-        SettingsSearchIndex.registerTarget(SettingsSearchHighlight.highlightTarget(label))
         return label
     }
 
@@ -306,8 +290,6 @@ class LabelAndControl: NSObject {
         let suffix = NSTextField(labelWithString: text)
         suffix.textColor = .gray
         suffix.identifier = NSUserInterfaceItemIdentifier(controlName + ControlIdentifierDiscriminator.SUFFIX.rawValue)
-        SettingsSearchIndex.registerString(text)
-        SettingsSearchIndex.registerTarget(SettingsSearchHighlight.highlightTarget(suffix))
         return suffix
     }
 

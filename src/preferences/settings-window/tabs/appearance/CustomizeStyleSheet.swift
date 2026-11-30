@@ -7,17 +7,6 @@ class CustomizeStyleSheet: SheetWindow {
     private static let labelShowTitles = NSLocalizedString("Show titles", comment: "")
     private static let labelTitleTruncation = NSLocalizedString("Title truncation", comment: "")
 
-    /// Pre-build search index for the open-button. See `SettingsSearchIndex.sheetSearchableStrings`.
-    static let searchableStrings: [String] = [
-        labelShowTitles,
-        labelTitleTruncation,
-        ShowHideIllustratedView.hideStatusIconsLabel,
-        ShowHideIllustratedView.hideStatusIconsSubtitle,
-        ShowHideIllustratedView.hideSpaceNumberLabelsLabel,
-        ShowHideIllustratedView.hideColoredCirclesLabel,
-    ] + ShowTitlesPreference.allCases.map { $0.localizedString }
-      + TitleTruncationPreference.allCases.map { $0.localizedString }
-
     static let illustratedImageWidth = width
 
     var illustratedImageView: IllustratedImageThemeView!

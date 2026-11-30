@@ -13,13 +13,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
     private static let labelQuit = ControlsTab.staticShortcutLabels["quitAppShortcut"]!
     private static let labelHideShow = ControlsTab.staticShortcutLabels["hideShowAppShortcut"]!
 
-    /// Pre-build search index for the open-button. See `SettingsSearchIndex.sheetSearchableStrings`.
-    static let searchableStrings: [String] = [
-        title,
-        labelFocus, labelPrevious, labelCancel,
-        labelClose, labelMinDemin, labelFullscreen, labelQuit, labelHideShow,
-    ]
-
     override func makeContentView() -> NSView {
         let focusWindowShortcut = TableGroupView.Row(leftTitle: Self.labelFocus,
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelFocus, "focusWindowShortcut", Preferences.focusWindowShortcut, labelPosition: .right)[0]])

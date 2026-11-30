@@ -17,6 +17,8 @@ final class BenchmarkRunner {
         case .showUi(let count):
             remainingCycles = count
             scheduleShow(after: startupDelay)
+        case .snapshot(let directory):
+            UiSnapshots.start(directory)
         }
     }
 
@@ -47,6 +49,7 @@ struct BenchmarkConfig {
     enum Mode {
         case launch
         case showUi(Int)
+        case snapshot(String)
     }
 
     let mode: Mode
@@ -56,6 +59,7 @@ struct BenchmarkConfig {
         let mode = args[index + 1]
         if mode == "launch" { return BenchmarkConfig(mode: .launch) }
         if mode == "showUi" { return parseShowUi(args, index) }
+        if mode == "snapshot", index + 2 < args.count { return BenchmarkConfig(mode: .snapshot(args[index + 2])) }
         print("Unsupported benchmark mode: \(mode)")
         return nil
     }

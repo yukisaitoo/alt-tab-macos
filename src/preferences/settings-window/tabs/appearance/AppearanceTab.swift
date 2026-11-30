@@ -109,9 +109,6 @@ class IllustratedImageThemeView: ClickHoverImageView {
 }
 
 class ShowHideIllustratedView {
-    // Row labels exposed so `CustomizeStyleSheet.searchableStrings` can reference them without
-    // duplicating `NSLocalizedString` calls. Each is the single source of truth for that row's
-    // localized text; `setupItems` below uses these constants when building the rows.
     static let hideStatusIconsLabel = NSLocalizedString("Hide status icons", comment: "")
     static let hideStatusIconsSubtitle = NSLocalizedString("AltTab will show if the window is currently minimized or fullscreen with a status icon.", comment: "")
     static let hideSpaceNumberLabelsLabel = NSLocalizedString("Hide Space number labels", comment: "")
@@ -150,7 +147,7 @@ class ShowHideIllustratedView {
         hideStatusIcons.checkedImage = "hide_status_icons"
         hideStatusIcons.leftViews = [TableGroupView.makeText(ShowHideIllustratedView.hideStatusIconsLabel)]
         hideStatusIcons.subTitle = ShowHideIllustratedView.hideStatusIconsSubtitle
-        hideStatusIcons.rightViews.append(LabelAndControl.makeInfoButton(searchableTooltipTexts: [hideStatusIcons.subTitle!], onMouseEntered: { event, view in
+        hideStatusIcons.rightViews.append(LabelAndControl.makeInfoButton(onMouseEntered: { event, view in
             Popover.shared.show(event: event, positioningView: view, message: hideStatusIcons.subTitle!)
         }, onMouseExited: { event, view in
             Popover.shared.hide()
@@ -225,10 +222,6 @@ class ShowHideIllustratedView {
 class Popover: NSPopover {
     static let shared = Popover()
     private var hidingInitiated = true
-    private var searchQuery = ""
-    private var searchMatchRanges: ((String, String) -> [Range<Int>])?
-    private var currentMessage = ""
-    private weak var currentMessageLabel: NSTextField?
     private var appearanceObservation: NSKeyValueObservation?
 
     override init() {
@@ -244,12 +237,6 @@ class Popover: NSPopover {
 
     func hide() {
         performClose(nil)
-    }
-
-    func updateSearchContext(_ query: String, _ searchMatchRanges: @escaping (String, String) -> [Range<Int>]) {
-        searchQuery = query
-        self.searchMatchRanges = searchMatchRanges
-        applySearchHighlightToCurrentMessage()
     }
 
     func show(event: NSEvent, positioningView: NSView, message: String, extraView: NSView? = nil) {
@@ -272,9 +259,6 @@ class Popover: NSPopover {
             actualView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             actualView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
         ])
-        currentMessage = message
-        currentMessageLabel = label
-        applySearchHighlightToCurrentMessage()
         contentViewController?.view = view
         // Convert the mouse location to the positioning view's coordinate system
         let locationInWindow = event.locationInWindow
@@ -285,34 +269,12 @@ class Popover: NSPopover {
         }
         show(relativeTo: rect, of: positioningView, preferredEdge: .minX)
     }
-
-    private func applySearchHighlightToCurrentMessage() {
-        guard let label = currentMessageLabel else { return }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: label.font ?? NSFont.systemFont(ofSize: 12),
-            .foregroundColor: label.textColor ?? NSColor.labelColor
-        ]
-        let attributed = NSMutableAttributedString(string: currentMessage, attributes: attributes)
-        guard let searchMatchRanges, !currentMessage.isEmpty else {
-            label.attributedStringValue = attributed
-            return
-        }
-        let ranges = searchMatchRanges(searchQuery, currentMessage)
-        guard !ranges.isEmpty else {
-            label.attributedStringValue = attributed
-            return
-        }
-        SettingsSearchHighlight.applyInlineHighlight(to: attributed, ranges: ranges, in: currentMessage)
-        label.attributedStringValue = attributed
-    }
 }
 
 extension Popover: NSPopoverDelegate {
     func popoverWillClose(_ notification: Notification) {
         appearanceObservation = nil
         hidingInitiated = true
-        currentMessage = ""
-        currentMessageLabel = nil
     }
 }
 
@@ -452,11 +414,11 @@ class AppearanceTab: NSObject {
 
     @objc static func showCustomizeStyleSheet() {
         if customizeStyleSheet == nil { customizeStyleSheet = CustomizeStyleSheet() }
-        SettingsWindow.shared.beginSheetWithSearchHighlight(customizeStyleSheet)
+        SettingsWindow.shared.beginSheet(customizeStyleSheet)
     }
 
     @objc static func showAnimationsSheet() {
         if animationsSheet == nil { animationsSheet = AnimationsSheet() }
-        SettingsWindow.shared.beginSheetWithSearchHighlight(animationsSheet)
+        SettingsWindow.shared.beginSheet(animationsSheet)
     }
 }

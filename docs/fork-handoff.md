@@ -4,16 +4,16 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 
 ## Read this first: where things stand
 
-**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes) and `9b8f748b` "save pruning mid-progress" (the removal work: about 830 files, roughly 108k lines deleted). This rewrite of the handoff doc and `scripts/xcodeproj/` came after and may still be uncommitted. The previous session's own `git commit` attempts were blocked by the permission system, so **ask the owner before committing**, or ask them to commit.
+**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes) and `981acf9f` "save pruning mid-progress" (the removal work: about 830 files, roughly 108k lines deleted, plus this doc and `scripts/xcodeproj/`). After that, uncommitted unless the owner has committed it: Settings search removed, and the Debug snapshot mode (`src/debug/UiSnapshots.swift`). **Ask the owner before committing**, or ask them to commit.
 
-**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,155 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`); a Debug launch reaches "Finished launching AltTab" with no errors and exits cleanly on SIGTERM.
+**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,141 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring (buttons, constraints, preference keys, force-unwrapped statics, switcher index alignment). The snapshot mode (see "Working in this codebase") opened the switcher for both shortcuts and every Settings section, sheet and shortcut-editor tab; all render correctly, before and after the search removal.
 
-**Not verified:** nobody has clicked through Settings or summoned the switcher by hand since the removals. The Settings tabs (General, Appearance, Controls, Customize sheet, Animations sheet) and the switcher layout code were all edited.
+**Not verified (saved for one owner check at the very end):** the real keys, clicking a tile, the hover buttons, info-button popovers, how it feels. **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead.
 
 **Next steps, in order:**
-1. Have the owner do a quick manual check (summon Option+Tab and Cmd+Tab, click a tile, use the hover buttons, open each Settings tab and sheet), or do it together. Fix anything broken.
-2. Delete Settings search (the last hidden feature; see "Remaining cleanup").
-3. Build step 1, the per-app window panel (detailed plan below), as its own commit.
+1. ~~Check the removals~~ (done without the owner, see above) and ~~delete Settings search~~ (done).
+2. Build step 1, the per-app window panel (detailed plan below), as its own commit. Add a panel snapshot to `UiSnapshots`.
+3. At the very end, one owner check: the "Not verified" list above plus the step 1 manual list.
 
 ## About the owner and how to work with them
 
@@ -131,15 +131,12 @@ DockDoor's own Cmd+Tab feature overlays the *system* switcher by reading the Doc
 
 ## Remaining cleanup
 
-**Settings search (next).** The sidebar search field is hidden and collapsed in `SettingsWindow.setupSidebar`, but its machinery is still there:
-- Files to delete: `SettingsSearch.swift`, `SettingsSearchHighlight.swift` (+ `Specs.md`, `Tests.swift`), `SettingsSearchIndex.swift`, `SettingsSectionSearchContent.swift` (+ `Specs.md`, `Tests.swift`), all in `src/preferences/settings-window/`.
-- `SettingsWindow.swift` (about 60 references): the `SidebarSearchField` class and field, `applySearch`, `collectSearchContent`, the static `highlightTarget(...)` helpers, `sheetHighlightTargets`, `refreshSectionSearchContent`, the per-section search content and `indexed { }` wrapping in `addSection`, `SettingsSectionDefinition`'s dynamic-search hooks, and `beginSheetWithSearchHighlight` (rename to a plain sheet presenter). Section visibility filtering (`visibleSections`) exists for search; the sidebar can list every section.
-- Registrations elsewhere: `LabelAndControl` (`SettingsSearchIndex.registerStrings`, highlight targets), `TableGroupView`, `SidebarList` (`registerSearchContent`), `ControlsTab` (`tabSegmentSearchableStrings`, `registerSidebarRowsSearchContent`), `ShortcutEditor` (`searchableStrings`, `tabSegmentSearchableStringsEntry`), every sheet's static `searchableStrings`, `LightLabel.applyHighlight`/`clearHighlight`, `Popover.updateSearchContext` in `AppearanceTab.swift`, the `SettingsSearchIndex` mock in `src/_test-support/Mocks.swift`, `Appearance.searchMatchHighlightColor`/`searchMatchForegroundColor`, `NSSearchField.applySearchStyle` in `HelperExtensions.swift`. Also update `SettingsWindowSpecs.md` and `SidebarListSpecs.md`.
-
 **Smaller leftovers worth removing:**
 - Illustrations for the deleted styles and features: `resources/svg-illustrations/settings-app-icons*.svg`, `settings-titles*.svg`, and the `*-comparison.svg` files (only `LocalizedIllustrationTests` uses `search-comparison`). They are compiled into `resources/native-illustrations/` by `scripts/assets/compile_illustrations.py`, and `ai/build.sh` runs it with `--check`, so removing SVGs means regenerating (run the script without `--check`) and adjusting that test.
 - Per-shortcut preference arrays still span `0...maxShortcutCount` (9) although only 2 shortcuts exist; `Preferences.maxShortcutCount` could become 2. The shortcut editor's per-shortcut overrides (size, theme, release behaviour) still work and are kept.
 - `src/coverage.md` predates the removals (regenerate with the `coverage-explore` skill).
+- `Preferences.defaultValues` still registers `shortcutCount` and `hideThumbnails`, which nothing reads; `PreferencesEvents` still matches `appearanceStyle` and `menubarIcon`, which nothing writes.
+- `LocalizedIllustrationTests.testSearchHighlightTracksTranslatedWordOrderAndGlyphBounds` and the illustration `highlightQuery` support belong to the comparison illustrations, not Settings search; remove them with those SVGs.
 - `AGENTS.md`'s "License / Keychain invariant" section and commit-message rule are upstream's and no longer apply.
 
 ## State of the fork
@@ -172,6 +169,7 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - Warnings are errors (`-warnings-as-errors`): an unused variable or a "will never be executed" closure fails the build.
 - The `unit-tests` target has its **own source list** and never builds the app target. App-only symbols it needs are stubbed in `src/_test-support/` (`Mocks.swift`, `ExceptionModel.swift`). When a test-target file references something app-only, add a small stub there. Always run `ai/build.sh` too; `ai/test.sh` alone doesn't check the app.
 - Release compile check: `xcodebuild -project alt-tab-macos.xcodeproj -scheme Release -configuration Release -derivedDataPath <scratch dir> CODE_SIGNING_ALLOWED=NO`.
+- **Snapshot mode (Debug only):** `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug --benchmark snapshot <dir>` opens the switcher for each shortcut, every Settings section, sheet and shortcut-editor tab, saves a PNG of each into `<dir>`, logs `snapshot:` warnings (ambiguous layout, zero-size controls), then quits. Settings pictures are drawn in light mode (the capture can't draw the window background); thumbnails and blur can come out blank. Today's baseline warnings: `SettingsFlippedView` per section, and a few `NSStackView`s in the sheets; compare before and after a UI change. It shows windows on the owner's screen for about 20 seconds, so say so first.
 - Smoke run: `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug`, wait for "Finished launching AltTab" in the log, then `kill -TERM <pid>` (the signal handler restores the system Cmd+Tab). Launching takes over Option+Tab and Cmd+Tab on the owner's Mac while it runs.
 
 **Xcode project edits:** the project lists every file explicitly, so adding or deleting a source file means editing `alt-tab-macos.xcodeproj/project.pbxproj`. Two helpers do it:

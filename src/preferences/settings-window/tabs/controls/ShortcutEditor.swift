@@ -18,9 +18,7 @@ final class ShortcutEditor {
     private let trigger: TriggerBinding
     /// Panes are constructed lazily on first selection — only one is visible at a time, so
     /// building the other two upfront is pure cost (~30 controls each in the cascade walk).
-    /// `bind(toShortcut:)` only re-binds panes that exist; the search index is populated with
-    /// every pane's static `searchableStrings` at `init` time so cross-pane search still works
-    /// before a pane is built.
+    /// `bind(toShortcut:)` only re-binds panes that exist.
     private var filteringPane: FilteringPane?
     private var appearancePane: AppearancePane?
     private var orderingPane: OrderingPane?
@@ -58,14 +56,6 @@ final class ShortcutEditor {
     init(width: CGFloat) {
         editorWidth = width
         trigger = TriggerBinding()
-
-        // Populate the active SettingsSearchIndex with every pane's static strings — this is the
-        // section-level search registration that lets queries match content in panes that haven't
-        // been lazily built yet. The panes themselves register their highlight targets only once
-        // they're constructed (so live highlights inside a built pane work as usual).
-        SettingsSearchIndex.registerStrings(FilteringPane.searchableStrings)
-        SettingsSearchIndex.registerStrings(AppearancePane.searchableStrings)
-        SettingsSearchIndex.registerStrings(OrderingPane.searchableStrings)
 
         let triggerTable = TableGroupView(width: width)
         triggerTable.addRow(TableGroupView.Row(
@@ -192,16 +182,6 @@ final class ShortcutEditor {
         outerContainer.insertArrangedSubview(paneView, at: spacerIndex)
     }
 
-    /// Per-segment static searchable strings for the tab control. Consumed by
-    /// `SettingsWindow.highlightTarget(_ segmentedControl:)` so a query that matches content
-    /// inside a (possibly unbuilt) pane lights up the corresponding tab segment.
-    var tabSegmentSearchableStringsEntry: (key: ObjectIdentifier, perSegmentStrings: [[String]]) {
-        (ObjectIdentifier(tabControl), [
-            FilteringPane.searchableStrings,
-            AppearancePane.searchableStrings,
-            OrderingPane.searchableStrings,
-        ])
-    }
 }
 
 // MARK: - Trigger row (hold + next-window recorders)
@@ -288,9 +268,6 @@ final class TriggerBinding {
 /// Filtering tab content: per-shortcut filtering dropdowns. All controls bound via
 /// ShortcutBoundDropdown; no override semantics here.
 final class FilteringPane {
-    // Single source of truth for the pane's labels — referenced by both `init` (when the pane is
-    // actually built) and `searchableStrings` (used by the parent ShortcutEditor at section-build
-    // time to populate the search index even before the pane has been built lazily).
     private static let labelApps = NSLocalizedString("Show windows from applications", comment: "")
     private static let labelSpaces = NSLocalizedString("Show windows from Spaces", comment: "")
     private static let labelScreens = NSLocalizedString("Show windows from screens", comment: "")
@@ -298,19 +275,6 @@ final class FilteringPane {
     private static let labelHidden = NSLocalizedString("Show hidden windows", comment: "")
     private static let labelFullscreen = NSLocalizedString("Show fullscreen windows", comment: "")
     private static let labelWindowless = NSLocalizedString("Show apps with no open window", comment: "")
-
-    /// All text contributed to the search index by this pane. Includes row titles + the localized
-    /// strings of each dropdown's `MacroPreference` cases. `ShortcutEditor.init` registers this
-    /// list into the active `SettingsSearchIndex` so search matches inside the pane work even
-    /// before the pane is constructed (the user-facing button to switch to this tab still lights
-    /// up; clicking it triggers the lazy build, after which in-pane highlights work normally).
-    static let searchableStrings: [String] = [
-        labelApps, labelSpaces, labelScreens,
-        labelMinimized, labelHidden, labelFullscreen, labelWindowless,
-    ] + AppsToShowPreference.allCases.map { $0.localizedString }
-      + SpacesToShowPreference.allCases.map { $0.localizedString }
-      + ScreensToShowPreference.allCases.map { $0.localizedString }
-      + ShowHowPreference.allCases.map { $0.localizedString }
 
     let view: NSView
     private let appsToShow: ShortcutBoundDropdown
@@ -359,13 +323,6 @@ final class OrderingPane {
     private static let labelGroupTabs = NSLocalizedString("Group tabs", comment: "")
     private static let labelWindowOrder = NSLocalizedString("Order windows by", comment: "")
 
-    /// See `FilteringPane.searchableStrings`.
-    static let searchableStrings: [String] = [
-        labelGroupApps, labelGroupTabs, labelWindowOrder,
-    ] + GroupAppsPreference.allCases.map { $0.localizedString }
-      + GroupTabsPreference.allCases.map { $0.localizedString }
-      + WindowOrderPreference.allCases.map { $0.localizedString }
-
     let view: NSView
     private let showAppsOrWindows: ShortcutBoundDropdown
     private let showTabsAsWindows: ShortcutBoundDropdown
@@ -393,17 +350,6 @@ final class OrderingPane {
 // MARK: - Appearance pane (override controls)
 
 final class AppearancePane {
-    /// See `FilteringPane.searchableStrings`. The labels (Size / Theme / After keys released) are shared
-    /// with the global appearance UI; reference the same constants from `AppearanceTab` rather than
-    /// re-declaring them.
-    static let searchableStrings: [String] = [
-        AppearanceTab.labelSize,
-        AppearanceTab.labelTheme,
-        AppearanceTab.labelShortcutStyle,
-    ] + AppearanceTab.sizes.map { $0.localizedString }
-      + AppearanceThemePreference.allCases.map { $0.localizedString }
-      + AppearanceTab.shortcutStyles.map { $0.localizedString }
-
     let view: NSView
     private let size: ShortcutOverrideSegmented
     private let theme: ShortcutOverrideSegmented

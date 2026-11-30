@@ -4,18 +4,7 @@ private struct SettingsSectionDefinition {
     let id: String
     let title: String
     let symbol: Symbols
-    /// Deferred view builder so `addSection` can wrap construction in
-    /// `SettingsSearchIndex.indexed { ... }` and harvest inline-registered search strings +
-    /// highlight targets as the section's factories build their widgets. The closure is invoked
-    /// exactly once, in `addSection`.
     let builder: () -> NSView
-    /// Optional hook for sections whose searchable content includes sidebar rows that are rebuilt
-    /// *after* the initial build. When set, `addSection` skips
-    /// `SidebarListRow`s in the build-time walk — they'd otherwise be captured as base targets that
-    /// go stale on the next rebuild — and this closure re-registers the current rows into the
-    /// section's *dynamic* search content (at build time, and again after each rebuild via
-    /// `refreshSectionSearchContent`). nil for sections with no such rows.
-    let registerDynamicSearchContent: (() -> Void)?
 }
 
 private final class SettingsSection {
@@ -24,10 +13,6 @@ private final class SettingsSection {
     let icon: NSImage
     let container: NSView
     let anchor: NSView
-    let search: SettingsSectionSearchContent
-    /// See `SettingsSectionDefinition.registerDynamicSearchContent`. Re-run inside a fresh indexed
-    /// scope by `refreshSectionSearchContent` to refresh this section's dynamic search content.
-    let registerDynamicSearchContent: (() -> Void)?
     let interSectionSpacingConstraint: NSLayoutConstraint
     let bottomSpacingConstraint: NSLayoutConstraint
     let titleTopConstraint: NSLayoutConstraint
@@ -37,8 +22,6 @@ private final class SettingsSection {
          _ icon: NSImage,
          _ container: NSView,
          _ anchor: NSView,
-         _ search: SettingsSectionSearchContent,
-         _ registerDynamicSearchContent: (() -> Void)?,
          _ interSectionSpacingConstraint: NSLayoutConstraint,
          _ bottomSpacingConstraint: NSLayoutConstraint,
          _ titleTopConstraint: NSLayoutConstraint) {
@@ -47,27 +30,9 @@ private final class SettingsSection {
         self.icon = icon
         self.container = container
         self.anchor = anchor
-        self.search = search
-        self.registerDynamicSearchContent = registerDynamicSearchContent
         self.interSectionSpacingConstraint = interSectionSpacingConstraint
         self.bottomSpacingConstraint = bottomSpacingConstraint
         self.titleTopConstraint = titleTopConstraint
-    }
-
-    func setDynamicSearchContent(_ strings: [String], _ targets: [SettingsSearchHighlightTarget]) {
-        search.setDynamic(strings: strings, targets: targets)
-    }
-
-    func matches(_ query: String) -> Bool {
-        search.matches(query)
-    }
-
-    func highlightMatches(_ query: String) {
-        search.highlightMatches(query)
-    }
-
-    func clearHighlights() {
-        search.clearHighlights()
     }
 }
 
@@ -133,26 +98,10 @@ private final class SettingsFlippedView: NSView {
 }
 
 private final class SidebarTableView: NSTableView {
-    weak var tabPeer: NSView?
-
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
     }
-
-    // Pin Tab navigation to a closed search ↔ sidebar loop. nextKeyView assignments alone
-    // weren't enough — AppKit's auto-walker was still discovering inner sub-views of the
-    // search field, the scroll view, and the split view. Overriding the *valid* variants
-    // short-circuits the walker because that's the method AppKit calls during dispatch.
-    override var nextValidKeyView: NSView? { tabPeer }
-    override var previousValidKeyView: NSView? { tabPeer }
-}
-
-private final class SidebarSearchField: NSSearchField {
-    weak var tabPeer: NSView?
-
-    override var nextValidKeyView: NSView? { tabPeer }
-    override var previousValidKeyView: NSView? { tabPeer }
 }
 
 class SettingsWindow: NSWindow {
@@ -190,11 +139,6 @@ class SettingsWindow: NSWindow {
     /// `NSTableView.style = .sourceList` already inserts the cell content into its rounded
     /// highlight pill, so we only add a small visual breathing-room here.
     static let sidebarItemContentInset = CGFloat(4)
-    private static let controlHighlightLayerName = "settingsSearchControlHighlight"
-    private static let segmentedControlHighlightLayerName = "settingsSearchSegmentHighlight"
-    private static let controlHighlightInset = CGFloat(1)
-    private static let controlHighlightMinCornerRadius = CGFloat(4)
-    private static let controlHighlightMaxCornerRadius = CGFloat(9)
     static var shared: SettingsWindow!
 
     override var canBecomeKey: Bool { SecondaryWindows.canBecomeKey }
@@ -202,7 +146,6 @@ class SettingsWindow: NSWindow {
     private let splitViewController = NSSplitViewController()
     private let sidebarContainer = NSView()
     private let contentContainer = NSView()
-    private let searchField = SidebarSearchField(frame: .zero)
     private let sidebarScrollView = NSScrollView()
     private let sidebarTableView = SidebarTableView()
     private let rightScrollView = NSScrollView()
@@ -210,10 +153,8 @@ class SettingsWindow: NSWindow {
     private let sectionsStack = NSStackView()
     private let quitButton = SettingsWindow.makeQuitButton()
     private var sections = [SettingsSection]()
-    private var visibleSections = [SettingsSection]()
     private var selectedSectionId: String?
     private var sectionsStackBottomConstraint: NSLayoutConstraint!
-    private var sheetHighlightTargets = [ObjectIdentifier: [SettingsSearchHighlightTarget]]()
     private var liveResizeOriginX: CGFloat?
     private var sectionSelectionTriggerRatio = SettingsWindow.sectionSelectionTriggerRatioWhenScrollingDown
     private var lastContentScrollY: CGFloat?
@@ -270,11 +211,9 @@ class SettingsWindow: NSWindow {
         setupSidebar()
         setupContentPane()
         sectionDefinitions().forEach { addSection($0) }
-        // Publish each section's dynamic search content (its rebuilt-after-build sidebar rows) now
-        // that the section objects exist. Uses `self` directly — `SettingsWindow.shared` isn't
-        // assigned until `init` finishes, so ControlsTab's own refresh calls no-op until then.
-        sections.forEach { refreshSectionSearchContent($0.id) }
-        applySearch("")
+        updateSectionsSpacing()
+        sidebarTableView.reloadData()
+        if let first = sections.first { selectSection(first, scroll: false) }
     }
 
     private func setupSplitView() {
@@ -294,18 +233,8 @@ class SettingsWindow: NSWindow {
 
     private func setupSidebar() {
         let logo = setupLogo(sidebarContainer)
-        setupSearchField(sidebarContainer, below: logo)
-        // Settings search is turned off; the field stays in the layout chain, collapsed
-        searchField.isHidden = true
-        searchField.heightAnchor.constraint(equalToConstant: 0).isActive = true
         setupQuitButton(sidebarContainer)
-        setupSidebarTable(sidebarContainer)
-        // Match macOS System Settings: Tab cycles between the search field and the sidebar
-        // table only. The nextValidKeyView overrides on these two subclasses keep AppKit's
-        // chain walker from discovering inner sub-controls of the search field, scroll view,
-        // or split view — without them we'd see 9 stops instead of 2.
-        searchField.tabPeer = sidebarTableView
-        sidebarTableView.tabPeer = searchField
+        setupSidebarTable(sidebarContainer, below: logo)
     }
 
     private func setupContentPane() {
@@ -375,19 +304,7 @@ class SettingsWindow: NSWindow {
         return logo
     }
 
-    private func setupSearchField(_ parent: NSView, below logo: NSView) {
-        searchField.delegate = self
-        searchField.applySearchStyle()
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        parent.addSubview(searchField)
-        NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 12),
-            searchField.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: Self.sidebarHorizontalPadding),
-            searchField.trailingAnchor.constraint(equalTo: parent.trailingAnchor, constant: -Self.sidebarHorizontalPadding),
-        ])
-    }
-
-    private func setupSidebarTable(_ parent: NSView) {
+    private func setupSidebarTable(_ parent: NSView, below logo: NSView) {
         sidebarScrollView.drawsBackground = false
         sidebarScrollView.hasVerticalScroller = true
         sidebarScrollView.hasHorizontalScroller = false
@@ -408,12 +325,9 @@ class SettingsWindow: NSWindow {
         sidebarScrollView.translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(sidebarScrollView)
         NSLayoutConstraint.activate([
-            sidebarScrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 12),
-            // The scroll view sits flush to the sidebar edges. The `.sourceList` selection style
-            // adds its own ~10pt internal inset for the row highlight pill, so the pill ends up
-            // aligned with the search field (which itself is inset by `sidebarHorizontalPadding`
-            // = 10pt). Insetting the scroll view here would compound that and push the highlight
-            // too far in.
+            sidebarScrollView.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 24),
+            // Flush to the sidebar edges: the `.sourceList` style already insets the row highlight
+            // pill by ~10pt, so insetting the scroll view would push the highlight too far in.
             sidebarScrollView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             sidebarScrollView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
             sidebarScrollView.bottomAnchor.constraint(equalTo: quitButton.topAnchor, constant: -20),
@@ -439,10 +353,10 @@ class SettingsWindow: NSWindow {
 
     private func sectionDefinitions() -> [SettingsSectionDefinition] {
         [
-            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbol: .paintpalette, builder: AppearanceTab.initTab, registerDynamicSearchContent: nil),
-            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbol: .command, builder: ControlsTab.initTab, registerDynamicSearchContent: ControlsTab.registerSidebarRowsSearchContent),
-            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbol: .gearshape, builder: GeneralTab.initTab, registerDynamicSearchContent: nil),
-            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbol: .handRaised, builder: ExceptionsTab.initTab, registerDynamicSearchContent: ExceptionsTab.registerSidebarRowsSearchContent),
+            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbol: .paintpalette, builder: AppearanceTab.initTab),
+            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbol: .command, builder: ControlsTab.initTab),
+            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbol: .gearshape, builder: GeneralTab.initTab),
+            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbol: .handRaised, builder: ExceptionsTab.initTab),
         ]
     }
 
@@ -451,27 +365,14 @@ class SettingsWindow: NSWindow {
     }
 
     private func addSection(_ definition: SettingsSectionDefinition) {
-        // Wrap the tab's view construction in an `indexed { ... }` scope so that every factory
-        // call inside (`LabelAndControl.makeDropdown`, `TableGroupView.makeText`,
-        // etc.) pushes its searchable strings and highlight targets into a per-section `Builder`.
-        // The harvested results become the section's `searchableStrings` / `highlightTargets`
-        // directly — no second-pass walk over the view tree. The section title is also produced
-        // here so its label registration is captured by the same indexed scope.
-        let sectionTitleBox: (title: LightLabel, view: NSView)
-        let (built, builder) = SettingsSearchIndex.indexed { () -> (title: LightLabel, view: NSView) in
-            let sectionTitle = TableGroupView.makeText(definition.title, bold: true)
-            sectionTitle.font = NSFont.systemFont(ofSize: 15, weight: .medium)
-            sectionTitle.lineBreakMode = .byWordWrapping
-            sectionTitle.maximumNumberOfLines = 0
-            // `makeText` hardcodes `.left`, which parks this full-width title under the LTR traffic
-            // lights when the app is RTL but the system stays LTR (#5792). Follow the app direction.
-            sectionTitle.alignment = App.shared.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-            let view = definition.builder()
-            return (sectionTitle, view)
-        }
-        sectionTitleBox = built
-        let sectionTitle = sectionTitleBox.title
-        let sectionView = sectionTitleBox.view
+        let sectionTitle = TableGroupView.makeText(definition.title, bold: true)
+        sectionTitle.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        sectionTitle.lineBreakMode = .byWordWrapping
+        sectionTitle.maximumNumberOfLines = 0
+        // `makeText` hardcodes `.left`, which parks this full-width title under the LTR traffic
+        // lights when the app is RTL but the system stays LTR (#5792). Follow the app direction.
+        sectionTitle.alignment = App.shared.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+        let sectionView = definition.builder()
         let container = NSView()
         let spacer = NSView()
         container.addSubview(sectionTitle)
@@ -506,414 +407,25 @@ class SettingsWindow: NSWindow {
         ])
         sectionsStack.addArrangedSubview(container)
         container.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
-        // Inline-registered strings/targets are the source of truth; `collectSearchContent` still
-        // runs as a safety net to catch direct widget creation in tabs (NSTextField, NSButton
-        // etc. created outside the LabelAndControl/TableGroupView factories) that hasn't been
-        // migrated to inline registration yet. The walk's results get unioned in via `Set` below.
-        // Sections that manage rebuilt-after-build sidebar rows (`registerDynamicSearchContent`)
-        // skip those rows here and publish them as dynamic content instead — see that hook.
-        let skipSidebarRows = definition.registerDynamicSearchContent != nil
-        var (searchableStrings, highlightTargets) = collectSearchContent(sectionTitle, sectionView, skipSidebarRows: skipSidebarRows)
-        searchableStrings.append(contentsOf: builder.strings)
-        highlightTargets.append(contentsOf: builder.targets)
-        let search = SettingsSectionSearchContent(strings: Array(Set(searchableStrings)), targets: highlightTargets)
         let section = SettingsSection(definition.id,
                                       definition.title,
                                       sidebarImage(definition),
                                       container,
                                       sectionTitle,
-                                      search,
-                                      definition.registerDynamicSearchContent,
                                       interSectionSpacingConstraint,
                                       spacerHeightConstraint,
                                       titleTopConstraint)
         sections.append(section)
     }
 
-    /// Re-publish a section's dynamic search content (its sidebar rows) into the index. A section's
-    /// rows are rebuilt *outside* the build-time `indexed { }` scope (e.g. ControlsTab's
-    /// `refreshShortcutRows` from the +/- buttons, a recorder edit, an input-source change, or the
-    /// pro-lock observer), so the rows' own `registerSearchContent` no-ops there. This re-opens a
-    /// scope, re-registers the *current* rows, and swaps them into the section wholesale — no stale
-    /// targets for removed rows, and freshly-added rows become searchable. Re-applies the active
-    /// query so rebuilt rows light up immediately. Called once per section at the end of
-    /// `setupView`, then by the owning tab after every rebuild.
-    func refreshSectionSearchContent(_ id: String) {
-        guard let section = sections.first(where: { $0.id == id }),
-              let register = section.registerDynamicSearchContent else { return }
-        let (_, builder) = SettingsSearchIndex.indexed { register() }
-        section.setDynamicSearchContent(builder.strings, builder.targets)
-        if !SettingsSearch.isQueryEmpty(searchField.stringValue) {
-            applySearch(searchField.stringValue)
-        }
-    }
-
-    private func updateVisibleSectionsSpacing() {
-        visibleSections.enumerated().forEach { index, section in
+    private func updateSectionsSpacing() {
+        sections.enumerated().forEach { index, section in
             let isFirst = index == 0
-            let isLast = index == visibleSections.count - 1
+            let isLast = index == sections.count - 1
             section.titleTopConstraint.constant = isFirst ? Self.topSectionTitlePadding : 0
             section.interSectionSpacingConstraint.constant = isLast ? 0 : Self.sectionInterSectionSpacing
             section.bottomSpacingConstraint.constant = isLast ? 0 : Self.sectionBottomSpacing
         }
-    }
-
-    private func collectSearchContent(_ sectionTitle: LightLabel, _ root: NSView, skipSidebarRows: Bool) -> ([String], [SettingsSearchHighlightTarget]) {
-        var textValues = [String]()
-        var highlightTargets = [SettingsSearchHighlightTarget]()
-        textValues.append(sectionTitle.stringValue)
-        if let target = SettingsSearchHighlight.highlightTarget(sectionTitle) {
-            highlightTargets.append(target)
-        }
-        collectSearchContent(root, &textValues, &highlightTargets, skipSidebarRows: skipSidebarRows)
-        return (Array(Set(textValues)), highlightTargets)
-    }
-
-    private func collectSearchContent(_ root: NSView,
-                                      _ textValues: inout [String],
-                                      _ highlightTargets: inout [SettingsSearchHighlightTarget],
-                                      skipSidebarRows: Bool) {
-        // Sections that rebuild their sidebar rows after construction publish those rows as dynamic
-        // search content (see `refreshSectionSearchContent`). Skipping `SidebarListRow`s here keeps
-        // targets for since-removed rows out of the section's fixed base — that staleness was the
-        // "typing 'sho' no longer highlights Shortcut N" bug.
-        if skipSidebarRows, root is SidebarListRow { return }
-        if let textField = root as? NSTextField {
-            let value = textField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty {
-                textValues.append(value)
-                if let target = SettingsSearchHighlight.highlightTarget(textField) {
-                    highlightTargets.append(target)
-                }
-            }
-        } else if let popUpButton = root as? NSPopUpButton {
-            let value = popUpButton.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty {
-                textValues.append(value)
-            }
-            popUpButton.itemTitles.forEach {
-                let value = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !value.isEmpty {
-                    textValues.append(value)
-                }
-            }
-            if let target = SettingsWindow.highlightTarget(popUpButton) {
-                highlightTargets.append(target)
-            }
-        } else if let button = root as? NSButton {
-            let value = button.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty {
-                textValues.append(value)
-            }
-            if let target = SettingsWindow.highlightTarget(button) {
-                highlightTargets.append(target)
-            }
-        } else if let segmentedControl = root as? NSSegmentedControl {
-            (0..<segmentedControl.segmentCount).forEach {
-                let value = (segmentedControl.label(forSegment: $0) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !value.isEmpty {
-                    textValues.append(value)
-                }
-            }
-            if let target = SettingsWindow.highlightTarget(segmentedControl) {
-                highlightTargets.append(target)
-            }
-        } else if let infoButton = root as? ClickHoverImageView {
-            SettingsWindow.searchStrings(infoButton).forEach {
-                textValues.append($0)
-            }
-            if let target = SettingsWindow.highlightTarget(infoButton) {
-                highlightTargets.append(target)
-            }
-        } else if let textView = root as? NSTextView {
-            let value = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty {
-                textValues.append(value)
-            }
-        }
-        root.subviews.forEach { collectSearchContent($0, &textValues, &highlightTargets, skipSidebarRows: skipSidebarRows) }
-    }
-
-    static func highlightTarget(_ popUpButton: NSPopUpButton) -> SettingsSearchHighlightTarget? {
-        controlHighlightTarget(popUpButton) {
-            SettingsWindow.searchStrings(popUpButton)
-        }
-    }
-
-    static func highlightTarget(_ button: NSButton) -> SettingsSearchHighlightTarget? {
-        // Buttons that open one of the known sheets are search targets. Pre-build path: consult
-        // the sheet class's static `searchableStrings`. Post-build path: also walk the live view
-        // tree so any string the static list doesn't cover (or is added later inside the sheet)
-        // still matches. Either path makes the button itself the visual highlight target — we
-        // don't try to dive into the sheet's controls for in-sheet highlighting from out here.
-        let staticStrings: [String]?
-        if let action = button.action {
-            staticStrings = SettingsSearchIndex.sheetSearchableStrings(forButtonAction: action)
-        } else {
-            staticStrings = nil
-        }
-        let hasSheet = SettingsWindow.sheet(forSearchButton: button) != nil
-        guard staticStrings != nil || hasSheet else { return nil }
-        return controlHighlightTarget(button) {
-            var values = [String]()
-            SettingsWindow.appendTrimmed(button.title, &values)
-            if let staticStrings { values.append(contentsOf: staticStrings) }
-            if let sheet = SettingsWindow.sheet(forSearchButton: button) {
-                values.append(contentsOf: SettingsWindow.sheetSearchStrings(sheet))
-            }
-            return Array(Set(values))
-        }
-    }
-
-    static func highlightTarget(_ segmentedControl: NSSegmentedControl) -> SettingsSearchHighlightTarget? {
-        let segmentLabels = (0..<segmentedControl.segmentCount).map {
-            SettingsWindow.trimmedText(segmentedControl.label(forSegment: $0) ?? "")
-        }
-        if segmentLabels.allSatisfy(\.isEmpty) { return nil }
-        // For tab controls that surface different content per segment (the Filtering / Appearance
-        // / Ordering toggle in ShortcutEditor — and the gesture editor's clone of the same), the
-        // per-segment searchable strings are registered in `ControlsTab.tabSegmentSearchableStrings`.
-        // A query that matches anything in a segment's content lights that segment up yellow —
-        // including content for *unbuilt* panes (the Filtering/Appearance/Ordering panes are
-        // constructed lazily, see `ShortcutEditor.ensurePaneBuilt`).
-        let perSegmentStrings = ControlsTab.tabSegmentSearchableStrings[ObjectIdentifier(segmentedControl)]
-        var matchingSegmentIndexes = [Int]()
-        return SettingsSearchHighlightTarget({ query in
-            matchingSegmentIndexes = []
-            segmentLabels.enumerated().forEach { index, label in
-                if !label.isEmpty, SettingsSearch.match(query, in: label) != nil {
-                    matchingSegmentIndexes.append(index)
-                    return
-                }
-                if let perSegmentStrings, index < perSegmentStrings.count,
-                   perSegmentStrings[index].contains(where: { SettingsSearch.match(query, in: $0) != nil }) {
-                    matchingSegmentIndexes.append(index)
-                }
-            }
-            if matchingSegmentIndexes.isEmpty { return [] }
-            return [0..<1]
-        }, { _ in
-            SettingsWindow.applySegmentedControlHighlight(to: segmentedControl, segmentIndexes: matchingSegmentIndexes)
-        }, {
-            SettingsWindow.clearSegmentedControlHighlight(from: segmentedControl)
-        })
-    }
-
-    static func highlightTarget(_ infoButton: ClickHoverImageView) -> SettingsSearchHighlightTarget? {
-        controlHighlightTarget(infoButton) {
-            SettingsWindow.searchStrings(infoButton)
-        }
-    }
-
-    static func controlHighlightTarget(_ control: NSView, _ searchableStrings: @escaping () -> [String]) -> SettingsSearchHighlightTarget? {
-        if searchableStrings().isEmpty { return nil }
-        return SettingsSearchHighlightTarget({ query in
-            searchableStrings().contains {
-                SettingsSearch.match(query, in: $0) != nil
-            }
-        }, {
-            SettingsWindow.applyControlHighlight(to: control)
-        }, {
-            SettingsWindow.clearControlHighlight(from: control)
-        })
-    }
-
-    private static func clearControlHighlight(from view: NSView) {
-        view.layer?.sublayers?.filter { $0.name == controlHighlightLayerName }.forEach { $0.removeFromSuperlayer() }
-    }
-
-    private static func clearSegmentedControlHighlight(from view: NSView) {
-        view.layer?.sublayers?.filter { $0.name == segmentedControlHighlightLayerName }.forEach { $0.removeFromSuperlayer() }
-    }
-
-    private static func applySegmentedControlHighlight(to control: NSSegmentedControl, segmentIndexes: [Int]) {
-        clearSegmentedControlHighlight(from: control)
-        control.layoutSubtreeIfNeeded()
-        guard !segmentIndexes.isEmpty else { return }
-        control.wantsLayer = true
-        let segmentRects = segmentedControlSegmentRects(control)
-        segmentIndexes.forEach {
-            guard segmentRects.indices.contains($0) else { return }
-            // Inset only vertically. A horizontal inset visibly shrinks the highlight rect — for
-            // adjacent segments it stops the yellow from reaching the segment boundary, leaving a
-            // gray sliver between the highlight and the neighbour. Touching at the boundary looks
-            // correct because the rounded corners curve inward at top/bottom anyway.
-            let rect = segmentRects[$0].insetBy(dx: 0, dy: 1)
-            guard rect.width > 0, rect.height > 0 else { return }
-            let layer = noAnimation { CAShapeLayer() }
-            layer.name = segmentedControlHighlightLayerName
-            layer.fillColor = Appearance.searchMatchHighlightColor.cgColor
-            let cornerRadius = min(max(rect.height * 0.3, 4), 7)
-            layer.path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-            control.layer?.insertSublayer(layer, at: 0)
-        }
-    }
-
-    private static func segmentedControlSegmentRects(_ control: NSSegmentedControl) -> [CGRect] {
-        let segmentCount = control.segmentCount
-        if segmentCount <= 0 { return [] }
-        let widths = (0..<segmentCount).map { max(control.width(forSegment: $0), 0) }
-        let explicitWidthTotal = widths.reduce(0) {
-            $0 + ($1 > 0 ? $1 : 0)
-        }
-        let autoSegmentCount = widths.filter { $0 == 0 }.count
-        let autoSegmentWidth = autoSegmentCount > 0 ? max(control.bounds.width - explicitWidthTotal, 0) / CGFloat(autoSegmentCount) : 0
-        var currentX = control.bounds.minX
-        return widths.enumerated().map { index, width in
-            let resolvedWidth = width > 0 ? width : autoSegmentWidth
-            let isLastSegment = index == segmentCount - 1
-            let segmentWidth = isLastSegment ? max(control.bounds.maxX - currentX, 0) : resolvedWidth
-            defer { currentX += segmentWidth }
-            return CGRect(x: currentX, y: control.bounds.minY, width: segmentWidth, height: control.bounds.height)
-        }
-    }
-
-    private static func applyControlHighlight(to view: NSView) {
-        clearControlHighlight(from: view)
-        view.layoutSubtreeIfNeeded()
-        guard view.bounds.width > 0, view.bounds.height > 0 else { return }
-        view.wantsLayer = true
-        let layer = noAnimation { CAShapeLayer() }
-        layer.name = controlHighlightLayerName
-        layer.fillColor = Appearance.searchMatchHighlightColor.cgColor
-        let rect = view.bounds.insetBy(dx: -controlHighlightInset, dy: -controlHighlightInset)
-        let cornerRadius = min(max(rect.height * 0.35, controlHighlightMinCornerRadius), controlHighlightMaxCornerRadius)
-        layer.path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-        view.layer?.insertSublayer(layer, at: 0)
-    }
-
-    private static func appendTrimmed(_ text: String, _ values: inout [String]) {
-        let value = trimmedText(text)
-        if !value.isEmpty {
-            values.append(value)
-        }
-    }
-
-    private static func trimmedText(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func searchStrings(_ popUpButton: NSPopUpButton) -> [String] {
-        var values = [String]()
-        appendTrimmed(popUpButton.title, &values)
-        popUpButton.itemTitles.forEach {
-            appendTrimmed($0, &values)
-        }
-        return Array(Set(values))
-    }
-
-    private static func searchStrings(_ infoButton: ClickHoverImageView) -> [String] {
-        var values = [String]()
-        infoButton.searchableStrings.forEach {
-            appendTrimmed($0, &values)
-        }
-        return Array(Set(values))
-    }
-
-    private static func sheet(forSearchButton button: NSButton) -> SheetWindow? {
-        guard let action = button.action else { return nil }
-        if action == #selector(AppearanceTab.showCustomizeStyleSheet) { return AppearanceTab.customizeStyleSheet }
-        if action == #selector(AppearanceTab.showAnimationsSheet) { return AppearanceTab.animationsSheet }
-        if action == #selector(ControlsTab.showShortcutsSettings) { return ControlsTab.shortcutsWhenActiveSheet }
-        if action == #selector(ControlsTab.showAdditionalControlsSettings) { return ControlsTab.additionalControlsSheet }
-        return nil
-    }
-
-    private static func sheetSearchStrings(_ sheet: SheetWindow) -> [String] {
-        guard let contentView = sheet.contentView else { return [] }
-        var values = [String]()
-        collectSearchStrings(contentView, &values)
-        return Array(Set(values))
-    }
-
-    private static func collectSearchStrings(_ root: NSView, _ values: inout [String]) {
-        if let textField = root as? NSTextField {
-            appendTrimmed(textField.stringValue, &values)
-        } else if let popUpButton = root as? NSPopUpButton {
-            appendTrimmed(popUpButton.title, &values)
-            popUpButton.itemTitles.forEach {
-                appendTrimmed($0, &values)
-            }
-        } else if let button = root as? NSButton {
-            appendTrimmed(button.title, &values)
-        } else if let segmentedControl = root as? NSSegmentedControl {
-            (0..<segmentedControl.segmentCount).forEach {
-                appendTrimmed(segmentedControl.label(forSegment: $0) ?? "", &values)
-            }
-        } else if let infoButton = root as? ClickHoverImageView {
-            searchStrings(infoButton).forEach {
-                appendTrimmed($0, &values)
-            }
-        } else if let textView = root as? NSTextView {
-            appendTrimmed(textView.string, &values)
-        }
-        root.subviews.forEach {
-            collectSearchStrings($0, &values)
-        }
-    }
-
-    func beginSheetWithSearchHighlight(_ sheet: SheetWindow) {
-        sheet.contentView?.layoutSubtreeIfNeeded()
-        beginSheet(sheet) { [weak self] _ in
-            self?.clearSheetHighlights(sheet)
-        }
-        applySearchToSheet(sheet, searchField.stringValue)
-    }
-
-    private func applySearchToVisibleSheets(_ query: String) {
-        sheets.compactMap { $0 as? SheetWindow }.forEach {
-            applySearchToSheet($0, query)
-        }
-    }
-
-    private func applySearchToSheet(_ sheet: SheetWindow, _ query: String) {
-        let targets = highlightTargets(for: sheet)
-        if SettingsSearch.isQueryEmpty(query) {
-            targets.forEach { $0.clear() }
-            return
-        }
-        targets.forEach { $0.updateHighlight(query) }
-    }
-
-    private func highlightTargets(for sheet: SheetWindow) -> [SettingsSearchHighlightTarget] {
-        let key = ObjectIdentifier(sheet)
-        if let targets = sheetHighlightTargets[key] {
-            return targets
-        }
-        guard let contentView = sheet.contentView else { return [] }
-        var targets = [SettingsSearchHighlightTarget]()
-        collectSheetHighlightTargets(contentView, &targets)
-        sheetHighlightTargets[key] = targets
-        return targets
-    }
-
-    private func collectSheetHighlightTargets(_ root: NSView, _ targets: inout [SettingsSearchHighlightTarget]) {
-        if let textField = root as? NSTextField {
-            if let target = SettingsSearchHighlight.highlightTarget(textField) {
-                targets.append(target)
-            }
-        } else if let popUpButton = root as? NSPopUpButton {
-            if let target = SettingsWindow.highlightTarget(popUpButton) {
-                targets.append(target)
-            }
-        } else if let segmentedControl = root as? NSSegmentedControl {
-            if let target = SettingsWindow.highlightTarget(segmentedControl) {
-                targets.append(target)
-            }
-        } else if let infoButton = root as? ClickHoverImageView {
-            if let target = SettingsWindow.highlightTarget(infoButton) {
-                targets.append(target)
-            }
-        }
-        root.subviews.forEach {
-            collectSheetHighlightTargets($0, &targets)
-        }
-    }
-
-    private func clearSheetHighlights(_ sheet: SheetWindow) {
-        let key = ObjectIdentifier(sheet)
-        guard let targets = sheetHighlightTargets[key] else { return }
-        targets.forEach { $0.clear() }
     }
 
     // periphery:ignore:parameters notification - NotificationCenter selector signature
@@ -943,12 +455,12 @@ class SettingsWindow: NSWindow {
     }
 
     private func sectionAtCurrentScrollPosition(_ triggerRatio: CGFloat) -> SettingsSection? {
-        guard !visibleSections.isEmpty else { return nil }
+        guard !sections.isEmpty else { return nil }
         let visibleBounds = rightScrollView.contentView.bounds
         let sectionTopY = visibleBounds.minY + visibleBounds.height * triggerRatio
-        return visibleSections.last {
+        return sections.last {
             $0.anchor.convert($0.anchor.bounds, to: sectionsDocumentView).minY <= sectionTopY
-        } ?? visibleSections[0]
+        } ?? sections[0]
     }
 
     func navigateToSection(_ sectionId: String) {
@@ -975,7 +487,7 @@ class SettingsWindow: NSWindow {
 
     private func selectSection(_ section: SettingsSection, scroll: Bool, selectInSidebar: Bool = true) {
         selectedSectionId = section.id
-        if selectInSidebar, let row = visibleSections.firstIndex(where: { $0.id == section.id }), sidebarTableView.selectedRow != row {
+        if selectInSidebar, let row = sections.firstIndex(where: { $0.id == section.id }), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
         guard scroll else { return }
@@ -992,38 +504,6 @@ class SettingsWindow: NSWindow {
         rightScrollView.contentView.scroll(to: NSPoint(x: 0, y: targetY))
         rightScrollView.reflectScrolledClipView(rightScrollView.contentView)
         lastContentScrollY = targetY
-    }
-
-    private func applySearch(_ query: String) {
-        Popover.shared.updateSearchContext(query) { query, text in
-            SettingsSearch.match(query, in: text)?.ranges ?? []
-        }
-        let hasQuery = !SettingsSearch.isQueryEmpty(query)
-        let matchingSections = sections.filter { !hasQuery || $0.matches(query) }
-        visibleSections = matchingSections
-        let visibleSectionIds = Set(visibleSections.map(\.id))
-        sections.forEach {
-            let isVisible = visibleSectionIds.contains($0.id)
-            $0.container.isHidden = !isVisible
-            if isVisible && hasQuery {
-                $0.highlightMatches(query)
-            } else {
-                $0.clearHighlights()
-            }
-        }
-        applySearchToVisibleSheets(query)
-        updateVisibleSectionsSpacing()
-        sidebarTableView.reloadData()
-        guard !visibleSections.isEmpty else {
-            selectedSectionId = nil
-            sidebarTableView.deselectAll(nil)
-            return
-        }
-        if let selectedSectionId, let row = visibleSections.firstIndex(where: { $0.id == selectedSectionId }) {
-            selectSection(visibleSections[row], scroll: true)
-            return
-        }
-        selectSection(visibleSections[0], scroll: true)
     }
 
     override func close() {
@@ -1063,15 +543,9 @@ extension SettingsWindow: NSWindowDelegate {
     }
 }
 
-extension SettingsWindow: NSSearchFieldDelegate {
-    func controlTextDidChange(_ notification: Notification) {
-        applySearch(searchField.stringValue)
-    }
-}
-
 extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        visibleSections.count
+        sections.count
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -1079,7 +553,7 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let section = visibleSections[row]
+        let section = sections[row]
         let cell = tableView.makeView(withIdentifier: SettingsSidebarCellView.identifier, owner: self) as? SettingsSidebarCellView ?? {
             let view = SettingsSidebarCellView()
             view.identifier = SettingsSidebarCellView.identifier
@@ -1091,8 +565,8 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = sidebarTableView.selectedRow
-        guard row >= 0, row < visibleSections.count else { return }
-        let section = visibleSections[row]
+        guard row >= 0, row < sections.count else { return }
+        let section = sections[row]
         if selectedSectionId == section.id { return }
         selectSection(section, scroll: true, selectInSidebar: false)
     }
