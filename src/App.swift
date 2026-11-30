@@ -43,6 +43,7 @@ class App: ExceptionGuardApplication {
     /// The switcher UI only exists once permissions are granted, so this bails until it is built
     /// (`TilesView.reset` traps on `TilesPanel.shared`).
     static func resetPreferencesDependentComponents() {
+        AppWindowsPanel.hide()
         guard TilesPanel.shared != nil else { return }
         TilesView.reset()
     }
@@ -256,6 +257,7 @@ class App: ExceptionGuardApplication {
 
     static func refreshOpenUiAfterExternalEvent(_ windowsToScreenshot: [Window], windowRemoved: Bool = false,
                                               immediately: Bool = false) {
+        AppWindowsPanel.refreshIfVisible()
         WindowThumbnails.refreshAsync(windowsToScreenshot, .refreshUiAfterExternalEvent, windowRemoved: windowRemoved)
         let repaint = {
             guard SwitcherSession.isActive else { return }
@@ -291,6 +293,7 @@ class App: ExceptionGuardApplication {
         MainThreadStall.step()
         if !SwitcherSession.isActive { DismissalInput.cancel() }
         OnboardingPopover.switcherWasSummoned()
+        AppWindowsPanel.hide()
         let session = SwitcherSession.current ?? {
             let new = SwitcherSession()
             // The window set as it stood at the press. Only something ABSENT from it can be a newcomer that

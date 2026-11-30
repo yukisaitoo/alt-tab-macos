@@ -4,16 +4,15 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 
 ## Read this first: where things stand
 
-**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes) and `981acf9f` "save pruning mid-progress" (the removal work: about 830 files, roughly 108k lines deleted, plus this doc and `scripts/xcodeproj/`). After that, uncommitted unless the owner has committed it: Settings search removed, and the Debug snapshot mode (`src/debug/UiSnapshots.swift`). **Ask the owner before committing**, or ask them to commit.
+**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes), `981acf9f` (the removal work: about 830 files, roughly 108k lines deleted), `68a5e5d7` (Settings search removed, Debug snapshot mode added), `39016c3e` (About's Usage section and the summon counter removed). After that, uncommitted unless the owner has committed it: the per-app window panel (step 1 below). **Ask the owner before committing**, or ask them to commit.
 
-**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,141 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring (buttons, constraints, preference keys, force-unwrapped statics, switcher index alignment). The snapshot mode (see "Working in this codebase") opened the switcher for both shortcuts and every Settings section, sheet and shortcut-editor tab; all render correctly, before and after the search removal.
+**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,166 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring. The snapshot mode (see "Working in this codebase") shows the switcher for both shortcuts, every Settings section, sheet and shortcut-editor tab, the per-app window panel in both Space scopes, and About; all render correctly, the panel hides when the switcher opens and is never listed as a switcher window.
 
-**Not verified (saved for one owner check at the very end):** the real keys, clicking a tile, the hover buttons, info-button popovers, how it feels. **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead.
+**Not verified (saved for one owner check at the very end):** the real keys, clicking a switcher tile, the hover buttons, info-button popovers, how it feels, and the step 1 manual list below (panel clicks and buttons). **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead. On the owner's Mac every open app had one window at the time, so the panel's multi-window ordering was only checked by unit tests.
 
 **Next steps, in order:**
-1. ~~Check the removals~~ (done without the owner, see above) and ~~delete Settings search~~ (done).
-2. Build step 1, the per-app window panel (detailed plan below), as its own commit. Add a panel snapshot to `UiSnapshots`.
-3. At the very end, one owner check: the "Not verified" list above plus the step 1 manual list.
+1. Step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section and drop the Debug menu toggle.
+2. At the very end, one owner check: the "Not verified" list above.
 
 ## About the owner and how to work with them
 
@@ -44,7 +43,18 @@ The visual reference is [DockDoor](https://github.com/ejbills/DockDoor), checked
 
 Build the shared panel first; both features depend on it.
 
-### 1. Per-app window panel (shared): detailed plan
+### 1. Per-app window panel (shared): built
+
+Built in `src/app-windows-panel/` as planned below, with these differences found while checking the code:
+- `Window.thumbnail` is set *before* `capturedArea` at all three assignment sites, so its `didSet` only requests a coalesced repaint, which reads everything later.
+- Two reducer refreshes (un-minimize, Spaces sync) name no windows, so `AppWindowsPanel.wantsRefresh(for: [])` returns true while the panel is visible.
+- Capture size: `capturePixelSize` runs off the main thread, so instead of feeding it a live value, `TilesPanel.updateMaxPossibleThumbnailSize` takes the larger of the switcher's thumbnail size and the panel's 280×180pt box.
+- `TrafficLightButton` got `acceptsFirstMouse → true`, an `application_` target for `.hide` / `.quit`, and a `.hide` type. Tiles drive the buttons' hover state.
+- Hook 7 (own-window exclusion) was not needed: admission already rejects the panel (the snapshot run checks it).
+- The panel's API is static (`AppWindowsPanel.show/hide/refreshIfVisible/thumbnailDidChange/wantsRefresh/visiblePid`); `shared` is created on first show.
+- Debug menubar items, above Quit: "Show App Windows Panel" (frontmost app) and "App Windows Panel: Current Space Only".
+
+The original plan, for reference:
 
 **What it is.** `AppWindowsPanel.shared.show(app, anchor:)` shows a non-activating floating panel listing one app's windows with live thumbnails. Clicking a tile focuses that window. Buttons close, minimize, fullscreen, hide or quit. The panel follows window-list changes while open. Until step 2 adds the Dock trigger, a Debug-only menubar item opens it (the owner agreed).
 

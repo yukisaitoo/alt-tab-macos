@@ -132,10 +132,12 @@ enum WindowThumbnails {
                && !ScreenLockEvents.isScreenLocked
                // `force` = a targeted background capture of the frontmost window (captureFocusedInBackground),
                // which must run even when the switcher is closed and background capture is off.
-               && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force) else { return }
+               && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force || AppWindowsPanel.visiblePid != nil) else { return }
+        // Allowed only because the per-app window panel is open: capture that app alone, not every window.
+        let onlyPid = Preferences.captureWindowsInBackground || SwitcherSession.isActive || force ? nil : AppWindowsPanel.visiblePid
         var eligibleWindows = [Window]()
         for window in windows {
-            if !window.isWindowlessApp, let cgWindowId = window.cgWindowId, cgWindowId != CGWindowID(bitPattern: -1),
+            if !window.isWindowlessApp, onlyPid == nil || window.application.pid == onlyPid, let cgWindowId = window.cgWindowId, cgWindowId != CGWindowID(bitPattern: -1),
                // mid-restore-animation the OS draws the window scaled down; `deferCaptureUntilRestoreEnds`
                // takes the one capture that matters once it is over
                !restoringWids.contains(cgWindowId) {

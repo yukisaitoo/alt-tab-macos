@@ -7,6 +7,8 @@ class TrafficLightButton: NSButton {
     var isMouseOver = false
     var type: TrafficLightButtonType!
     var window_: Window?
+    /// The app that `.hide` and `.quit` act on. Falls back to `window_`'s app.
+    var application_: Application?
 
     init(_ type: TrafficLightButtonType, _ tooltip: String) {
         super.init(frame: NSRect(origin: .zero, size: NSSize(width: TrafficLightButton.size, height: TrafficLightButton.size)))
@@ -21,6 +23,10 @@ class TrafficLightButton: NSButton {
         fatalError("Class only supports programmatic initialization")
     }
 
+    /// The per-app window panel never becomes key, so the first click must act. The switcher's clicks don't
+    /// reach here: its event tap calls `onClick` directly.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     @objc func onClick() {
         if (type == .fullscreen) {
             window_?.toggleFullscreen()
@@ -29,7 +35,9 @@ class TrafficLightButton: NSButton {
         } else if (type == .close) {
             window_?.close()
         } else if (type == .quit) {
-            window_?.application.quit()
+            (application_ ?? window_?.application)?.quit()
+        } else if (type == .hide) {
+            (application_ ?? window_?.application)?.hideOrShow()
         }
     }
 
@@ -89,6 +97,14 @@ class TrafficLightButton: NSButton {
                     ending: NSColor(red: 1, green: 0.773, blue: 0.184, alpha: 1))!,
                 NSColor(red: 0.875, green: 0.616, blue: 0.094, alpha: 1),
                 NSColor(red: 0.600, green: 0.345, blue: 0.004, alpha: 1)
+            )
+        }
+        if type == .hide {
+            return (
+                NSGradient(starting: NSColor(red: 0.231, green: 0.557, blue: 1, alpha: 1),
+                    ending: NSColor(red: 0.259, green: 0.580, blue: 1, alpha: 1))!,
+                NSColor(red: 0.149, green: 0.447, blue: 0.886, alpha: 1),
+                NSColor(red: 0, green: 0.157, blue: 0.400, alpha: 1)
             )
         }
         if type == .close {
@@ -160,6 +176,13 @@ class TrafficLightButton: NSButton {
             symbol.lineWidth = 1
             lineColor.setStroke()
             symbol.stroke()
+        } else if (type == .hide) {
+            symbol.appendOval(in: NSMakeRect(bounds.width * 0.22, bounds.height * 0.36, bounds.width * 0.56, bounds.height * 0.28))
+            symbol.move(to: NSMakePoint(bounds.width * 0.25, bounds.height * 0.25))
+            symbol.line(to: NSMakePoint(bounds.width * 0.75, bounds.height * 0.75))
+            symbol.lineWidth = 0.9
+            lineColor.setStroke()
+            symbol.stroke()
         } else if (type == .quit) {
             let mouthAngle = CGFloat(80) / 2
             symbol.appendArc(
@@ -180,6 +203,7 @@ class TrafficLightButton: NSButton {
 }
 
 enum TrafficLightButtonType {
+    case hide
     case quit
     case close
     case miniaturize

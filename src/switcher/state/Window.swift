@@ -38,7 +38,12 @@ class Window {
     /// attention), which no reducer rule or kernel decides on. Patched into `state` for the kernels.
     var axStatus = AxSemanticStatus.axVerified
     /// The pixels are shell-owned; `tracked.hasThumbnail` is the reducer's view of them, so it mirrors this.
-    var thumbnail: CALayerContents? { didSet { tracked.hasThumbnail = thumbnail != nil } }
+    var thumbnail: CALayerContents? {
+        didSet {
+            tracked.hasThumbnail = thumbnail != nil
+            AppWindowsPanel.thumbnailDidChange(self)
+        }
+    }
     /// The screen area `thumbnail` shows, when its capture reported one (`CaptureArea`): a sheet hanging past
     /// the window makes it larger than `frame`. Read `thumbnailArea`, which falls back to the frame.
     var capturedArea: CGRect?

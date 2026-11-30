@@ -315,6 +315,15 @@
 		F007304B35FC3BD3616A188A /* SegmentSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F7489556A66B4DA9624C02 /* SegmentSymbol.swift */; };
 		F07854630B193E91A6A70D68 /* ExceptionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F019946E1A6AA4A397BAF2E1 /* ExceptionModel.swift */; };
 		F094BEC5D62972A91B2D5D9A /* UiSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FA841377A192B1168AD905 /* UiSnapshots.swift */; };
+		F0AB88C04ED19EEFF3AE645C /* AppWindowsPanelLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */; };
+		F04A69FE1D67A56C4ABBAE50 /* AppWindowsPanelLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */; };
+		F053DAA869BC667175DA96C5 /* AppWindowsSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06C191408E2A337234979D2 /* AppWindowsSelection.swift */; };
+		F097A68C238E82C87F3EA74F /* AppWindowsSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06C191408E2A337234979D2 /* AppWindowsSelection.swift */; };
+		F048E35EE77F6FD95EC59521 /* AppWindowsPanelLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C7FC439C139450C609CC4C /* AppWindowsPanelLayoutTests.swift */; };
+		F0DA4CDA975F1C692868B708 /* AppWindowsSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DFB1B5C18D423584309E68 /* AppWindowsSelectionTests.swift */; };
+		F0B7AE4303BB766ECE174680 /* AppWindowsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F094240071D971BE5F037BCB /* AppWindowsPanel.swift */; };
+		F00F28FC5F2E1AEB6088AD32 /* AppWindowsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0038CA2E41CBDDDF3705936 /* AppWindowsView.swift */; };
+		F0405A150FEDC804E0DF90B5 /* AppWindowTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F027F555284F605F52DAE9CA /* AppWindowTile.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -604,6 +613,13 @@
 		F0F7489556A66B4DA9624C02 /* SegmentSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentSymbol.swift; sourceTree = "<group>"; };
 		F019946E1A6AA4A397BAF2E1 /* ExceptionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionModel.swift; sourceTree = "<group>"; };
 		F0FA841377A192B1168AD905 /* UiSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiSnapshots.swift; sourceTree = "<group>"; };
+		F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsPanelLayout.swift; sourceTree = "<group>"; };
+		F06C191408E2A337234979D2 /* AppWindowsSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsSelection.swift; sourceTree = "<group>"; };
+		F0C7FC439C139450C609CC4C /* AppWindowsPanelLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsPanelLayoutTests.swift; sourceTree = "<group>"; };
+		F0DFB1B5C18D423584309E68 /* AppWindowsSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsSelectionTests.swift; sourceTree = "<group>"; };
+		F094240071D971BE5F037BCB /* AppWindowsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsPanel.swift; sourceTree = "<group>"; };
+		F0038CA2E41CBDDDF3705936 /* AppWindowsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsView.swift; sourceTree = "<group>"; };
+		F027F555284F605F52DAE9CA /* AppWindowTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowTile.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1094,6 +1110,7 @@
 				BF0C8468DF35990A7731D86C /* MainMenu.swift */,
 				D04BAD905546AA93E5117B0A /* Menubar.swift */,
 				5F7E57000000000000000001 /* _test-support */,
+				F03754801D0B64176A02C6A5 /* app-windows-panel */,
 			);
 			path = src;
 			sourceTree = "<group>";
@@ -1228,6 +1245,20 @@
 			path = startup;
 			sourceTree = "<group>";
 		};
+		F03754801D0B64176A02C6A5 /* app-windows-panel */ = {
+			isa = PBXGroup;
+			children = (
+				F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */,
+				F06C191408E2A337234979D2 /* AppWindowsSelection.swift */,
+				F0C7FC439C139450C609CC4C /* AppWindowsPanelLayoutTests.swift */,
+				F0DFB1B5C18D423584309E68 /* AppWindowsSelectionTests.swift */,
+				F094240071D971BE5F037BCB /* AppWindowsPanel.swift */,
+				F0038CA2E41CBDDDF3705936 /* AppWindowsView.swift */,
+				F027F555284F605F52DAE9CA /* AppWindowTile.swift */,
+			);
+			path = "app-windows-panel";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -1328,6 +1359,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0DA4CDA975F1C692868B708 /* AppWindowsSelectionTests.swift in Sources */,
+				F048E35EE77F6FD95EC59521 /* AppWindowsPanelLayoutTests.swift in Sources */,
+				F097A68C238E82C87F3EA74F /* AppWindowsSelection.swift in Sources */,
+				F04A69FE1D67A56C4ABBAE50 /* AppWindowsPanelLayout.swift in Sources */,
 				F07854630B193E91A6A70D68 /* ExceptionModel.swift in Sources */,
 				F007304B35FC3BD3616A188A /* SegmentSymbol.swift in Sources */,
 				F01700000000000000000012 /* IllustrationDrawer.swift in Sources */,
@@ -1460,6 +1495,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0405A150FEDC804E0DF90B5 /* AppWindowTile.swift in Sources */,
+				F00F28FC5F2E1AEB6088AD32 /* AppWindowsView.swift in Sources */,
+				F0B7AE4303BB766ECE174680 /* AppWindowsPanel.swift in Sources */,
+				F053DAA869BC667175DA96C5 /* AppWindowsSelection.swift in Sources */,
+				F0AB88C04ED19EEFF3AE645C /* AppWindowsPanelLayout.swift in Sources */,
 				F094BEC5D62972A91B2D5D9A /* UiSnapshots.swift in Sources */,
 				F09DF293C9A82AE57EF81CC0 /* SegmentSymbol.swift in Sources */,
 				F01700000000000000000011 /* IllustrationDrawer.swift in Sources */,

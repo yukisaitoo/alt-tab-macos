@@ -193,7 +193,7 @@ class TrackedWindowStateBridge {
                     WindowThumbnails.captureFocusedInBackground(w)
                 }
             case .refreshUi(let wids, let onlyWhileSwitcherOpen):
-                if !onlyWhileSwitcherOpen || SwitcherSession.isActive {
+                if !onlyWhileSwitcherOpen || SwitcherSession.isActive || AppWindowsPanel.wantsRefresh(for: wids) {
                     App.refreshOpenUiAfterExternalEvent(wids.compactMap { Windows.byWindowId[$0] })
                 }
             case .refreshUiImmediately(let wids):

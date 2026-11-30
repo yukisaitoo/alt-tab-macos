@@ -2,7 +2,7 @@
 import Cocoa
 
 /// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet,
-/// shortcut-editor tab and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
+/// shortcut-editor tab, the per-app window panel and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
 /// contents such as window thumbnails and blur may come out blank.
 enum UiSnapshots {
@@ -18,6 +18,7 @@ enum UiSnapshots {
             steps.append(("switcher-\(index)", { TilesPanel.shared.contentView }))
             steps.append(("", { App.hideUi(); return nil }))
         }
+        addAppWindowsPanelSteps()
         steps.append(("", { App.showSettingsWindow(); return nil }))
         for id in ["appearance", "controls", "general", "exceptions"] {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
@@ -34,6 +35,42 @@ enum UiSnapshots {
         steps.append(("about", { (AboutWindow.shared?.contentView as? NSScrollView)?.documentView }))
         steps.append(("", { AboutWindow.shared?.close(); App.shared.terminate(nil); return nil }))
         runNext()
+    }
+
+    /// The panel for the app with the most windows, in both Space scopes, then a check that summoning the
+    /// switcher hides it and that it never becomes a switcher window.
+    private static func addAppWindowsPanelSteps() {
+        let originalScope = Preferences.appWindowsPanelSpaces
+        steps.append(("", { showAppWindowsPanelForBusiestApp(); return nil }))
+        steps.append(("app-windows-panel", { AppWindowsPanel.shared?.contentView }))
+        steps.append(("", { setAppWindowsPanelScope(.currentSpace); return nil }))
+        steps.append(("app-windows-panel-current-space", { AppWindowsPanel.shared?.contentView }))
+        steps.append(("", { setAppWindowsPanelScope(originalScope); App.showUi(0); return nil }))
+        steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
+    }
+
+    private static func showAppWindowsPanelForBusiestApp() {
+        let listed = { (app: Application) in
+            AppWindowsSelection.select(Windows.list, pid: app.pid, currentSpaceOnly: false, visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }.count
+        }
+        guard let application = Applications.list.max(by: { listed($0) < listed($1) }) else {
+            Logger.error { "snapshot: no app with windows for the app windows panel" }
+            return
+        }
+        AppWindowsPanel.show(application, anchor: .centered(screen: NSScreen.screens[0].visibleFrame))
+    }
+
+    private static func setAppWindowsPanelScope(_ scope: AppWindowsPanelSpaces) {
+        Preferences.set("appWindowsPanelSpaces", scope.indexAsString)
+        AppWindowsPanel.refreshIfVisible()
+    }
+
+    private static func checkAppWindowsPanelHiddenBySwitcher() {
+        guard let panel = AppWindowsPanel.shared else { return }
+        if panel.isVisible { Logger.error { "snapshot: app windows panel still visible with the switcher open" } }
+        if Windows.list.contains(where: { $0.cgWindowId == CGWindowID(panel.windowNumber) }) {
+            Logger.error { "snapshot: app windows panel is listed as a switcher window" }
+        }
     }
 
     private static func addSheet(_ name: String, _ show: @escaping () -> Void, _ sheet: @escaping () -> NSWindow?) {

@@ -152,9 +152,10 @@ class TilesPanel: NSPanel {
     }
 
     static func updateMaxPossibleThumbnailSize() {
+        // the per-app window panel shares these captures, so they must be sharp at its thumbnail size too
         let (w, h) = NSScreen.screens.reduce((CGFloat.zero, CGFloat.zero)) { acc, screen in
-            (max(acc.0, TileView.maxThumbnailWidth(screen) * screen.backingScaleFactor),
-            max(acc.1, TileView.maxThumbnailHeight(screen) * screen.backingScaleFactor))
+            (max(acc.0, max(TileView.maxThumbnailWidth(screen), AppWindowsPanelLayout.thumbnailBox.width) * screen.backingScaleFactor),
+            max(acc.1, max(TileView.maxThumbnailHeight(screen), AppWindowsPanelLayout.thumbnailBox.height) * screen.backingScaleFactor))
         }
         maxPossibleThumbnailSize = NSSize(width: w.rounded(), height: h.rounded())
     }
