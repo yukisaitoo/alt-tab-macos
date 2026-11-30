@@ -300,8 +300,8 @@ class AppearanceTab: NSObject {
     private static var overrideInfoIcons = [String: NSButton]()
 
     static func initTab() -> NSView {
-        customizeStyleButton = NSButton(title: NSLocalizedString("Customize more…", comment: ""), target: self, action: #selector(showCustomizeStyleSheet))
-        animationsButton = NSButton(title: NSLocalizedString("Animations", comment: "") + "…", target: self, action: #selector(showAnimationsSheet))
+        customizeStyleButton = NSButton(title: NSLocalizedString("Customize more", comment: ""), target: self, action: #selector(showCustomizeStyleSheet))
+        animationsButton = NSButton(title: NSLocalizedString("Animations", comment: ""), target: self, action: #selector(showAnimationsSheet))
         // Sheets are constructed lazily on first show — see `showCustomizeStyleSheet` /
         // `showAnimationsSheet`.
         return makeView()

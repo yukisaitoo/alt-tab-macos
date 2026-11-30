@@ -65,7 +65,7 @@ enum PermissionFlow {
     }
 
     /// Whether a step's card offers to grant after all, next to its "Skipped" label. The window is
-    /// reopened later from "Check permissions…", and that is where the user changes their mind. Not
+    /// reopened later from Settings (Troubleshooting → Permissions), and that is where the user changes their mind. Not
     /// while Accessibility is missing: that step comes first.
     static func offersGrantAfterSkip(_ step: Step, accessibility: PermissionStatus, screenRecording: PermissionStatus) -> Bool {
         return step == .screenRecording && screenRecording == .skipped && accessibility == .granted
@@ -77,7 +77,7 @@ enum PermissionFlow {
     }
 
     /// The bottom bar's main button. At launch the window closes by itself once complete, so "Close"
-    /// only shows when it was reopened from "Check permissions…".
+    /// only shows when it was reopened from Settings.
     static func primaryAction(accessibility: PermissionStatus, screenRecording: PermissionStatus) -> PrimaryAction {
         return isComplete(accessibility: accessibility, screenRecording: screenRecording) ? .close : .grant
     }

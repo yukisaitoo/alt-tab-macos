@@ -31,11 +31,18 @@ enum UiSnapshots {
         for segment in 0..<3 {
             steps.append(("editor-tab-\(segment)", { selectEditorTab(segment); return SettingsWindow.shared.contentView }))
         }
-        steps.append(("", { selectEditorTab(0); clickSettingsButton(NSLocalizedString("Check…", comment: "")); return nil }))
+        steps.append(("", { selectEditorTab(0); clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
-        steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show…", comment: "")); return nil }))
+        steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show", comment: "")); return nil }))
         steps.append(("debug-logs-window", { DebugLogsWindow.shared?.contentView }))
-        steps.append(("", { DebugLogsWindow.shared?.close(); App.showAboutWindow(); return nil }))
+        steps.append(("", { DebugLogsWindow.shared?.close(); GeneralTab.resetPreferences(); return nil }))
+        // answered with the first button, Cancel, so nothing is reset
+        steps.append(("reset-confirmation", { SettingsWindow.shared.attachedSheet?.contentView }))
+        steps.append(("", {
+            if let sheet = SettingsWindow.shared.attachedSheet { SettingsWindow.shared.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+            App.showAboutWindow()
+            return nil
+        }))
         steps.append(("about", { AboutWindow.shared?.contentView }))
         steps.append(("", { AboutWindow.shared?.close(); App.shared.terminate(nil); return nil }))
         runNext()
@@ -96,7 +103,8 @@ enum UiSnapshots {
     private static func clickSettingsButton(_ title: String) {
         SettingsWindow.shared.navigateToSection("general")
         guard let root = SettingsWindow.shared.contentView,
-              let button = find(root, { ($0 as? NSButton)?.title == title }) as? NSButton else {
+              // plain buttons only: dropdowns are buttons too, and one of them shows "Show"
+              let button = find(root, { type(of: $0) == NSButton.self && ($0 as? NSButton)?.title == title }) as? NSButton else {
             Logger.error { "snapshot: Settings button \(title) not found" }
             return
         }

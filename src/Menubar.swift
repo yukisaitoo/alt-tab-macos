@@ -37,15 +37,8 @@ class Menubar {
         permissionCalloutMenuItem.view = callout
         let calloutSeparator = NSMenuItem.separator()
         permissionCalloutMenuItems = [permissionCalloutMenuItem, calloutSeparator]
-        addMenuItem(NSLocalizedString("Show", comment: "Menubar option"), #selector(App.showUiFromShortcut0), "", "eye", nil, App.self)
-        menu.addItem(NSMenuItem.separator())
-        addMenuItem(NSLocalizedString("Settings…", comment: "Menubar option"), #selector(App.showSettingsWindow), ",", "gear", nil, App.self)
-        addMenuItem(String(format: NSLocalizedString("About %@", comment: "Menubar option. %@ is AltTab"), App.name), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
-        #if DEBUG
-        addMenuItem("Show App Windows Panel", #selector(AppWindowsPanel.showForFrontmostApp), "", "rectangle.3.group", nil, AppWindowsPanel.self)
-        addMenuItem("App Windows Panel: Current Space Only", #selector(AppWindowsPanel.toggleCurrentSpaceOnly(_:)), "", nil, nil, AppWindowsPanel.self)
-            .state = Preferences.appWindowsPanelSpaces == .currentSpace ? .on : .off
-        #endif
+        addMenuItem(NSLocalizedString("Settings", comment: "Menubar option"), #selector(App.showSettingsWindow), "", "gear", nil, App.self)
+        addMenuItem(NSLocalizedString("About", comment: "Menubar option"), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
         menu.addItem(NSMenuItem.separator())
         addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "q", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
         isInitialized = true

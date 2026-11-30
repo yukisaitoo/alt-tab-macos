@@ -11,7 +11,7 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 **Not verified (saved for one owner check at the very end):** the real keys, clicking a switcher tile, the hover buttons, info-button popovers, how it feels, and the step 1 manual list below (panel clicks and buttons). **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead. On the owner's Mac every open app had one window at the time, so the panel's multi-window ordering was only checked by unit tests.
 
 **Next steps, in order:**
-1. On hold at the owner's request while polishing: step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section and drop the Debug menu toggle.
+1. On hold at the owner's request while polishing: step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section. Until then the panel has no trigger in the app at all (the owner had the Debug menu items removed); only the snapshot mode opens it.
 2. At the very end, one owner check: the "Not verified" list above.
 
 ## About the owner and how to work with them
@@ -52,7 +52,7 @@ Built in `src/app-windows-panel/` as planned below, with these differences found
 - `TrafficLightButton` got `acceptsFirstMouse → true`, an `application_` target for `.hide` / `.quit`, and a `.hide` type. Tiles drive the buttons' hover state.
 - Hook 7 (own-window exclusion) was not needed: admission already rejects the panel (the snapshot run checks it).
 - The panel's API is static (`AppWindowsPanel.show/hide/refreshIfVisible/thumbnailDidChange/wantsRefresh/visiblePid`); `shared` is created on first show.
-- Debug menubar items, above Quit: "Show App Windows Panel" (frontmost app) and "App Windows Panel: Current Space Only".
+- The Debug menubar items that opened it were removed at the owner's request; the snapshot mode is the only way to open it until the Dock trigger exists.
 
 The original plan, for reference:
 
@@ -164,7 +164,7 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - **Preferences history:** `PreferencesMigrations`. `Preferences.initialize` records `preferencesVersion` and the fresh-install flag (`Preferences.isFreshInstall`, read by the first-launch welcome popover).
 - **Translations:** English only; the language picker is gone.
 - **Switcher features:** search (with search-on-release, the search shortcut, the discovery hint), window preview (and the full-resolution capture path it needed), drag-and-drop onto tiles, the App Icons and Titles styles, Auto size, the trackpad trigger, extra shortcuts (+/- buttons), menubar icon variants. Thumbnails is the only style. `CursorEvents` still lets through the mouse-up of a drag that started in another app before the switcher showed (#5350).
-- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, export/import/reset, and a Troubleshooting box (Permissions: Check…, Debug logs: Show…). Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more…, Multiple screens, Animations. Controls lists the two shortcuts. The menubar has Show, Settings, About, Quit (Debug builds add two App Windows Panel items). Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Importing settings keeps non-setting keys (stored version, fresh-install flag, window frames). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
+- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, a red "Reset settings and restart" button (asks for confirmation), and a Troubleshooting box (Permissions: Check, Debug logs: Show). The sidebar's "Quit AltTab" is red. No button or menu label ends in "…" (the owner's preference). The permissions window has no Quit button; Cmd-W before the permissions pass quits. Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more, Multiple screens, Animations. Controls lists the two shortcuts. The menubar has Settings (no keyboard shortcut), About, Quit; right-clicking the icon still opens the switcher. Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Settings export/import was removed (the owner never uses it). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
 - **Kept on purpose:** the Exceptions list, the welcome popover and permissions window, window tracking.
 
 ## Working in this codebase

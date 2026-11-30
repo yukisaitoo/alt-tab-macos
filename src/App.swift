@@ -213,7 +213,7 @@ class App: ExceptionGuardApplication {
         showUiOrCycleSelection(shortcutIndex, true)
     }
 
-    @objc static func showUiFromShortcut0() {
+    static func showUiFromShortcut0() {
         showUi(0)
     }
 

@@ -23,8 +23,8 @@ cue, and the window's only exit was the red close button — which quit the app 
 
 ## Behavior & edge cases
 
-- **Accessibility is step 1, always.** Nothing about AltTab works without it, so it leads and the
-  only alternative offered next to it is `Quit AltTab`.
+- **Accessibility is step 1, always.** Nothing about AltTab works without it, so it leads. The
+  window offers no quit button; closing it (Cmd-W) before the permissions pass quits AltTab.
 - **Screen Recording is waivable.** `PermissionStatus.skipped` (the user chose "Continue without
   thumbnails", persisted as `screenRecordingPermissionSkipped`) resolves the step exactly like
   `.granted` does — so `liveStep` moves past it and the window closes. The two differ only in the
@@ -38,7 +38,7 @@ cue, and the window's only exit was the red close button — which quit the app 
 - **Waiving is offered only while Screen Recording is live.** On step 1 the bar has no waive option
   (there is nothing to waive yet), and once the flow completes there is nothing left to waive.
 - **The window outlives launch.** At launch it closes by itself once complete. The user can reopen it
-  from "Check permissions…", where everything is already resolved, so the main button reads "Close"
+  from Settings (General → Troubleshooting → Permissions), where everything is already resolved, so the main button reads "Close"
   whenever nothing is live, and "Grant permission" otherwise.
 - **A skip can be undone.** A skipped Screen Recording card offers "Grant permission" next to its
   "Skipped" label. Using it clears the skip, so the step turns live again and the bar offers to grant

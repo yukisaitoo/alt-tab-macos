@@ -149,25 +149,3 @@ final class AppWindowsPanel: NSPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveDelay, execute: work)
     }
 }
-
-#if DEBUG
-/// Menubar triggers until the Dock trigger exists.
-extension AppWindowsPanel {
-    /// The frontmost app is still the one the user was in: AltTab is an agent app and the menu doesn't activate
-    /// it. Deferred because the menu blocks the main thread while it's open.
-    @objc static func showForFrontmostApp() {
-        DispatchQueue.main.async {
-            guard let running = NSWorkspace.shared.frontmostApplication, let pid = Applications.knownPid(running),
-                  let application = Applications.list.first(where: { $0.pid == pid }) else { return }
-            let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.screens[0]
-            show(application, anchor: .centered(screen: screen.visibleFrame))
-        }
-    }
-
-    @objc static func toggleCurrentSpaceOnly(_ sender: NSMenuItem) {
-        let next: AppWindowsPanelSpaces = Preferences.appWindowsPanelSpaces == .currentSpace ? .allSpaces : .currentSpace
-        Preferences.set("appWindowsPanelSpaces", next.indexAsString)
-        sender.state = next == .currentSpace ? .on : .off
-    }
-}
-#endif

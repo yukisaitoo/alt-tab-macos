@@ -1,8 +1,8 @@
 import Cocoa
 
 /// The first screen a new user sees. It walks the two macOS permissions one step at a time (see
-/// `PermissionFlow`) and offers exactly two named exits in its bottom bar: quit, or grant. Reopened
-/// later from "Check permissions…" with nothing left to resolve, grant becomes close.
+/// `PermissionFlow`); its bottom bar's button grants the next permission. Reopened later from Settings
+/// (General → Troubleshooting) with nothing left to resolve, grant becomes close.
 ///
 /// There is deliberately no close box. The old window had one, and clicking it terminated the
 /// app silently — users took it for "I'll deal with this later" and then wondered why AltTab was
@@ -144,13 +144,6 @@ class PermissionsWindow: NSWindow {
     }
 
     private func makeBottomBar() -> NSView {
-        let quit = Button(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name)) { _ in
-            App.shared.terminate(nil)
-        }
-        quit.attributedTitle = NSAttributedString(string: quit.title, attributes: [
-            .foregroundColor: NSColor.systemRed,
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
-        ])
         primaryButton = Button(NSLocalizedString("Grant permission", comment: "Permissions window button")) { [weak self] _ in
             self?.performPrimaryAction()
         }
@@ -160,9 +153,8 @@ class PermissionsWindow: NSWindow {
         spacer.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
-        let bar = PermissionsBottomBar(views: [quit, spacer, waiveView, primaryButton])
-        // The spacer is the gap: the stack's spacing on both of its sides made the bar 11pt wider than the window
-        bar.setCustomSpacing(0, after: quit)
+        let bar = PermissionsBottomBar(views: [spacer, waiveView, primaryButton])
+        // The spacer is the gap: the stack's spacing after it made the bar wider than the window
         bar.setCustomSpacing(0, after: spacer)
         return bar
     }
@@ -228,7 +220,7 @@ class PermissionsWindow: NSWindow {
 
 extension PermissionsWindow: NSWindowDelegate {
     /// Reachable via Cmd-W and the Window menu even without a close button. Before the permissions
-    /// pass, closing is the same decision as `Quit AltTab` — say so rather than quitting silently.
+    /// pass, AltTab can't run, so closing the window quits it.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !SystemPermissions.preStartupPermissionsPassed else { return true }
         Logger.debug { "accessibility:\(AccessibilityPermission.status), screenRecording:\(ScreenRecordingPermission.status)" }
@@ -237,7 +229,7 @@ extension PermissionsWindow: NSWindowDelegate {
     }
 }
 
-/// The bar holding the two exits: a hairline above it and a recessed fill, so it reads as window
+/// The bar holding the window's action: a hairline above it and a recessed fill, so it reads as window
 /// chrome rather than as part of the steps.
 private class PermissionsBottomBar: NSView {
     private let stack: NSStackView

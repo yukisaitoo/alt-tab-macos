@@ -348,6 +348,10 @@ class SettingsWindow: NSWindow {
     private static func makeQuitButton() -> NSButton {
         let button = NSButton(title: String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), target: nil, action: #selector(NSApplication.terminate(_:)))
         button.bezelStyle = .rounded
+        button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+            .foregroundColor: NSColor.systemRed,
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+        ])
         return button
     }
 
