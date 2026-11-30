@@ -1196,7 +1196,7 @@ class Applications {
             let bundleIdentifier = runningApp.bundleIdentifier
             guard let processIdentifier = ApplicationPidResolver.resolve(
                 discoveredPid: nil, reportedPid: runningApp.processIdentifier) else { return }
-            if bundleIdentifier == "com.apple.dock" {
+            if DockEvents.isDock(runningApp) {
                 DockEvents.observe(processIdentifier)
             }
             // com.apple.universalcontrol always fails subscribeToNotification. We blacklist it to save resources on everyone's machines
@@ -1258,7 +1258,7 @@ class Applications {
     static func refreshBadgesAsync() {
         guard SwitcherSession.isActive else { return }
         dockBadgeThrottler.throttleOrProceed {
-            let dockPid = list.first { $0.bundleIdentifier == "com.apple.dock" }?.pid
+            let dockPid = DockEvents.dockPid
             AXCallScheduler.shared.schedule(key: "badges", context: "badges", pid: dockPid) {
                 guard let dockPid,
                     let axDockChildren = try AXUIElementCreateApplication(dockPid).attributes([kAXChildrenAttribute]).children,

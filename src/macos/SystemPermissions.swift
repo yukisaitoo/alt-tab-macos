@@ -148,14 +148,14 @@ class AccessibilityPermission {
         if let tccAccessCheckAuditToken {
             return tccAccessCheckAuditToken("kTCCServiceAccessibility" as CFString, ownAuditToken, nil) ? .granted : .notGranted
         }
-        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeRetainedValue(): false] as CFDictionary) ? .granted : .notGranted
+        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): false] as CFDictionary) ? .granted : .notGranted
     }
 
     /// The macOS prompt, whose "Open System Settings" button adds AltTab to the Accessibility list
     /// (switched off) and opens the pane on it.
     static func request() {
         SystemPermissions.promptOrOpenPane("kTCCServiceAccessibility", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeRetainedValue(): true] as CFDictionary)
+            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         }
     }
 

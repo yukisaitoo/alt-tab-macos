@@ -11,14 +11,22 @@ class ScreenLockEvents {
         dnc.addObserver(self, selector: #selector(handleLocked), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil, suspensionBehavior: .deliverImmediately)
         dnc.addObserver(self, selector: #selector(handleUnlocked), name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, suspensionBehavior: .deliverImmediately)
         // seed the state in case AltTab (re)starts while already locked, so we don't capture-storm until the first unlock
-        if let dict = CGSessionCopyCurrentDictionary() as? [String: Any] {
-            isScreenLocked = (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
-        }
+        isScreenLocked = sessionIsLocked()
     }
 
+    private static func sessionIsLocked() -> Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// Any process can post this notification, so the session is asked to confirm, once more a second later in
+    /// case it lags. A fake lock would otherwise stop thumbnail captures until the next unlock. Unlock stays
+    /// trusted: a fake one only triggers the recovery below, while ignoring a real one could leave taps disabled.
     @objc private static func handleLocked() {
         Logger.info { "" }
-        isScreenLocked = true
+        if sessionIsLocked() { isScreenLocked = true; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if sessionIsLocked() { isScreenLocked = true }
+        }
     }
 
     @objc private static func handleUnlocked() {

@@ -7,8 +7,10 @@ import Cocoa
 /// user. Lifetime is owned by `App.showUiOrCycleSelection` (creates) and
 /// `App.hideUi` (destroys).
 final class SwitcherSession {
-    static var current: SwitcherSession?
-    static var isActive: Bool { current != nil }
+    static var current: SwitcherSession? { didSet { isActive = current != nil } }
+    /// Stored, not derived from `current`: the input taps and capture closures read it off main, and
+    /// reading `current` there could retain a session main is releasing at that moment.
+    private(set) static var isActive = false
     /// The shortcut index of the currently-active session, or 0 when no session is active.
     /// Used by every per-shortcut effective preference read in `Appearance`, `TileView`, etc.
     static var activeShortcutIndex: Int { current?.shortcutIndex ?? 0 }
