@@ -26,8 +26,19 @@ class GeneralTab {
         resetButton.hasDestructiveAction = true
         resetButton.onAction = { _ in resetPreferences() }
         let tools = StackView([exportButton, importButton, resetButton], .horizontal)
-        let view = TableGroupSetView(originalViews: [table, tools], padding: 0, bottomPadding: 0)
+        let view = TableGroupSetView(originalViews: [table, tools, makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
         return view
+    }
+
+    private static func makeTroubleshootingTable() -> TableGroupView {
+        let permissionsButton = NSButton(title: NSLocalizedString("Check…", comment: ""), target: nil, action: nil)
+        permissionsButton.onAction = { _ in App.showPermissionsWindow() }
+        let logsButton = NSButton(title: NSLocalizedString("Show…", comment: ""), target: nil, action: nil)
+        logsButton.onAction = { _ in App.showDebugLogsWindow() }
+        let table = TableGroupView(title: NSLocalizedString("Troubleshooting", comment: ""), width: SettingsWindow.contentWidth)
+        table.addRow(leftText: NSLocalizedString("Permissions", comment: ""), rightViews: [permissionsButton])
+        table.addRow(leftText: NSLocalizedString("Debug logs", comment: ""), rightViews: [logsButton])
+        return table
     }
 
     static func cleanup() {
@@ -72,8 +83,12 @@ class GeneralTab {
             alert.present(attachedTo: SettingsWindow.shared) { _ in }
             return
         }
-        let filtered = dict.filter { Preferences.ownedKeys.contains($0.key) }
-        UserDefaults.standard.setPersistentDomain(filtered, forName: App.bundleIdentifier)
+        let imported = dict.filter { Preferences.ownedKeys.contains($0.key) }
+        // keys that aren't settings stay: the stored version and fresh-install flag (the welcome popover reads
+        // them), window frames, onboarding state
+        let current = UserDefaults.standard.persistentDomain(forName: App.bundleIdentifier) ?? [:]
+        let kept = current.filter { !Preferences.ownedKeys.contains($0.key) }
+        UserDefaults.standard.setPersistentDomain(kept.merging(imported) { $1 }, forName: App.bundleIdentifier)
         CachedUserDefaults.cache.withLock { $0.removeAll() }
         Preferences.invalidateAllCache()
         let alert = NSAlert()

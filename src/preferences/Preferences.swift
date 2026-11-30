@@ -5,7 +5,6 @@ import ShortcutRecorder
 class Preferences {
     static var defaultValues: [String: Any] = {
         var values: [String: Any] = [
-            "shortcutCount": "2",
             "focusWindowShortcut": defaultShortcut(returnKeyEquivalent()),
             "previousWindowShortcut": defaultShortcut("⇧"),
             "cancelShortcut": defaultShortcut("⎋"),
@@ -26,23 +25,23 @@ class Preferences {
             "showOnScreen": ShowOnScreenPreference.active.indexAsString,
             "titleTruncation": TitleTruncationPreference.end.indexAsString,
             "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
+            "shortcutStyle": ShortcutStylePreference.focusOnRelease.indexAsString,
             "fadeOutAnimation": "false",
             "startAtLogin": "true",
             "menubarIconShown": "true",
             "exceptions": defaultExceptions(),
-            "hideThumbnails": "false",
             "hideSpaceNumberLabels": "true",
             "hideStatusIcons": "false",
             "captureWindowsInBackground": "true",
             "screenRecordingPermissionSkipped": "false",
             "settingsWindowShownOnFirstLaunch": "false",
         ]
-        (0..<maxShortcutCount).forEach { index in
-            values[indexToName("holdShortcut", index)] = defaultShortcut("⌥")
-            values[indexToName("nextWindowShortcut", index)] = defaultShortcut(index == 0 ? "⇥" : (index == 1 ? keyAboveTabDependingOnInputSource() : ""))
-        }
-        (0...maxShortcutCount).forEach { index in
-            values[indexToName("appsToShow", index)] = index == 1 ? AppsToShowPreference.active.indexAsString : (index == 2 ? AppsToShowPreference.nonActive.indexAsString : AppsToShowPreference.all.indexAsString)
+        // shortcut 1 is Option+Tab, shortcut 2 is Cmd+Tab; both show every app
+        values[indexToName("holdShortcut", 0)] = defaultShortcut("⌥")
+        values[indexToName("holdShortcut", 1)] = defaultShortcut("⌘")
+        (0..<shortcutCount).forEach { index in
+            values[indexToName("nextWindowShortcut", index)] = defaultShortcut("⇥")
+            values[indexToName("appsToShow", index)] = AppsToShowPreference.all.indexAsString
             values[indexToName("spacesToShow", index)] = SpacesToShowPreference.all.indexAsString
             values[indexToName("screensToShow", index)] = ScreensToShowPreference.all.indexAsString
             values[indexToName("showMinimizedWindows", index)] = ShowHowPreference.show.indexAsString
@@ -50,21 +49,14 @@ class Preferences {
             values[indexToName("showFullscreenWindows", index)] = ShowHowPreference.show.indexAsString
             values[indexToName("showWindowlessApps", index)] = ShowHowPreference.showAtTheEnd.indexAsString
             values[indexToName("windowOrder", index)] = WindowOrderPreference.recentlyFocused.indexAsString
-            values[indexToName("shortcutStyle", index)] = ShortcutStylePreference.focusOnRelease.indexAsString
             values[indexToName("showAppsOrWindows", index)] = GroupAppsPreference.allWindows.indexAsString
             values[indexToName("showTabsAsWindows", index)] = GroupTabsPreference.singleWindow.indexAsString
-            // Override defaults are the FREE-tier value for Pro-gated prefs (so `snapshotAndDowngrade`
-            // is a no-op for unset overrides), and the global default for non-gated prefs.
-            // `hasOverride(_:_:)` consults `persistentDomain` so registered defaults don't make
-            // an unset override look set.
+            // read only once the user sets an override: `hasOverride(_:_:)` consults `persistentDomain`, so
+            // these registered defaults never make an unset override look set
             values[indexToName("appearanceSizeOverride", index)] = AppearanceSizePreference.medium.indexAsString
             values[indexToName("appearanceThemeOverride", index)] = AppearanceThemePreference.system.indexAsString
             values[indexToName("shortcutStyleOverride", index)] = ShortcutStylePreference.doNothingOnRelease.indexAsString
         }
-        // the second shortcut is Cmd+Tab over every app
-        values[indexToName("holdShortcut", 1)] = defaultShortcut("⌘")
-        values[indexToName("nextWindowShortcut", 1)] = defaultShortcut("⇥")
-        values[indexToName("appsToShow", 1)] = AppsToShowPreference.all.indexAsString
         return values
     }()
 
@@ -72,10 +64,6 @@ class Preferences {
     static var finderShowsQuitMenuItem: Bool {
         UserDefaults(suiteName: "com.apple.Finder")?.bool(forKey: "QuitMenuItem") ?? false
     }
-    static let staticShortcutKeys = [
-        "focusWindowShortcut", "previousWindowShortcut", "cancelShortcut", "closeWindowShortcut",
-        "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "quitAppShortcut", "hideShowAppShortcut",
-    ]
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
     private static let shortcutStorageStringField = "string"
     private static let shortcutStorageDataField = "secureData"
@@ -114,14 +102,14 @@ class Preferences {
     static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.macroPref("showOnScreen", ShowOnScreenPreference.allCases) }
     static var titleTruncation: TitleTruncationPreference { CachedUserDefaults.macroPref("titleTruncation", TitleTruncationPreference.allCases) }
     static var showTitles: ShowTitlesPreference { CachedUserDefaults.macroPref("showTitles", ShowTitlesPreference.allCases) }
-    static var appsToShow: [AppsToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("appsToShow", $0), AppsToShowPreference.allCases) } }
-    static var spacesToShow: [SpacesToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("spacesToShow", $0), SpacesToShowPreference.allCases) } }
-    static var screensToShow: [ScreensToShowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("screensToShow", $0), ScreensToShowPreference.allCases) } }
-    static var showMinimizedWindows: [ShowHowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("showMinimizedWindows", $0), ShowHowPreference.allCases) } }
-    static var showHiddenWindows: [ShowHowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("showHiddenWindows", $0), ShowHowPreference.allCases) } }
-    static var showFullscreenWindows: [ShowHowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("showFullscreenWindows", $0), ShowHowPreference.allCases) } }
-    static var showWindowlessApps: [ShowHowPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("showWindowlessApps", $0), ShowHowPreference.allCases) } }
-    static var windowOrder: [WindowOrderPreference] { (0...maxShortcutCount).map { CachedUserDefaults.macroPref(indexToName("windowOrder", $0), WindowOrderPreference.allCases) } }
+    static var appsToShow: [AppsToShowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("appsToShow", $0), AppsToShowPreference.allCases) } }
+    static var spacesToShow: [SpacesToShowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("spacesToShow", $0), SpacesToShowPreference.allCases) } }
+    static var screensToShow: [ScreensToShowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("screensToShow", $0), ScreensToShowPreference.allCases) } }
+    static var showMinimizedWindows: [ShowHowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("showMinimizedWindows", $0), ShowHowPreference.allCases) } }
+    static var showHiddenWindows: [ShowHowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("showHiddenWindows", $0), ShowHowPreference.allCases) } }
+    static var showFullscreenWindows: [ShowHowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("showFullscreenWindows", $0), ShowHowPreference.allCases) } }
+    static var showWindowlessApps: [ShowHowPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("showWindowlessApps", $0), ShowHowPreference.allCases) } }
+    static var windowOrder: [WindowOrderPreference] { (0..<shortcutCount).map { CachedUserDefaults.macroPref(indexToName("windowOrder", $0), WindowOrderPreference.allCases) } }
 
     static func showMinimizedWindows(_ i: Int) -> ShowHowPreference { CachedUserDefaults.macroPref(indexToName("showMinimizedWindows", i), ShowHowPreference.allCases) }
     static func showHiddenWindows(_ i: Int) -> ShowHowPreference { CachedUserDefaults.macroPref(indexToName("showHiddenWindows", i), ShowHowPreference.allCases) }
@@ -132,7 +120,6 @@ class Preferences {
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
 
-    static let maxShortcutCount = 9
     /// Exactly two: Option+Tab and Cmd+Tab.
     static let shortcutCount = 2
 
@@ -206,7 +193,7 @@ class Preferences {
     static let ownedKeys: Set<String> = Set(defaultValues.keys)
 
     /// `persistentDomain(forName:)` rebuilds a full snapshot dictionary on every call, which adds
-    /// up: every `hasOverride` / `effectiveAppearanceStyle` consults `all`, and the switcher show
+    /// up: every `hasOverride` consults `all`, and the switcher show
     /// path triggers a cascade of these per show. Cache the filtered snapshot; the only paths that
     /// mutate the domain (`set`, `setShortcut`, `remove`, `resetAll`) clear `cachedAll` below.
     private static var cachedAll: [String: Any]?
@@ -278,12 +265,6 @@ class Preferences {
     static func effectiveShortcutStyle(_ index: Int) -> ShortcutStylePreference {
         guard hasOverride("shortcutStyleOverride", index) else { return shortcutStyle }
         return CachedUserDefaults.macroPref(indexToName("shortcutStyleOverride", index), ShortcutStylePreference.allCases)
-    }
-
-
-    /// key-above-tab is ` on US keyboard, but can be different on other keyboards
-    static func keyAboveTabDependingOnInputSource() -> String {
-        return LiteralKeyCodeTransformer.shared.transformedValue(NSNumber(value: kVK_ANSI_Grave)) ?? "`"
     }
 
     static func returnKeyEquivalent() -> String {

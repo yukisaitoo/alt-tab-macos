@@ -34,19 +34,6 @@ class CompileIllustrationsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):
             self.compile('<rect id="box"/><circle id="box"/>')
 
-    def test_localized_highlight_keeps_metadata_without_english_preview_overlay(self):
-        archive = self.compile('<rect data-preview-only="true" width="30" height="14"/>'
-            '<text font-family="Helvetica Neue" font-size="10" font-weight="600" '
-            'data-i18n="window.trip" data-highlight-query="Japan" data-highlight-i18n="search.query" '
-            'data-highlight-fill="#ffe36b" data-highlight-text-fill="#252834" '
-            'data-highlight-layout="-11 14 1 2">Japan trip</text>')
-        self.assertEqual(len(archive['nodes']), 2)
-        text = next(n for n in archive['nodes'] if 'text' in n)
-        self.assertEqual(text['text'], 'Japan trip')
-        self.assertEqual(text['highlightQuery'], 'Japan')
-        self.assertEqual(text['highlightLocalization'], 'search.query')
-        self.assertEqual(text['highlightLayout'], [-11, 14, 1, 2])
-
 
 if __name__ == '__main__':
     unittest.main()

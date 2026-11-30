@@ -333,7 +333,7 @@ class ControlsTab {
 
     private static func parseOverrideKey(_ key: String) -> (String, Int)? {
         for baseName in Preferences.appearanceOverrideBaseNames {
-            for i in 0...Preferences.maxShortcutCount {
+            for i in 0..<Preferences.shortcutCount {
                 if Preferences.indexToName(baseName, i) == key { return (baseName, i) }
             }
         }
@@ -345,7 +345,7 @@ class ControlsTab {
     }
 
     private static func isShortcutPreferenceKey(_ key: String) -> Bool {
-        return (0..<Preferences.maxShortcutCount).contains(where: { index in
+        return (0..<Preferences.shortcutCount).contains(where: { index in
             ["holdShortcut", "nextWindowShortcut"].contains { key == Preferences.indexToName($0, index) }
         })
     }
@@ -353,15 +353,8 @@ class ControlsTab {
     // MARK: - Shortcut registry (global keyboard binding)
 
     private static func applyActiveShortcutPreferences() {
-        (0..<Preferences.maxShortcutCount).forEach { index in
-            ["holdShortcut", "nextWindowShortcut"].forEach { base in
-                let key = Preferences.indexToName(base, index)
-                if index < Preferences.shortcutCount {
-                    applyShortcutPreference(key)
-                } else {
-                    removeShortcutIfExists(key)
-                }
-            }
+        (0..<Preferences.shortcutCount).forEach { index in
+            ["holdShortcut", "nextWindowShortcut"].forEach { applyShortcutPreference(Preferences.indexToName($0, index)) }
         }
     }
 

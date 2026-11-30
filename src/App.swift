@@ -115,12 +115,7 @@ class App: ExceptionGuardApplication {
         focusSelectedWindow(selectedWindow)
     }
 
-    // periphery:ignore:parameters sender - NSMenuItem target/action signature
-    @objc static func checkPermissions(_ sender: NSMenuItem) {
-        showPermissionsWindow()
-    }
-
-    @objc static func showDebugLogsWindow() {
+    static func showDebugLogsWindow() {
         initializeDebugLogsWindowIfNeeded()
         showSecondaryWindow(DebugLogsWindow.shared!)
     }

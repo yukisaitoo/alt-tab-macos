@@ -2,7 +2,7 @@
 import Cocoa
 
 /// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet,
-/// shortcut-editor tab, the per-app window panel and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
+/// shortcut-editor tab, the per-app window panel, the windows the Troubleshooting buttons open and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
 /// contents such as window thumbnails and blur may come out blank.
 enum UiSnapshots {
@@ -31,8 +31,12 @@ enum UiSnapshots {
         for segment in 0..<3 {
             steps.append(("editor-tab-\(segment)", { selectEditorTab(segment); return SettingsWindow.shared.contentView }))
         }
-        steps.append(("", { selectEditorTab(0); App.showAboutWindow(); return nil }))
-        steps.append(("about", { (AboutWindow.shared?.contentView as? NSScrollView)?.documentView }))
+        steps.append(("", { selectEditorTab(0); clickSettingsButton(NSLocalizedString("Check…", comment: "")); return nil }))
+        steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
+        steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show…", comment: "")); return nil }))
+        steps.append(("debug-logs-window", { DebugLogsWindow.shared?.contentView }))
+        steps.append(("", { DebugLogsWindow.shared?.close(); App.showAboutWindow(); return nil }))
+        steps.append(("about", { AboutWindow.shared?.contentView }))
         steps.append(("", { AboutWindow.shared?.close(); App.shared.terminate(nil); return nil }))
         runNext()
     }
@@ -86,6 +90,17 @@ enum UiSnapshots {
             if let view = step.run(), !step.name.isEmpty { save(view, step.name) }
             runNext()
         }
+    }
+
+    /// Presses a General-section button the way a click would, so its wiring is exercised too.
+    private static func clickSettingsButton(_ title: String) {
+        SettingsWindow.shared.navigateToSection("general")
+        guard let root = SettingsWindow.shared.contentView,
+              let button = find(root, { ($0 as? NSButton)?.title == title }) as? NSButton else {
+            Logger.error { "snapshot: Settings button \(title) not found" }
+            return
+        }
+        button.performClick(nil)
     }
 
     private static func selectEditorTab(_ segment: Int) {

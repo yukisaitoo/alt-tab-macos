@@ -7,18 +7,17 @@ import Cocoa
 class PreferencesEvents {
     private static var initialized = false
     private static let preferencesRequiringUiReset = [
-        "appearanceStyle",
         "appearanceSize",
         "appearanceTheme",
         "showOnScreen",
     ]
 
-    /// True if `key` is an indexed override of one of the 5 overridable appearance prefs
-    /// (e.g. `appearanceStyleOverride2`). Used to trigger a UI reset and override-label refresh
+    /// True if `key` is an indexed override of one of the overridable appearance prefs
+    /// (e.g. `appearanceSizeOverride2`). Used to trigger a UI reset and override-label refresh
     /// when an override changes, so the switcher and Settings UI both pick up the new value.
     private static func isOverrideKey(_ key: String) -> Bool {
         for baseName in Preferences.appearanceOverrideBaseNames {
-            for i in 0...Preferences.maxShortcutCount {
+            for i in 0..<Preferences.shortcutCount {
                 if Preferences.indexToName(baseName, i) == key { return true }
             }
         }
@@ -30,7 +29,7 @@ class PreferencesEvents {
     /// same UI reset that the old global key used to trigger.
     private static func isPerShortcutGroupingKey(_ key: String) -> Bool {
         for baseName in ["showAppsOrWindows", "showTabsAsWindows"] {
-            for i in 0...Preferences.maxShortcutCount {
+            for i in 0..<Preferences.shortcutCount {
                 if Preferences.indexToName(baseName, i) == key { return true }
             }
         }
@@ -57,7 +56,7 @@ class PreferencesEvents {
         }
         ControlsTab.preferenceChanged(key)
         switch key {
-        case "menubarIcon", "menubarIconShown": applyMenubarPreferencesIfReady()
+        case "menubarIconShown": applyMenubarPreferencesIfReady()
         case "startAtLogin": LoginItem.applyCurrentPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()
         case let k where isOverrideKey(k) || isPerShortcutGroupingKey(k): App.resetPreferencesDependentComponents()

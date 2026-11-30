@@ -10,7 +10,7 @@ final class LocalizedIllustrationTests: XCTestCase {
 
     func testEveryIllustrationUsesReusableNativeVectorDrawing() throws {
         let drawer = try IllustrationDrawer(directory: resources)
-        XCTAssertEqual(drawer.archive.scenes.count, 29)
+        XCTAssertEqual(drawer.archive.scenes.count, 12)
         for name in drawer.archive.scenes.keys {
             let image = try XCTUnwrap(drawer.image(name), name)
             XCTAssertTrue(image.representations.contains { $0 is NSCustomImageRep }, name)
@@ -53,14 +53,14 @@ final class LocalizedIllustrationTests: XCTestCase {
     func testTranslationIsLiteralAndDecorativeImageHasNoAccessibilityDescription() throws {
         let drawer = try IllustrationDrawer(directory: resources)
         let value = "<image href='file:///private/test'/> & " + String(repeating: "A long title ", count: 20)
-        let image = try XCTUnwrap(drawer.image("settings-app-icons") { _, _ in value })
+        let image = try XCTUnwrap(drawer.image("settings-thumbnails") { _, _ in value })
         XCTAssertNil(image.accessibilityDescription)
         XCTAssertNotEqual(try rendered(image).representation(using: .png, properties: [:]),
-            try rendered(XCTUnwrap(drawer.image("settings-app-icons"))).representation(using: .png, properties: [:]))
+            try rendered(XCTUnwrap(drawer.image("settings-thumbnails"))).representation(using: .png, properties: [:]))
     }
 
     func testDecorativeIllustrationViewIsExcludedFromAccessibility() {
-        let view = LocalizedIllustrationView("settings-titles")
+        let view = LocalizedIllustrationView("settings-thumbnails")
         XCTAssertFalse(view.isAccessibilityElement())
         XCTAssertTrue(view.accessibilityLabel()?.isEmpty ?? true)
     }
@@ -68,7 +68,7 @@ final class LocalizedIllustrationTests: XCTestCase {
     func testDrawingReusesPreparedTextWithoutRelocalizing() throws {
         let drawer = try IllustrationDrawer(directory: resources)
         var calls = 0
-        let image = try XCTUnwrap(drawer.image("search-comparison") { _, english in
+        let image = try XCTUnwrap(drawer.image("settings-thumbnails") { _, english in
             calls += 1
             return english
         })
@@ -80,16 +80,14 @@ final class LocalizedIllustrationTests: XCTestCase {
         XCTAssertEqual(calls, preparedCalls)
     }
 
-    func testAppearanceAndDirectionChangeTheRenderedComparison() throws {
+    func testDirectionChangesTheRenderedIllustration() throws {
         let drawer = try IllustrationDrawer(directory: resources)
-        let light = try rendered(XCTUnwrap(drawer.image("search-comparison"))).representation(using: .png, properties: [:])
-        let dark = try rendered(XCTUnwrap(drawer.image("search-comparison", dark: true))).representation(using: .png, properties: [:])
-        let rtl = try rendered(XCTUnwrap(drawer.image("search-comparison", rightToLeft: true))).representation(using: .png, properties: [:])
-        XCTAssertNotEqual(light, dark)
-        XCTAssertNotEqual(light, rtl)
+        let ltr = try rendered(XCTUnwrap(drawer.image("permission-accessibility"))).representation(using: .png, properties: [:])
+        let rtl = try rendered(XCTUnwrap(drawer.image("permission-accessibility", rightToLeft: true))).representation(using: .png, properties: [:])
+        XCTAssertNotEqual(ltr, rtl)
     }
 
-    func testImageCacheSeparatesBundleAppearanceDirectionAndOverrides() throws {
+    func testImageCacheSeparatesBundleDirectionAndOverrides() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
         defer { try? FileManager.default.removeItem(at: directory) }
         let destination = directory.appendingPathComponent("Contents/Resources/native-illustrations")
@@ -99,11 +97,10 @@ final class LocalizedIllustrationTests: XCTestCase {
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: directory.appendingPathComponent("Contents/Info.plist"))
         let bundle = try XCTUnwrap(Bundle(url: directory))
-        let original = try XCTUnwrap(LocalizedIllustration.image("settings-app-icons", bundle: bundle))
-        XCTAssertTrue(original === LocalizedIllustration.image("settings-app-icons", bundle: bundle))
-        XCTAssertFalse(original === LocalizedIllustration.image("settings-app-icons", dark: true, bundle: bundle))
-        XCTAssertFalse(original === LocalizedIllustration.image("settings-app-icons", rightToLeft: true, bundle: bundle))
-        XCTAssertFalse(original === LocalizedIllustration.image("settings-app-icons", overrides: ["window.japan": "France"], bundle: bundle))
+        let original = try XCTUnwrap(LocalizedIllustration.image("settings-thumbnails", bundle: bundle))
+        XCTAssertTrue(original === LocalizedIllustration.image("settings-thumbnails", bundle: bundle))
+        XCTAssertFalse(original === LocalizedIllustration.image("settings-thumbnails", rightToLeft: true, bundle: bundle))
+        XCTAssertFalse(original === LocalizedIllustration.image("settings-thumbnails", overrides: ["window.japan": "France"], bundle: bundle))
         XCTAssertNil(LocalizedIllustration.image("missing", bundle: bundle))
     }
 
@@ -126,29 +123,7 @@ final class LocalizedIllustrationTests: XCTestCase {
                 let fitted = IllustrationDrawer.fit(value, size: node.fontSize!, minimum: node.minimumSize,
                     maximum: node.maxWidth, bold: node.bold == true)
                 XCTAssertEqual(fitted.text, value, "\(language.lastPathComponent): \(english)")
-                if let query = node.highlightQuery {
-                    let translatedQuery = try XCTUnwrap(strings[query])
-                    XCTAssertNotNil(value.range(of: translatedQuery), "\(language.lastPathComponent): \(value)")
-                }
             }
-        }
-    }
-
-    func testSearchHighlightTracksTranslatedWordOrderAndGlyphBounds() {
-        for (title, query) in [("Voyage au Japon", "Japon"), ("日本旅行", "日本"), ("رحلة اليابان", "اليابان"), ("טיול ביפן", "יפן")] {
-            let text = NSAttributedString(string: title, attributes: [.font: IllustrationDrawer.font(10, bold: true), .kern: 0])
-            let line = CTLineCreateWithAttributedString(text)
-            let range = (title as NSString).range(of: query)
-            let bounds = IllustrationDrawer.highlightBounds(line, range: range)
-            XCTAssertFalse(bounds.isEmpty, title)
-            let full = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
-            for rect in bounds {
-                XCTAssertGreaterThan(rect.width, 0, title)
-                XCTAssertLessThan(rect.width, full.width, title)
-                XCTAssertGreaterThanOrEqual(rect.minX, full.minX - 0.01, title)
-                XCTAssertLessThanOrEqual(rect.maxX, full.maxX + 0.01, title)
-            }
-            XCTAssertTrue(IllustrationDrawer.highlightBounds(line, range: NSRange(location: NSNotFound, length: 0)).isEmpty)
         }
     }
 

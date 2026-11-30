@@ -184,7 +184,7 @@ def compile_assets(source, out):
                 raise ValueError('Cyclic SVG reference')
             ancestors = (*ancestors, id(e))
             tag = e.tag.removeprefix(ns)
-            if tag in ['defs', 'title', 'clipPath'] or e.get('data-preview-only') == 'true':
+            if tag in ['defs', 'title', 'clipPath']:
                 return None
             inherited = dict(style or {'fill': '#000', 'stroke': 'none', 'stroke-width': '1', 'fill-opacity': '1', 'stroke-opacity': '1'})
             for k in ['fill', 'stroke', 'stroke-width', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin']:
@@ -232,20 +232,11 @@ def compile_assets(source, out):
                 n['fontSize'] = float(e.get('font-size'))
                 n['bold'] = float(e.get('font-weight', '400')) >= 500
                 n['anchor'] = e.get('text-anchor', 'start')
-                for (attr, key) in [('data-i18n', 'localization'), ('data-dark-fill', 'darkFill')]:
-                    if e.get(attr):
-                        n[key] = color(e.get(attr)) if key == 'darkFill' else e.get(attr)
+                if e.get('data-i18n'):
+                    n['localization'] = e.get('data-i18n')
                 for (attr, key) in [('data-max-width', 'maxWidth'), ('data-min-font-size', 'minimumSize')]:
                     if e.get(attr):
                         n[key] = float(e.get(attr))
-                if e.get('data-highlight-query'):
-                    n['highlightQuery'] = e.get('data-highlight-query')
-                    n['highlightLocalization'] = e.get('data-highlight-i18n')
-                    n['highlightFill'] = color(e.get('data-highlight-fill'))
-                    n['highlightTextFill'] = color(e.get('data-highlight-text-fill'))
-                    n['highlightLayout'] = numbers(e.get('data-highlight-layout'))
-                    if not n['highlightLocalization'] or len(n['highlightLayout']) != 4:
-                        raise ValueError('Highlight requires localization and offset, height, padding, radius')
             else:
                 n.update(shape(e))
             if tag not in ['svg', 'g', 'use', 'image']:

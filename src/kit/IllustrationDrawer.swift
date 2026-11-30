@@ -36,14 +36,8 @@ final class IllustrationDrawer {
         var bold: Bool?
         var anchor: String?
         var localization: String?
-        var darkFill: [CGFloat]?
         var maxWidth: CGFloat?
         var minimumSize: CGFloat?
-        var highlightQuery: String?
-        var highlightLocalization: String?
-        var highlightFill: [CGFloat]?
-        var highlightTextFill: [CGFloat]?
-        var highlightLayout: [CGFloat]?
         var fill: [CGFloat]?
         var gradient: Int?
         var fillAlpha: CGFloat?
@@ -102,12 +96,9 @@ final class IllustrationDrawer {
     private struct PreparedText {
         let line: CTLine
         let position: CGPoint
-        let highlights: [CGRect]
-        let highlightFill: CGColor?
-        let highlightRadius: CGFloat
     }
 
-    func image(_ name: String, dark: Bool = false, rightToLeft: Bool = false,
+    func image(_ name: String, rightToLeft: Bool = false,
                localize: (String, String) -> String = { _, english in english }) -> NSImage? {
         guard let scene = archive.scenes[name] else { return nil }
         let size = NSSize(width: scene.size[0], height: scene.size[1])
@@ -120,8 +111,7 @@ final class IllustrationDrawer {
             pending.append(contentsOf: node.children ?? [])
             guard let english = node.text else { continue }
             let value = node.localization.map { localize($0, english) } ?? english
-            let query = node.highlightQuery.map { localize(node.highlightLocalization!, $0) }
-            text[index] = prepareText(node, value: value, query: query, dark: dark)
+            text[index] = prepareText(node, value: value)
         }
         let prepared = text
         let image = NSImage(size: size, flipped: true) { rect in
@@ -164,14 +154,6 @@ final class IllustrationDrawer {
             context.scaleBy(x: 1, y: -1)
             context.textMatrix = .identity
             context.textPosition = .zero
-            if let fill = prepared.highlightFill {
-                context.setFillColor(fill)
-                for rect in prepared.highlights {
-                    context.addPath(CGPath(roundedRect: rect, cornerWidth: prepared.highlightRadius,
-                        cornerHeight: prepared.highlightRadius, transform: nil))
-                    context.fillPath()
-                }
-            }
             CTLineDraw(prepared.line, context)
         } else if let path = shapes[index] {
             if let index = node.gradient {
@@ -208,47 +190,19 @@ final class IllustrationDrawer {
         context.restoreGState()
     }
 
-    private func prepareText(_ node: Node, value: String, query: String?, dark: Bool) -> PreparedText {
+    private func prepareText(_ node: Node, value: String) -> PreparedText {
         let fitted = Self.fit(value, size: node.fontSize!, minimum: node.minimumSize,
             maximum: node.maxWidth, bold: node.bold == true)
-        let fill = (dark ? node.darkFill ?? node.fill : node.fill) ?? [0, 0, 0, 1]
+        let fill = node.fill ?? [0, 0, 0, 1]
         let color = NSColor(cgColor: CGColor(colorSpace: space, components: fill)!)!
-        let attributed = NSMutableAttributedString(string: fitted.text,
+        let attributed = NSAttributedString(string: fitted.text,
             attributes: [.font: Self.font(fitted.size, bold: node.bold == true), .kern: 0, .foregroundColor: color])
-        let range = query.map { (fitted.text as NSString).range(of: $0) } ?? NSRange(location: NSNotFound, length: 0)
-        if range.location != NSNotFound, let fill = node.highlightTextFill {
-            attributed.addAttribute(.foregroundColor, value: NSColor(cgColor: CGColor(colorSpace: space, components: fill)!)!, range: range)
-        }
         let line = CTLineCreateWithAttributedString(attributed)
         // Match the approved SVG captures: no kerning, and glyph-outline anchor offsets
         // truncated to whole scene units. Typographic advances shift centered labels.
         let width = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds]).width
         let offset = node.anchor == "middle" ? floor(width / 2) : node.anchor == "end" ? floor(width) : 0
-        let scale = fitted.size / node.fontSize!
-        let layout = node.highlightLayout ?? [0, 0, 0, 0]
-        let highlights = Self.highlightBounds(line, range: range).map {
-            CGRect(x: $0.minX - layout[2] * scale, y: -(layout[0] + layout[1]) * scale,
-                width: $0.width + 2 * layout[2] * scale, height: layout[1] * scale)
-        }
-        return PreparedText(line: line, position: CGPoint(x: node.x! - offset, y: node.y!), highlights: highlights,
-            highlightFill: node.highlightFill.flatMap { CGColor(colorSpace: space, components: $0) }, highlightRadius: layout[3] * scale)
-    }
-
-    /// Glyph bounds follow the shaped run, including RTL order and zero-width combining marks.
-    static func highlightBounds(_ line: CTLine, range: NSRange) -> [CGRect] {
-        guard range.location != NSNotFound, range.length > 0 else { return [] }
-        var bounds = [CGRect]()
-        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
-            let count = CTRunGetGlyphCount(run)
-            var indices = [CFIndex](repeating: 0, count: count)
-            CTRunGetStringIndices(run, CFRange(location: 0, length: count), &indices)
-            var rect = CGRect.null
-            for index in indices.indices where NSLocationInRange(indices[index], range) {
-                rect = rect.union(CTRunGetImageBounds(run, nil, CFRange(location: index, length: 1)))
-            }
-            if !rect.isNull { bounds.append(rect) }
-        }
-        return bounds
+        return PreparedText(line: line, position: CGPoint(x: node.x! - offset, y: node.y!))
     }
 
     static func font(_ size: CGFloat, bold: Bool) -> NSFont {

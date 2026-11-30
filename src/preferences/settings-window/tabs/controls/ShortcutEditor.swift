@@ -45,9 +45,7 @@ final class ShortcutEditor {
     /// different height per shortcut.
     static let triggerRowContentHeight: CGFloat = 22
 
-    /// Localized labels shared between the recycled shortcut editor and the fixed-bind gesture
-    /// editor in `ControlsTab.makeGestureEditor`. Both build the same Trigger row + tab control
-    /// shape, so exposing the strings here keeps a single source of truth for each one.
+    /// Localized labels for the Trigger row and the tab control.
     static let triggerLabel = NSLocalizedString("Trigger", comment: "")
     static let tabLabelFiltering = NSLocalizedString("Filtering", comment: "")
     static let tabLabelAppearance = NSLocalizedString("Appearance", comment: "")
@@ -125,8 +123,7 @@ final class ShortcutEditor {
     }
 
     /// Re-display values without changing the bound index. Called when a global appearance pref
-    /// changes (non-overridden controls need to resnap to the new global) or after a pro-lock
-    /// transition (stored values may have been downgraded).
+    /// changes, so non-overridden controls resnap to the new global.
     func refreshFromCurrentBind() {
         bind(toShortcut: currentIndex)
     }
@@ -137,9 +134,7 @@ final class ShortcutEditor {
         applySelectedSegment(1)
     }
 
-    /// Externally-driven tab swap — used by ControlsTab to keep the gesture editor's tab in sync
-    /// with the shortcut editor when the user changes it on the other one.
-    func applySelectedSegment(_ segment: Int) {
+    private func applySelectedSegment(_ segment: Int) {
         ShortcutEditor.selectedTabSegment = segment
         tabControl.selectedSegment = segment
         ensurePaneBuilt(forSegment: segment)

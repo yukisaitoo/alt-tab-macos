@@ -1,12 +1,8 @@
 import Cocoa
 import ShortcutRecorder
 
-// Stubs so ProBadgeView.swift compiles in the test target. The real Symbols
-// enum and NSImage.fromSymbol live in TileFontIconView.swift and
-// HelperExtensions.swift respectively, neither of which is in the test
-// target's source membership. Tests never actually render an icon, so a
-// minimal stub satisfying the signatures is enough — isTemplate = true
-// matches the production contract that ProBadgeViewSegmentTests asserts on.
+// Stubs for the `Symbols` enum and `NSImage.fromSymbol`, which live in TileFontIconView.swift and
+// HelperExtensions.swift (app target only). Tests never render an icon, so signatures are enough.
 enum Symbols: String {
     case stub = ""
 }
@@ -168,8 +164,6 @@ class Logger {
 class Preferences {
     static var shortcutStyle: ShortcutStylePreference = .focusOnRelease
     static var holdShortcut = ["⌥", "⌥", "⌥"]
-    static let minShortcutCount = 1
-    static let maxShortcutCount = 9
     // Matches `defaultShortcuts` (3 hold slots: holdShortcut / holdShortcut2 / holdShortcut3).
     static var shortcutCount = 3
 

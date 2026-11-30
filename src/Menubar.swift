@@ -40,10 +40,7 @@ class Menubar {
         addMenuItem(NSLocalizedString("Show", comment: "Menubar option"), #selector(App.showUiFromShortcut0), "", "eye", nil, App.self)
         menu.addItem(NSMenuItem.separator())
         addMenuItem(NSLocalizedString("Settings…", comment: "Menubar option"), #selector(App.showSettingsWindow), ",", "gear", nil, App.self)
-        addMenuItem(NSLocalizedString("Check permissions…", comment: "Menubar option"), #selector(App.checkPermissions), "", "hand.raised", nil, App.self)
-        menu.addItem(NSMenuItem.separator())
         addMenuItem(String(format: NSLocalizedString("About %@", comment: "Menubar option. %@ is AltTab"), App.name), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
-        addMenuItem(NSLocalizedString("Debug Logs", comment: "Menubar option"), #selector(App.showDebugLogsWindow), "", "doc.text", nil, App.self)
         #if DEBUG
         addMenuItem("Show App Windows Panel", #selector(AppWindowsPanel.showForFrontmostApp), "", "rectangle.3.group", nil, AppWindowsPanel.self)
         addMenuItem("App Windows Panel: Current Space Only", #selector(AppWindowsPanel.toggleCurrentSpaceOnly(_:)), "", nil, nil, AppWindowsPanel.self)

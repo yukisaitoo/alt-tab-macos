@@ -36,7 +36,20 @@ class AboutWindow: NSPanel {
         setupWindow()
         setupView()
         setFrameAutosaveNameSafely("AboutWindow2")
+        fitHeightToContent()
         Self.shared = self
+    }
+
+    /// The window isn't resizable; it takes its content's height (plus the title bar the content sits under),
+    /// keeping its top edge. Very small screens get the scroll view instead.
+    private func fitHeightToContent() {
+        guard let documentView = (contentView as? NSScrollView)?.documentView else { return }
+        documentView.layoutSubtreeIfNeeded()
+        let titleBarHeight = frame.height - contentLayoutRect.height
+        let maxHeight = (screen ?? NSScreen.screens[0]).visibleFrame.height - titleBarHeight
+        let top = frame.maxY
+        setContentSize(NSSize(width: frame.width, height: min(documentView.fittingSize.height, maxHeight) + titleBarHeight))
+        setFrameOrigin(NSPoint(x: frame.minX, y: top - frame.height))
     }
 
     private func setupWindow() {

@@ -4,14 +4,14 @@ This is a personal fork of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-
 
 ## Read this first: where things stand
 
-**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes), `981acf9f` (the removal work: about 830 files, roughly 108k lines deleted), `68a5e5d7` (Settings search removed, Debug snapshot mode added), `39016c3e` (About's Usage section and the summon counter removed). After that, uncommitted unless the owner has committed it: the per-app window panel (step 1 below). **Ask the owner before committing**, or ask them to commit.
+**Commits.** On top of upstream: `8cd57620` (identity, updates off, security fixes), `981acf9f` (the removal work: about 830 files, roughly 108k lines deleted), `68a5e5d7` (Settings search removed, Debug snapshot mode added), `39016c3e` (About's Usage section and the summon counter removed). `72b083fb` (the per-app window panel, step 1 below). After that, uncommitted unless the owner has committed it: a polish pass (Troubleshooting moved into Settings, About sized to its content, unused illustrations and shortcut slots removed, stale comments and upstream-only `AGENTS.md` rules removed). **Ask the owner before committing**, or ask them to commit.
 
-**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,166 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring. The snapshot mode (see "Working in this codebase") shows the switcher for both shortcuts, every Settings section, sheet and shortcut-editor tab, the per-app window panel in both Space scopes, and About; all render correctly, the panel hides when the switcher opens and is never listed as a switcher window.
+**Verified:** `ai/build.sh` succeeds; `ai/test.sh` passes (1,165 tests); the Release configuration compiles (`CODE_SIGNING_ALLOWED=NO`). An Opus review of the removal commit found no broken wiring. The snapshot mode (see "Working in this codebase") shows the switcher for both shortcuts, every Settings section, sheet and shortcut-editor tab, the per-app window panel in both Space scopes, the windows the Troubleshooting buttons open, and About; all render correctly, the panel hides when the switcher opens and is never listed as a switcher window.
 
 **Not verified (saved for one owner check at the very end):** the real keys, clicking a switcher tile, the hover buttons, info-button popovers, how it feels, and the step 1 manual list below (panel clicks and buttons). **The owner prefers not to test until the end;** verify by reading the code, tests and the snapshot mode instead. On the owner's Mac every open app had one window at the time, so the panel's multi-window ordering was only checked by unit tests.
 
 **Next steps, in order:**
-1. Step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section and drop the Debug menu toggle.
+1. On hold at the owner's request while polishing: step 2, the Dock hover trigger (below), as its own commit. The panel already has `.dockItem(item:edge:gap:screen:)` placement; add a Settings control for `appWindowsPanelSpaces` in a "Dock previews" section and drop the Debug menu toggle.
 2. At the very end, one owner check: the "Not verified" list above.
 
 ## About the owner and how to work with them
@@ -141,13 +141,10 @@ DockDoor's own Cmd+Tab feature overlays the *system* switcher by reading the Doc
 
 ## Remaining cleanup
 
-**Smaller leftovers worth removing:**
-- Illustrations for the deleted styles and features: `resources/svg-illustrations/settings-app-icons*.svg`, `settings-titles*.svg`, and the `*-comparison.svg` files (only `LocalizedIllustrationTests` uses `search-comparison`). They are compiled into `resources/native-illustrations/` by `scripts/assets/compile_illustrations.py`, and `ai/build.sh` runs it with `--check`, so removing SVGs means regenerating (run the script without `--check`) and adjusting that test.
-- Per-shortcut preference arrays still span `0...maxShortcutCount` (9) although only 2 shortcuts exist; `Preferences.maxShortcutCount` could become 2. The shortcut editor's per-shortcut overrides (size, theme, release behaviour) still work and are kept.
+**Smaller leftovers:**
 - `src/coverage.md` predates the removals (regenerate with the `coverage-explore` skill).
-- `Preferences.defaultValues` still registers `shortcutCount` and `hideThumbnails`, which nothing reads; `PreferencesEvents` still matches `appearanceStyle` and `menubarIcon`, which nothing writes.
-- `LocalizedIllustrationTests.testSearchHighlightTracksTranslatedWordOrderAndGlyphBounds` and the illustration `highlightQuery` support belong to the comparison illustrations, not Settings search; remove them with those SVGs.
-- `AGENTS.md`'s "License / Keychain invariant" section and commit-message rule are upstream's and no longer apply.
+- `resources/l10n/en.lproj/Localizable.strings` still holds strings only the deleted illustrations and features used (`scripts/l10n/extract_l10n_strings.sh` rebuilds it; needs `genstrings`). Harmless.
+- Don't rename the app or change its icon (the owner's decision).
 
 ## State of the fork
 
@@ -167,12 +164,12 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - **Preferences history:** `PreferencesMigrations`. `Preferences.initialize` records `preferencesVersion` and the fresh-install flag (`Preferences.isFreshInstall`, read by the first-launch welcome popover).
 - **Translations:** English only; the language picker is gone.
 - **Switcher features:** search (with search-on-release, the search shortcut, the discovery hint), window preview (and the full-resolution capture path it needed), drag-and-drop onto tiles, the App Icons and Titles styles, Auto size, the trackpad trigger, extra shortcuts (+/- buttons), menubar icon variants. Thumbnails is the only style. `CursorEvents` still lets through the mouse-up of a drag that started in another app before the switcher showed (#5350).
-- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, export/import/reset. Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more…, Multiple screens, Animations. Controls lists the two shortcuts. The menubar has Show, Settings, Check permissions, About, Debug Logs, Quit. The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
+- **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, export/import/reset, and a Troubleshooting box (Permissions: Check…, Debug logs: Show…). Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more…, Multiple screens, Animations. Controls lists the two shortcuts. The menubar has Show, Settings, About, Quit (Debug builds add two App Windows Panel items). Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Importing settings keeps non-setting keys (stored version, fresh-install flag, window frames). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
 - **Kept on purpose:** the Exceptions list, the welcome popover and permissions window, window tracking.
 
 ## Working in this codebase
 
-**Rules:** follow `AGENTS.md` (compact AppKit code, no SwiftUI, specs and tests beside the source as `Foo.swift` / `FooSpecs.md` / `FooTests.swift`, main-thread IPC cautions, comment rules). Ignore its upstream-only sections (see Remaining cleanup).
+**Rules:** follow `AGENTS.md` (compact AppKit code, no SwiftUI, specs and tests beside the source as `Foo.swift` / `FooSpecs.md` / `FooTests.swift`, main-thread IPC cautions, comment rules). Its upstream-only sections were removed.
 
 **Build and test:**
 - Build: `bash ai/build.sh`. Tests: `bash ai/test.sh`. Both are noisy; filter, for example: `bash ai/test.sh 2>&1 | grep -E "^\S+:[0-9]+: error|error: |with [1-9][0-9]* failures|Executed [0-9]{3,} tests|\*\* (BUILD|TEST)" | grep -v "\[Connection\]\|\[xpc\]" | sort -u`. Lines mentioning `com.apple.linkd.autoShortcut` are harmless noise.
