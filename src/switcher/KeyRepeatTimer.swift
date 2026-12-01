@@ -25,14 +25,13 @@ class KeyRepeatTimer {
     }
 
     static func startRepeatingKeyNextWindow() {
-        let nextWindowShortcutName = Preferences.indexToName("nextWindowShortcut", SwitcherSession.current?.shortcutIndex ?? 0)
-        if let shortcut = ControlsTab.shortcuts[nextWindowShortcutName],
+        if let shortcut = ControlsTab.shortcuts["nextWindowShortcut"],
            // Esc is delivered via the cghid event tap (#5585), which emits real OS key-repeats; an artificial
            // timer would never stop, because the absorbed keyDown gives Carbon no release event to pair with,
            // so it cycles selection to the very end (#5742). Same rationale as startRepeatingKeyPreviousWindow().
            shortcut.shortcut.carbonKeyCode != kVK_Escape {
             startTimerForRepeatingKey(shortcut) {
-                ShortcutActions.execute(Preferences.indexToName("nextWindowShortcut", SwitcherSession.current?.shortcutIndex ?? 0))
+                ShortcutActions.execute("nextWindowShortcut")
             }
         }
     }
@@ -120,8 +119,7 @@ class KeyRepeatTimer {
     /// Poll hardware modifier state to detect key release even when the event-based state update is delayed
     /// (e.g. when main thread is busy under CPU stress). Mirrors ATShortcut.redundantSafetyMeasures()
     private static func holdModifierIsReleased() -> Bool {
-        guard let session = SwitcherSession.current,
-              let holdShortcut = ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", session.shortcutIndex)] else {
+        guard SwitcherSession.isActive, let holdShortcut = ControlsTab.shortcuts["holdShortcut"] else {
             return true
         }
         let currentModifiers = cocoaToCarbonFlags(ModifierFlags.current).cleaned()

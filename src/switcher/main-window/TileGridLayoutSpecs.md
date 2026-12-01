@@ -3,8 +3,7 @@
 ## Summary
 
 The switcher draws its windows as a grid of tiles inside a scroll view. Every tile is the same height and
-has its own width (a thumbnail's aspect ratio in **thumbnails** style, the icon plus the title in **titles**,
-the icon alone in **appIcons**), and they are placed along the writing direction until the next one would
+has its own width (its thumbnail's aspect ratio), and they are placed along the writing direction until the next one would
 cross the panel's maximum width, at which point a new row starts.
 
 `TileGridLayout` is that placement as arithmetic, extracted from `TilesView`. `TilesView` keeps the AppKit

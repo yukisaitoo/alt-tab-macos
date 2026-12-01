@@ -52,8 +52,8 @@ Mirrors `NativeHotkeyResolverTests.swift` 1:1.
 - **testCommandKeyAboveTabAloneDisablesNothing** — binding ⌘` leaves both native switcher hotkeys
   enabled; there is no native hotkey to disable for it.
 
-### D. Default option config — no native switcher overlap
-- **testOptionTabDoesNotOverrideNativeSwitchers** — AltTab's default ⌥⇥ / hold ⌥ doesn't overlap
+### D. ⌥⇥ config — no native switcher overlap
+- **testOptionTabDoesNotOverrideNativeSwitchers** — an ⌥⇥ / hold ⌥ trigger doesn't overlap
   any native command-tab hotkey, so every native hotkey stays enabled.
 
 ### E. Empty config — nothing to override

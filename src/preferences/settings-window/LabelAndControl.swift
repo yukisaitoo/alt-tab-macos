@@ -59,8 +59,6 @@ class ClickHoverImageView: MouseHoverView {
 }
 
 class LabelAndControl: NSObject {
-    private static let overrideSymbolButtonSize = CGFloat(20)
-
     static func makeLabelWithRecorder(_ labelText: String, _ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true, labelPosition: LabelPosition = .leftWithSeparator) -> [NSView] {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
         let views = makeLabelWithProvidedControl(labelText, rawName, input, labelPosition: labelPosition, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })
@@ -80,21 +78,6 @@ class LabelAndControl: NSObject {
     static func makeSwitch(_ rawName: String, extraAction: ActionClosure? = nil) -> Switch {
         let button = Switch(CachedUserDefaults.bool(rawName))
         _ = setupControl(button, rawName, extraAction: extraAction)
-        return button
-    }
-
-    /// The small accent-tinted symbol button used by the per-shortcut override affordances: the
-    /// "this value has overrides" branch icon and the "sync with global value" unlink icon. Starts
-    /// hidden, since both only show up on rows that actually have an override.
-    static func makeOverrideSymbolButton(_ image: NSImage, target: AnyObject? = nil, action: Selector? = nil) -> NSButton {
-        let button = NSButton(image: image, target: target, action: action)
-        button.bezelStyle = .regularSquare
-        button.isBordered = false
-        button.contentTintColor = .controlAccentColor
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: overrideSymbolButtonSize).isActive = true
-        button.heightAnchor.constraint(equalToConstant: overrideSymbolButtonSize).isActive = true
-        button.isHidden = true
         return button
     }
 

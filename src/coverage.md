@@ -30,7 +30,6 @@ unit-tested (Humble Object pattern), so it doesn't appear here; that's by design
 | 79% (15/19) | `src/switcher/AppearanceTestable.swift` |
 | 91% (289/316) | `src/pro/license/LicenseManager.swift` |
 | 92% (206/225) | `src/preferences/settings-window/SettingsSearchHighlight.swift` |
-| 93% (13/14) | `src/preferences/settings-window/tabs/controls/OverrideClickResolver.swift` |
 | 93% (93/100) | `src/switcher/state/SelectionResolver.swift` |
 | 93% (109/117) | `src/switcher/ATShortcut.swift` |
 | 93% (28/30) | `src/util/UsageStatsTestable.swift` |

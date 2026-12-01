@@ -1,8 +1,7 @@
 #if DEBUG
 import Cocoa
 
-/// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet,
-/// shortcut-editor tab, the per-app window panel, the windows the Troubleshooting buttons open and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
+/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
 /// contents such as window thumbnails and blur may come out blank. Dock previews are checked end to end by
 /// moving the real pointer over the Dock (posted mouse moves, never clicks); it is parked mid-screen meanwhile.
@@ -16,11 +15,9 @@ enum UiSnapshots {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         savedPointer = CGEvent(source: nil)?.location
         movePointer(toCG: CGPoint(x: NSScreen.screens[0].frame.midX, y: NSScreen.screens[0].frame.midY))
-        (0..<Preferences.shortcutCount).forEach { index in
-            steps.append(("", { App.showUi(index); return nil }))
-            steps.append(("switcher-\(index)", { TilesPanel.shared.contentView }))
-            steps.append(("", { App.hideUi(); return nil }))
-        }
+        steps.append(("", { App.showUi(); return nil }))
+        steps.append(("switcher", { TilesPanel.shared.contentView }))
+        steps.append(("", { App.hideUi(); return nil }))
         addAppWindowsPanelSteps()
         addDockPreviewSteps()
         steps.append(("", { App.showSettingsWindow(); return nil }))
@@ -31,11 +28,7 @@ enum UiSnapshots {
         addSheet("animations", { AppearanceTab.showAnimationsSheet() }, { AppearanceTab.animationsSheet })
         addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
         addSheet("additional-controls", { ControlsTab.showAdditionalControlsSettings() }, { ControlsTab.additionalControlsSheet })
-        steps.append(("", { SettingsWindow.shared.navigateToSection("controls"); return nil }))
-        for segment in 0..<3 {
-            steps.append(("editor-tab-\(segment)", { selectEditorTab(segment); return SettingsWindow.shared.contentView }))
-        }
-        steps.append(("", { selectEditorTab(0); clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
+        steps.append(("", { clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
         steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show", comment: "")); return nil }))
         steps.append(("debug-logs-window", { DebugLogsWindow.shared?.contentView }))
@@ -60,7 +53,7 @@ enum UiSnapshots {
         steps.append(("app-windows-panel", { AppWindowsPanel.shared?.contentView }))
         steps.append(("", { setAppWindowsPanelScope(.currentSpace); return nil }))
         steps.append(("app-windows-panel-current-space", { AppWindowsPanel.shared?.contentView }))
-        steps.append(("", { setAppWindowsPanelScope(originalScope); App.showUi(0); return nil }))
+        steps.append(("", { setAppWindowsPanelScope(originalScope); App.showUi(); return nil }))
         steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
     }
 
@@ -279,16 +272,6 @@ enum UiSnapshots {
             return
         }
         button.performClick(nil)
-    }
-
-    private static func selectEditorTab(_ segment: Int) {
-        guard let root = SettingsWindow.shared.contentView,
-              let control = find(root, { ($0 as? NSSegmentedControl)?.segmentCount == 3 && ($0 as? NSSegmentedControl)?.label(forSegment: 2) == ShortcutEditor.tabLabelOrdering }) as? NSSegmentedControl else {
-            Logger.error { "snapshot: shortcut editor tab control not found" }
-            return
-        }
-        control.selectedSegment = segment
-        control.onAction?(control)
     }
 
     private static func find(_ view: NSView, _ match: (NSView) -> Bool) -> NSView? {

@@ -143,7 +143,7 @@ enum GroupAppsPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Mirrors `showTabsAsWindows` as a 2-case enum so the per-shortcut UI renders a dropdown rather
+/// Mirrors `showTabsAsWindows` as a 2-case enum so the Controls UI renders a dropdown rather
 /// than a switch. Persistence is by index (`"0"` / `"1"`), so `singleWindow` MUST stay at index 0
 /// and `separateWindows` at index 1 — the migration that converts the old `"true"`/`"false"` Bool
 /// strings relies on that mapping (true → separateWindows = "1", false → singleWindow = "0").

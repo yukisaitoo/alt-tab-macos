@@ -51,12 +51,12 @@ enum ShortcutActions {
             action.perform()
             return
         }
-        if id.hasPrefix("holdShortcut") {
+        if id == "holdShortcut" {
             App.focusTarget()
             return
         }
-        if id.hasPrefix("nextWindowShortcut") {
-            App.showUiOrCycleSelection(Preferences.nameToIndex(id), false)
+        if id == "nextWindowShortcut" {
+            App.showUiOrCycleSelection(false)
         }
     }
 }

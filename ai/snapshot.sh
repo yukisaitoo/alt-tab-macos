@@ -3,7 +3,8 @@
 # usage: bash ai/snapshot.sh <output dir>   (build first with ai/build.sh)
 # Writes <output dir>/*.png and <output dir>.log, then prints the pictures and the `snapshot:` warnings.
 # It puts the switcher, the app windows panel, Settings, its sheets, the permissions window, Debug Logs
-# and About on screen for about 30 seconds, and takes over Option+Tab and Cmd+Tab while it runs.
+# and About on screen for about 30 seconds, moves the pointer over the Dock, and takes over Cmd+Tab while
+# it runs. Quit the installed AltTab first.
 
 out=${1:?usage: ai/snapshot.sh <output dir>}
 cd "$(dirname "$0")/.."

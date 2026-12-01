@@ -3,19 +3,7 @@ import Carbon.HIToolbox.Events
 import ShortcutRecorder
 
 class CustomRecorderControlTestable {
-    /// A `holdShortcut`/`nextWindowShortcut` candidate id must resolve to an in-range shortcut index;
-    /// every other id (the static "when active" shortcuts, arrow, vim) is well-formed by definition.
-    /// This is the contract the recycled `ShortcutEditor` must uphold: the id handed to the conflict
-    /// check is the bound preference key, not a stale placeholder. The regression that hid the
-    /// conflict dialog was exactly a malformed id — the recorder's frozen `"nextWindowShortcut0"`,
-    /// whose `nameToIndex` is -1 — silently matching nothing and returning `.accepted`.
-    static func isWellFormedCandidateId(_ id: String) -> Bool {
-        guard id.hasPrefix("holdShortcut") || id.hasPrefix("nextWindowShortcut") else { return true }
-        return (0..<Preferences.shortcutCount).contains(Preferences.nameToIndex(id))
-    }
-
     static func isShortcutAcceptable(_ candidateId: String, _ candidateShortcut: Shortcut) -> ShortcutAcceptance {
-        assert(isWellFormedCandidateId(candidateId), "malformed candidateId '\(candidateId)' reached the conflict check — recycled editor id/identifier drift?")
         if let currentShortcutWithSameId = ControlsTab.shortcuts[candidateId]?.shortcut,
            candidateShortcut.carbonKeyCode == currentShortcutWithSameId.carbonKeyCode && candidateShortcut.carbonModifierFlags == currentShortcutWithSameId.carbonModifierFlags {
             return .accepted
@@ -193,38 +181,6 @@ enum ReservedMacosShortcut: CaseIterable {
         case .forceQuitApplicationsDialog: return MacOsShortcuts.forceQuitApplicationsDialog
         case .forceQuitActiveApp: return MacOsShortcuts.forceQuitActiveApp
         case .reservedForUnknownReason: return MacOsShortcuts.reservedForUnknownReason
-        }
-    }
-}
-
-extension Shortcut {
-    /// Inverse of `Shortcut.init(keyEquivalent:)`: turns a `Shortcut` back into the same compact
-    /// glyph form (e.g. `⌘⌥⇥`). ShortcutRecorder's built-in `readableStringRepresentation`
-    /// returns the long form ("Command-Option-Tab"); this property rewrites that into the
-    /// keyEquivalent glyphs.
-    ///
-    /// Used in production by `ControlsTab.shortcutSummary(_:)` to render the sidebar row's
-    /// "summary" string ("⌘⌥ + ⇥"); also handy in tests for asserting against a recorded
-    /// shortcut's glyph form.
-    var keyEquivalent: String {
-        get {
-            let readableStringRepresentation = self.readableStringRepresentation(isASCII: true).lowercased()
-            // for keycode-only shortcuts, readableStringRepresentation works
-            if keyCode != .none && modifierFlags == [] && !readableStringRepresentation.isEmpty {
-                return readableStringRepresentation
-            }
-            // for other shortcuts, we need to replace modifiers with unicode symbols (e.g. "Option-" -> "⌥")
-            let flags: [(NSEvent.ModifierFlags, String)] = [
-                (.command, "⌘"),
-                (.option, "⌥"),
-                (.control, "⌃"),
-                (.shift, "⇧")
-            ]
-            let mods = flags.reduce("") {
-                $0 + (self.modifierFlags.contains($1.0) ? $1.1 : "")
-            }
-            let chars = readableStringRepresentation.replacingOccurrences(of: "\\b(command|option|shift|control)-", with: "", options: .regularExpression)
-            return mods + chars
         }
     }
 }

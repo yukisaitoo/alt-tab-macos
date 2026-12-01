@@ -5,9 +5,8 @@ import ShortcutRecorder
 class CustomRecorderControl: RecorderControl {
     static let allowedModifiers = NSEvent.ModifierFlags(arrayLiteral: [.command, .control, .option, .shift])
     var clearable: Bool!
-    /// The preference key this recorder edits. Derived from `identifier` (set in `init` and re-aimed
-    /// by `TriggerBinding.bind` as the recycled editor switches shortcuts) so it can never drift out
-    /// of sync with the key the write path (`controlWasChanged`) and the conflict detector key off.
+    /// The preference key this recorder edits. Derived from `identifier` (set in `init`) so it can never
+    /// drift out of sync with the key the write path (`controlWasChanged`) and the conflict detector key off.
     var id: String { identifier!.rawValue }
 
     convenience init(_ shortcut: Shortcut?, _ clearable: Bool, _ id: String) {
@@ -47,7 +46,7 @@ class CustomRecorderControl: RecorderControl {
     // so the worst case is a momentarily mis-sized label instead of a crash. Both calls still
     // return normally, so `RecorderControl.updateConstraints` reaches its `[super updateConstraints]`
     // and the pass completes (no relayout loop). Seen via applicationShouldHandleReopen building
-    // the Settings window's Controls tab (TableGroupView.setMainRow -> ShortcutEditor trigger row).
+    // the Settings window's Controls tab (TableGroupView.setMainRow -> the Trigger row).
     override func updateActiveConstraints() {
         ObjCExceptionCatcher.catching { super.updateActiveConstraints() }
     }

@@ -63,9 +63,9 @@ final class NativeHotkeyResolverTests: XCTestCase {
         XCTAssertEqual(result.enable, [.commandTab, .commandShiftTab])
     }
 
-    // MARK: - D. Default option config — no native switcher overlap
+    // MARK: - D. ⌥⇥ config — no native switcher overlap
 
-    /// AltTab's default trigger (⌥⇥ / hold ⌥) doesn't overlap any native command-tab hotkey, so
+    /// An ⌥⇥ trigger (hold ⌥) doesn't overlap any native command-tab hotkey, so
     /// every native hotkey stays enabled — AltTab coexists with the system's native switcher.
     func testOptionTabDoesNotOverrideNativeSwitchers() {
         let result = NativeHotkeyResolver.resolve(

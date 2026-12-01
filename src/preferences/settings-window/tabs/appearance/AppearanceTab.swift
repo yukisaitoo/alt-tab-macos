@@ -279,9 +279,6 @@ extension Popover: NSPopoverDelegate {
 }
 
 class AppearanceTab: NSObject {
-    // Localized labels for the per-setting rows. Exposed so `ShortcutEditor.AppearancePane`
-    // (the per-shortcut override pane) can reference the same string for each conceptual
-    // setting instead of re-`NSLocalizedString`-ing them.
     static let labelSize = NSLocalizedString("Size", comment: "")
     static let labelTheme = NSLocalizedString("Theme", comment: "")
     static let labelShortcutStyle = NSLocalizedString("After keys are released", comment: "")
@@ -292,12 +289,6 @@ class AppearanceTab: NSObject {
     static var animationsButton: NSButton!
     static var customizeStyleSheet: CustomizeStyleSheet!
     static var animationsSheet: AnimationsSheet!
-
-    /// One icon button per overridable preference, parked at the trailing edge of each row (same
-    /// position as the "unlink" icon in the per-shortcut Appearance section in `ControlsTab`).
-    /// Hidden when no shortcut overrides the global. Tooltip on hover lists the overriding
-    /// shortcut numbers; click navigates to the first one's Appearance pane in `ControlsTab`.
-    private static var overrideInfoIcons = [String: NSButton]()
 
     static func initTab() -> NSView {
         customizeStyleButton = NSButton(title: NSLocalizedString("Customize more", comment: ""), target: self, action: #selector(showCustomizeStyleSheet))
@@ -315,7 +306,6 @@ class AppearanceTab: NSObject {
         animationsButton = nil
         customizeStyleSheet = nil
         animationsSheet = nil
-        overrideInfoIcons.removeAll()
     }
 
     private static func makeView() -> NSStackView {
@@ -336,73 +326,17 @@ class AppearanceTab: NSObject {
     private static func makeAppearanceView() -> NSView {
         let table = TableGroupView(width: SettingsWindow.contentWidth)
         table.addRow(leftText: AppearanceTab.labelSize,
-            rightViews: [makeSegmentedRow("appearanceSize", sizes), makeOverrideIcon("appearanceSizeOverride")])
+            rightViews: [makeSegmentedRow("appearanceSize", sizes)])
         table.addRow(leftText: AppearanceTab.labelTheme,
-            rightViews: [makeSegmentedRow("appearanceTheme", AppearanceThemePreference.allCases), makeOverrideIcon("appearanceThemeOverride")])
+            rightViews: [makeSegmentedRow("appearanceTheme", AppearanceThemePreference.allCases)])
         table.addRow(leftText: AppearanceTab.labelShortcutStyle,
-            rightViews: [makeSegmentedRow("shortcutStyle", shortcutStyles), makeOverrideIcon("shortcutStyleOverride")])
+            rightViews: [makeSegmentedRow("shortcutStyle", shortcutStyles)])
         table.addRow(rightViews: customizeStyleButton)
-        refreshAllOverrideInfoLabels()
         return table
     }
 
     private static func makeSegmentedRow(_ rawName: String, _ cases: [MacroPreference]) -> NSSegmentedControl {
-        LabelAndControl.makeSegmentedControl(rawName, cases, segmentWidth: 105, extraAction: { _ in
-            ControlsTab.syncOverrideControlsToGlobal()
-            refreshAllOverrideInfoLabels()
-        })
-    }
-
-    /// Build the override-indicator icon button parked at the trailing edge of each global row.
-    /// Visible iff at least one shortcut overrides this global. Tooltip lists the overriding
-    /// shortcut numbers; click navigates to the first overriding shortcut's Appearance pane in
-    /// `ControlsTab`.
-    private static func makeOverrideIcon(_ overrideBaseName: String) -> NSButton {
-        // `arrow.triangle.branch` rotated 180° — reads as "this value has branches going
-        // downward to other shortcuts". Visually distinct from the chain-link unlink button.
-        let image = NSImage.fromSymbol(.arrowTriangleBranch, pointSize: 14, rotated180: true)
-        let button = LabelAndControl.makeOverrideSymbolButton(image, target: self, action: #selector(overrideInfoClicked(_:)))
-        button.identifier = NSUserInterfaceItemIdentifier(overrideBaseName)
-        overrideInfoIcons[overrideBaseName] = button
-        return button
-    }
-
-    private static func refreshOverrideInfoIcon(_ overrideBaseName: String, _ globalKey: String) {
-        guard let icon = overrideInfoIcons[overrideBaseName] else { return }
-        let indices = Preferences.shortcutIndicesWithDifferentValue(overrideBaseName, globalKey: globalKey)
-        if indices.isEmpty {
-            icon.isHidden = true
-            icon.toolTip = nil
-        } else {
-            let numbers = indices.map { String($0 + 1) }.joined(separator: ", ")
-            icon.toolTip = NSLocalizedString("Overridden in Shortcut:", comment: "") + " " + numbers
-            icon.tag = indices[0]
-            icon.isHidden = false
-        }
-    }
-
-    /// Refresh every override-indicator icon's visibility + tooltip. Wrapped in
-    /// `preserveScrollPosition` since toggling icon visibility can change the row's measured
-    /// width and otherwise nudge the user's scroll position. During the initial build the window
-    /// singleton isn't assigned yet (`init` sets `SettingsWindow.shared` only after `setupView`
-    /// returns), so we still run the refresh — just without scroll preservation, which isn't
-    /// needed before the window is on-screen anyway.
-    static func refreshAllOverrideInfoLabels() {
-        let refresh = {
-            for (overrideBaseName, globalKey) in Preferences.overrideToGlobalKey {
-                refreshOverrideInfoIcon(overrideBaseName, globalKey)
-            }
-        }
-        if let window = SettingsWindow.shared {
-            window.preserveScrollPosition(during: refresh)
-        } else {
-            refresh()
-        }
-    }
-
-    @objc static func overrideInfoClicked(_ sender: NSButton) {
-        SettingsWindow.shared?.navigateToSection("controls")
-        ControlsTab.selectShortcutAndShowAppearance(sender.tag)
+        LabelAndControl.makeSegmentedControl(rawName, cases, segmentWidth: 105)
     }
 
     private static func makeMultipleScreensView() -> NSView {

@@ -70,7 +70,7 @@ class TilesPanel: NSPanel {
             // Not a hedge against a slow `orderOut`: both land in the same CoreAnimation transaction, which
             // only commits when this runloop turn ends, so nothing here reaches the screen any earlier.
             // It leaves the panel at alpha 0 for the NEXT summon, which is what lets
-            // `showUiOrCycleSelection` mask a cross-shortcut rebuild and `show()` reveal it atomically.
+            // `showUiOrCycleSelection` mask the rebuild and `show()` reveal it atomically.
             alphaValue = 0
             super.orderOut(sender)
             runAfterOrderOut()
@@ -127,9 +127,8 @@ class TilesPanel: NSPanel {
         showGeneration &+= 1
         afterOrderOut = nil
         updateAppearance()
-        // The panel may have been hidden (alpha=0) by `App.showUiOrCycleSelection` on a
-        // cross-shortcut summon to mask the rebuild. Reveal it atomically now that contents
-        // and Appearance are in their final state.
+        // `App.showUiOrCycleSelection` hid the panel (alpha=0) to mask the rebuild. Reveal it atomically
+        // now that contents and Appearance are in their final state.
         alphaValue = 1
         makeKeyAndOrderFront(nil)
         // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN, and this

@@ -8,14 +8,12 @@ class ATShortcut {
     var scope: ShortcutScope
     var triggerPhase: ShortcutTriggerPhase
     var state: ShortcutState = .up
-    var index: Int?
 
-    init(_ shortcut: Shortcut, _ id: String, _ scope: ShortcutScope, _ triggerPhase: ShortcutTriggerPhase, _ index: Int? = nil) {
+    init(_ shortcut: Shortcut, _ id: String, _ scope: ShortcutScope, _ triggerPhase: ShortcutTriggerPhase) {
         self.shortcut = shortcut
         self.id = id
         self.scope = scope
         self.triggerPhase = triggerPhase
-        self.index = index
     }
 
     func matches(_ id: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?, _ modifiers: NSEvent.ModifierFlags?) -> Bool {
@@ -42,7 +40,7 @@ class ATShortcut {
 
     private func modifiersMatch(_ modifiers: CarbonModifierFlags) -> Bool {
         let session = SwitcherSession.current
-        let holdModifiersCleaned = ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", session?.shortcutIndex ?? 0)]?.shortcut.carbonModifierFlags.cleaned() ?? 0
+        let holdModifiersCleaned = ControlsTab.shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         let shortcutModifiersCleaned = shortcut.carbonModifierFlags.cleaned()
         // The match decision is a pure kernel so its branch order is unit-tested; see
         // `ShortcutModifierResolverTests`. This stays a thin adapter that gathers the inputs.
@@ -58,20 +56,10 @@ class ATShortcut {
     func shouldTrigger() -> Bool {
         let session = SwitcherSession.current
         if scope == .global {
-            if triggerPhase == .down, session == nil || index == nil || index == session?.shortcutIndex || id.hasPrefix("nextWindowShortcut") {
-                return true
-            }
-            if triggerPhase == .up, let session, index == nil || index == session.shortcutIndex,
-               !session.forceDoNothingOnRelease, Preferences.effectiveShortcutStyle(session.shortcutIndex) == .focusOnRelease {
-                return true
-            }
+            if triggerPhase == .down { return true }
+            return session.map { !$0.forceDoNothingOnRelease && Preferences.shortcutStyle == .focusOnRelease } ?? false
         }
-        if scope == .local {
-            if let session, index == nil || index == session.shortcutIndex {
-                return true
-            }
-        }
-        return false
+        return session != nil
     }
 
     func executeAction(_ isARepeat: Bool) {
@@ -94,8 +82,7 @@ class ATShortcut {
     /// `nextWindowShortcut` has cycled, the release commits one tile PAST what the user asked for.
     func settleLostRelease(_ recordedHoldRelease: Bool = false) {
         guard let session = SwitcherSession.current, !session.forceDoNothingOnRelease,
-              Preferences.effectiveShortcutStyle(session.shortcutIndex) == .focusOnRelease,
-              id == Preferences.indexToName("holdShortcut", session.shortcutIndex) else { return }
+              Preferences.shortcutStyle == .focusOnRelease, id == "holdShortcut" else { return }
         let currentModifiers = cocoaToCarbonFlags(ModifierFlags.current)
         let isUpNow = currentModifiers != (currentModifiers | shortcut.carbonModifierFlags)
         // Up now, OR the passive input log paired this Carbon hotkey with a physical release. The second

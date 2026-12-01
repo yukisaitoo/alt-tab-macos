@@ -10,31 +10,9 @@ class PreferencesEvents {
         "appearanceSize",
         "appearanceTheme",
         "showOnScreen",
+        "showAppsOrWindows",
+        "showTabsAsWindows",
     ]
-
-    /// True if `key` is an indexed override of one of the overridable appearance prefs
-    /// (e.g. `appearanceSizeOverride2`). Used to trigger a UI reset and override-label refresh
-    /// when an override changes, so the switcher and Settings UI both pick up the new value.
-    private static func isOverrideKey(_ key: String) -> Bool {
-        for baseName in Preferences.appearanceOverrideBaseNames {
-            for i in 0..<Preferences.shortcutCount {
-                if Preferences.indexToName(baseName, i) == key { return true }
-            }
-        }
-        return false
-    }
-
-    /// True if `key` is an indexed per-shortcut grouping pref (`showAppsOrWindows`, `showTabsAsWindows`
-    /// + index suffix). These moved from global to per-shortcut, so a change on any index needs the
-    /// same UI reset that the old global key used to trigger.
-    private static func isPerShortcutGroupingKey(_ key: String) -> Bool {
-        for baseName in ["showAppsOrWindows", "showTabsAsWindows"] {
-            for i in 0..<Preferences.shortcutCount {
-                if Preferences.indexToName(baseName, i) == key { return true }
-            }
-        }
-        return false
-    }
 
     static func initialize() {
         guard !initialized else { return }
@@ -60,7 +38,6 @@ class PreferencesEvents {
         case "startAtLogin": LoginItem.applyCurrentPreference()
         case "dockPreviews": DockPreviews.applyPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()
-        case let k where isOverrideKey(k) || isPerShortcutGroupingKey(k): App.resetPreferencesDependentComponents()
         default: break
         }
     }

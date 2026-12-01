@@ -56,6 +56,5 @@ Mirrors `KeyboardEventsTests.swift` 1:1.
 - **testInputLogMatchesTheChordWithCapsLockLit** — Caps Lock in the tap's flags does not stop a hotkey pairing with its physical key-down.
 - **testCloseWindowShortcut** — the close-window shortcut acts on the selection mid-session.
 - **testOnReleaseDoNothing** — `doNothingOnRelease` style: releasing the modifier doesn't focus.
-- **testTransitionFromOneShortcutToAnother** — switching slots mid-stream is handled.
 - **testEscapeFiresCancelShortcutWhileSwitcherActiveWithOptionHeld** — Escape → cancel while active.
 - **testEscapeDoesNothingWhenSwitcherIsClosed** — Escape is a no-op when the switcher is closed.

@@ -299,63 +299,6 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut"])
     }
 
-    // alt-down > tab-down > tab-up > `-down > `-up
-    func testTransitionFromOneShortcutToAnother() throws {
-        resetState()
-        ModifierFlags.current = [.option]
-        handleKeyboardEvent(nil, nil, nil, [.option], false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, [])
-        handleKeyboardEvent(KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], .down, nil, nil, false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut"])
-        handleKeyboardEvent(KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], .up, nil, nil, false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut"])
-        handleKeyboardEvent(nil, nil, keycodeMap["`"], [.option], false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "nextWindowShortcut2"])
-        handleKeyboardEvent(nil, nil, nil, [.option], false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "nextWindowShortcut2"])
-        ModifierFlags.current = []
-        handleKeyboardEvent(nil, nil, nil, [], false)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "nextWindowShortcut2", "holdShortcut2"])
-    }
-
-    func testConfiguredIndexedShortcutChangesScopeWithoutReleasingOption() throws {
-        let saved = ControlsTab.shortcuts
-        defer { ControlsTab.shortcuts = saved; resetState() }
-        ControlsTab.shortcuts["nextWindowShortcut"] = try ATShortcut(
-            XCTUnwrap(Shortcut(keyEquivalent: "⌥⇥")),
-            "nextWindowShortcut",
-            .global,
-            .down,
-            0
-        )
-        ControlsTab.shortcuts["nextWindowShortcut2"] = try ATShortcut(
-            XCTUnwrap(Shortcut(keyEquivalent: "⌥`")),
-            "nextWindowShortcut2",
-            .global,
-            .down,
-            1
-        )
-        resetState()
-        ModifierFlags.current = [.option]
-        handleKeyboardEvent(
-            KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"],
-            .down,
-            nil,
-            nil,
-            false
-        )
-        let session = SwitcherSession.current
-        XCTAssertEqual(session?.shortcutIndex, 0)
-        handleKeyboardEvent(nil, nil, keycodeMap["`"], [.option], false)
-        XCTAssertTrue(SwitcherSession.current === session)
-        XCTAssertEqual(session?.shortcutIndex, 1)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "nextWindowShortcut2"])
-        ModifierFlags.current = []
-        handleKeyboardEvent(nil, nil, nil, [], false)
-        XCTAssertNil(SwitcherSession.current)
-        XCTAssertEqual(ControlsTab.shortcutsActionsTriggered.last, "holdShortcut2")
-    }
-
     private func resetState() {
         SwitcherSession.current = nil
         Preferences.shortcutStyle = .focusOnRelease

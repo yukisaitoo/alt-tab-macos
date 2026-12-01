@@ -48,7 +48,7 @@ class WindowlessAppIndicator: NSView {
     }
 
     static func getAppearanceParameter() -> AppearanceParameter {
-        if Preferences.effectiveAppearanceSize(SwitcherSession.activeShortcutIndex) == .large {
+        if Preferences.appearanceSize == .large {
             return AppearanceParameter(width: 12, height: 5, cornerRadius: 2)
         }
         return AppearanceParameter(width: 10, height: 5, cornerRadius: 2)

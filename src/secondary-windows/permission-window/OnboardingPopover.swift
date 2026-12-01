@@ -131,10 +131,10 @@ enum OnboardingPopover {
     }
 
     private static func refreshKeys(_ event: NSEvent) {
-        let holdFlags = Preferences.holdShortcut[safe: 0].flatMap { $0 }?.modifierFlags ?? .option
+        let holdFlags = Preferences.holdShortcut?.modifierFlags ?? .command
         holdKey?.isPressed = !holdFlags.isEmpty && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isSuperset(of: holdFlags)
         guard event.type != .flagsChanged else { return }
-        let nextKeyCode = Preferences.nextWindowShortcut[safe: 0].flatMap { $0 }?.carbonKeyCode ?? UInt32(kVK_Tab)
+        let nextKeyCode = Preferences.nextWindowShortcut?.carbonKeyCode ?? UInt32(kVK_Tab)
         guard UInt32(event.keyCode) == nextKeyCode else { return }
         nextKey?.isPressed = event.type == .keyDown
     }
@@ -175,7 +175,7 @@ enum OnboardingPopover {
         return OnboardingLayout.root(stack, width: max(290, reminder.fittingSize.width + 2 * OnboardingLayout.horizontalInset))
     }
 
-    /// "Press [⌥ Option] + [⇥ Tab] any time", the user's own keys as small keycaps between the two
+    /// "Press [⌘ Command] + [⇥ Tab] any time", the user's own keys as small keycaps between the two
     /// halves of the sentence.
     private static func pressAnyTime() -> NSView {
         let template = NSLocalizedString("Press %@ any time", comment: "Onboarding popover, once the shortcut was used; %@ is the keyboard shortcut")
@@ -266,8 +266,8 @@ private enum OnboardingLayout {
     }
 
     /// The user's own glyphs: an unfinished first launch can resume after the shortcut was customized.
-    static var holdGlyphs: String { Preferences.holdShortcut[safe: 0].flatMap { $0 }?.description ?? "⌥" }
-    static var nextGlyphs: String { Preferences.nextWindowShortcut[safe: 0].flatMap { $0 }?.description ?? "⇥" }
+    static var holdGlyphs: String { Preferences.holdShortcut?.description ?? "⌘" }
+    static var nextGlyphs: String { Preferences.nextWindowShortcut?.description ?? "⇥" }
 
     /// A lone modifier or Tab spelled out, since ⌥ alone means nothing to many new users. English and
     /// lowercase in every language: Apple prints control, option and command that way on the

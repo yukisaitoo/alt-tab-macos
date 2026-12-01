@@ -34,9 +34,9 @@ class Appearance {
     static var highlightHoveredBorderColor: NSColor { get { NSColor.systemAccentColor.withAlphaComponent(0.7) } }
     // Settings search highlights
 
-    private static var currentSize: AppearanceSizePreference { Preferences.effectiveAppearanceSize(SwitcherSession.activeShortcutIndex) }
+    private static var currentSize: AppearanceSizePreference { Preferences.appearanceSize }
     static var currentTheme: AppearanceThemePreference {
-        let theme = Preferences.effectiveAppearanceTheme(SwitcherSession.activeShortcutIndex)
+        let theme = Preferences.appearanceTheme
         return theme == .system ? NSAppearance.currentDrawing().getThemeName() : theme
     }
 

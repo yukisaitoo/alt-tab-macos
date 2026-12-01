@@ -209,8 +209,8 @@ class App: ExceptionGuardApplication {
         PermissionsWindow.show()
     }
 
-    static func showUi(_ shortcutIndex: Int) {
-        showUiOrCycleSelection(shortcutIndex, true)
+    static func showUi() {
+        showUiOrCycleSelection(true)
     }
 
     static func cycleSelection(_ direction: Direction, allowWrap: Bool = true) {
@@ -279,7 +279,7 @@ class App: ExceptionGuardApplication {
         Applications.refreshBadgesAsync()
     }
 
-    static func showUiOrCycleSelection(_ shortcutIndex: Int, _ forceDoNothingOnRelease_: Bool) {
+    static func showUiOrCycleSelection(_ forceDoNothingOnRelease_: Bool) {
         guard !StartupRecovery.isRecovering else { return }
         MainThreadStall.step()
         if !SwitcherSession.isActive { DismissalInput.cancel() }
@@ -295,8 +295,8 @@ class App: ExceptionGuardApplication {
             return new
         }()
         session.forceDoNothingOnRelease = forceDoNothingOnRelease_
-        Logger.debug { "isFirstSummon:\(session.isFirstSummon) shortcutIndex:\(shortcutIndex)" }
-        if session.isFirstSummon || shortcutIndex != session.shortcutIndex {
+        Logger.debug { "isFirstSummon:\(session.isFirstSummon)" }
+        if session.isFirstSummon {
             delayedDisplayWork?.cancel()
             delayedDisplayWork = nil
             NSScreen.updatePreferred()
@@ -306,10 +306,8 @@ class App: ExceptionGuardApplication {
                 isVeryFirstSummon = false
             }
             session.isFirstSummon = false
-            session.shortcutIndex = shortcutIndex
-            // Hide instantly so the rebuild for a different shortcut (Appearance change, layout
-            // recalc) is invisible. `TilesPanel.show()` flips alpha back to 1 once everything is
-            // in its final state. No-op on first summon (panel was orderOut'd with alpha=0).
+            // Hides a panel still fading out from the previous session, so the rebuild is invisible.
+            // `TilesPanel.show()` flips alpha back to 1 once everything is in its final state.
             TilesPanel.shared.alphaValue = 0
             if !Windows.updatesBeforeShowing() { hideUi(); return }
             Windows.setInitialSelectedAndHoveredWindowIndex()

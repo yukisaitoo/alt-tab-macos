@@ -10,9 +10,8 @@ class Switch: NSButton {
         }
     }
 
-    /// Set the state without firing the target/action. Used when re-syncing a non-overridden
-    /// per-shortcut control to a changed global value — we want the UI to follow the global
-    /// without writing a UserDefaults override for the shortcut.
+    /// Set the state without firing the target/action, when the UI follows a value that changed elsewhere
+    /// (e.g. the menubar icon dragged off the menubar) without writing it back.
     func setSilently(_ newState: NSControl.StateValue) {
         switchButton.state = newState
         // Bypass `state`'s `didSet` so `sendAction` isn't called.

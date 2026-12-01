@@ -11,11 +11,7 @@ final class SwitcherSession {
     /// Stored, not derived from `current`: the input taps and capture closures read it off main, and
     /// reading `current` there could retain a session main is releasing at that moment.
     private(set) static var isActive = false
-    /// The shortcut index of the currently-active session, or 0 when no session is active.
-    /// Used by every per-shortcut effective preference read in `Appearance`, `TileView`, etc.
-    static var activeShortcutIndex: Int { current?.shortcutIndex ?? 0 }
 
-    var shortcutIndex: Int = 0
     var isFirstSummon: Bool = true
     var forceDoNothingOnRelease: Bool = false
 

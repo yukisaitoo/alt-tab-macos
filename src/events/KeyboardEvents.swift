@@ -108,8 +108,8 @@ class KeyboardEvents {
 
     private static func claimRecordedRelease(_ globalId: Int) -> Bool {
         guard let controlId = KeyboardEventsTestable.globalShortcutsIds.first(where: { $0.value == globalId })?.key,
-              controlId.hasPrefix("nextWindowShortcut"), let control = ControlsTab.shortcuts[controlId],
-              let hold = ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", Preferences.nameToIndex(controlId))]
+              controlId == "nextWindowShortcut", let control = ControlsTab.shortcuts[controlId],
+              let hold = ControlsTab.shortcuts["holdShortcut"]
         else { return false }
         return ModifierReleaseLog.claimRelease(after: chord(control),
                                                holdModifiers: hold.shortcut.carbonModifierFlags)

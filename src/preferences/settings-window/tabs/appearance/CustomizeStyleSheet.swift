@@ -13,8 +13,8 @@ class CustomizeStyleSheet: SheetWindow {
     var showHideIllustratedView: ShowHideIllustratedView!
 
     override func makeContentView() -> NSView {
-        // This sheet carries only GLOBAL toggles. Anything per-shortcut
-        // (`showAppsOrWindows`, `showTabsAsWindows`) belongs in `ControlsTab` instead.
+        // This sheet carries only appearance toggles. Grouping (`showAppsOrWindows`,
+        // `showTabsAsWindows`) belongs in `ControlsTab` instead.
         illustratedImageView = IllustratedImageThemeView(CustomizeStyleSheet.illustratedImageWidth)
         showHideIllustratedView = ShowHideIllustratedView(illustratedImageView)
         let showHideView = showHideIllustratedView.makeView()

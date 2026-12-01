@@ -6,7 +6,6 @@ final class BenchmarkRunner {
     static let startupDelay = 5000
     static let showDuration = 500
     static let hideDuration = 500
-    static let shortcutIndex = 0
     private static var remainingCycles = 0
 
     static func startIfNeeded() {
@@ -25,7 +24,7 @@ final class BenchmarkRunner {
     private static func scheduleShow(after delay: Int) {
         guard remainingCycles > 0 else { scheduleTerminate(after: hideDuration); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
-            App.showUi(shortcutIndex)
+            App.showUi()
             scheduleHide(after: showDuration)
         }
     }

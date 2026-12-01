@@ -99,7 +99,7 @@ class Windows {
     }
 
     static func refreshWhichWindowsToShowTheUser() {
-        guard Preferences.showsOneWindowPerApp() else { return }
+        guard Preferences.showsOneWindowPerApp else { return }
         let current = AttentionEngine.currentUserContext
         for (pid, windows) in Dictionary(grouping: list, by: { $0.application.pid }) {
             let eligible = windows.filter { $0.shouldShowTheUser }
@@ -250,7 +250,7 @@ class Windows {
             selectedIndex: session.selectedIndex,
             selectedTarget: session.selectedTarget,
             useLastFocusedRule: Applications.frontmostPid != nil
-                && Preferences.windowOrder[session.shortcutIndex] != .recentlyFocused,
+                && Preferences.windowOrder != .recentlyFocused,
             visibleCountAtSummon: visibleCountAtSummon,
             userPickedSelection: session.userPickedSelection,
             currentWindowIsDrawn: currentWindowIsDrawn(),
@@ -501,13 +501,12 @@ class Windows {
     }
 
     private static func sort() {
-        let shortcutIndex = (SwitcherSession.current?.shortcutIndex ?? 0)
         // Hoisted once per sort: locals are captured by the comparator closure so each of the
         // O(n log n) comparisons reads them directly.
-        let windowlessAtEnd = Preferences.showWindowlessApps(shortcutIndex) == .showAtTheEnd
-        let hiddenAtEnd = Preferences.showHiddenWindows(shortcutIndex) == .showAtTheEnd
-        let minimizedAtEnd = Preferences.showMinimizedWindows(shortcutIndex) == .showAtTheEnd
-        let sortType = orderSortType(Preferences.windowOrder(shortcutIndex))
+        let windowlessAtEnd = Preferences.showWindowlessApps == .showAtTheEnd
+        let hiddenAtEnd = Preferences.showHiddenWindows == .showAtTheEnd
+        let minimizedAtEnd = Preferences.showMinimizedWindows == .showAtTheEnd
+        let sortType = orderSortType(Preferences.windowOrder)
         // Precompute each window's ordering facts once, then sort on the snapshots.
         let facts = Dictionary(uniqueKeysWithValues: list.map { (ObjectIdentifier($0), OrderWindow(state: $0.state, app: $0.application.state)) })
         list.sort {
@@ -890,19 +889,18 @@ struct WindowFilters {
     let pidUnderCursor: pid_t?
 
     static func snapshot() -> WindowFilters {
-        let i = SwitcherSession.current?.shortcutIndex ?? 0
-        let appsToShow = Preferences.appsToShow[i]
+        let appsToShow = Preferences.appsToShow
         let cursor = appsToShow == .underCursor || appsToShow == .appUnderCursor ? cursorAtSummon() : nil
         return WindowFilters(
             exceptions: Preferences.exceptions,
             appsToShow: appsToShow,
-            showHiddenWindows: Preferences.showHiddenWindows[i],
-            showWindowlessApps: Preferences.showWindowlessApps[i],
-            showFullscreenWindows: Preferences.showFullscreenWindows[i],
-            showMinimizedWindows: Preferences.showMinimizedWindows[i],
-            spacesToShow: Preferences.spacesToShow[i],
-            screensToShow: Preferences.screensToShow[i],
-            groupTabs: Preferences.groupTabs(i),
+            showHiddenWindows: Preferences.showHiddenWindows,
+            showWindowlessApps: Preferences.showWindowlessApps,
+            showFullscreenWindows: Preferences.showFullscreenWindows,
+            showMinimizedWindows: Preferences.showMinimizedWindows,
+            spacesToShow: Preferences.spacesToShow,
+            screensToShow: Preferences.screensToShow,
+            groupTabs: Preferences.groupTabs,
             cursor: cursor,
             pidUnderCursor: appsToShow == .appUnderCursor ? cursor.flatMap { pidUnderCursorAtSummon($0) } : nil)
     }

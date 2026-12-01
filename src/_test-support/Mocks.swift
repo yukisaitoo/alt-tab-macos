@@ -8,7 +8,7 @@ enum Symbols: String {
 }
 
 extension NSImage {
-    static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, rotated180: Bool = false, margin: CGFloat = 0) -> NSImage {
+    static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, margin: CGFloat = 0) -> NSImage {
         let image = NSImage()
         image.isTemplate = true
         return image
@@ -93,19 +93,12 @@ class TilesPanel {
 }
 
 class ControlsTab {
-    // Fidelity gaps vs production — tests relying on this registry inherit them, so override
-    // entries explicitly when they matter (two conflict-detector bugs hid behind them already):
-    // 1. every hold is the same ⌥, so a conflict that should be found via a shortcut's OWN hold
-    //    is accidentally also found via the other holds (production defaults share this shape;
-    //    use a unique hold like ⌃ to isolate same-index detection);
-    // 2. nextWindowShortcut/nextWindowShortcut2 are stored RAW (⇥, `) while production stores
-    //    them COMBINED with their hold (⌥⇥, ⌥`).
+    // Fidelity gaps vs production — tests relying on this registry inherit them, so override entries
+    // explicitly when they matter: the hold is ⌥ (production defaults to ⌘), and nextWindowShortcut is
+    // stored RAW (⇥) while production stores it COMBINED with the hold (⌘⇥).
     static let defaultShortcuts = [
-        "holdShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut", .global, .up, 0),
-        "holdShortcut2": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut2", .global, .up, 1),
-        "holdShortcut3": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut3", .global, .up, 2),
+        "holdShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut", .global, .up),
         "nextWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "⇥")!, "nextWindowShortcut", .global, .down),
-        "nextWindowShortcut2": ATShortcut(Shortcut(keyEquivalent: "`")!, "nextWindowShortcut2", .global, .down),
         "→": ATShortcut(Shortcut(keyEquivalent: "→")!, "→", .local, .down),
         "←": ATShortcut(Shortcut(keyEquivalent: "←")!, "←", .local, .down),
         "↑": ATShortcut(Shortcut(keyEquivalent: "↑")!, "↑", .local, .down),
@@ -130,13 +123,8 @@ class ControlsTab {
         if action.starts(with: "holdShortcut") {
             SwitcherSession.current = nil
         }
-        if action.starts(with: "nextWindowShortcut") {
-            let session = SwitcherSession.current ?? {
-                let new = SwitcherSession()
-                SwitcherSession.current = new
-                return new
-            }()
-            session.shortcutIndex = Preferences.nameToIndex(action)
+        if action.starts(with: "nextWindowShortcut"), SwitcherSession.current == nil {
+            SwitcherSession.current = SwitcherSession()
         }
     }
 
@@ -163,9 +151,6 @@ class Logger {
 
 class Preferences {
     static var shortcutStyle: ShortcutStylePreference = .focusOnRelease
-    static var holdShortcut = ["⌥", "⌥", "⌥"]
-    // Matches `defaultShortcuts` (3 hold slots: holdShortcut / holdShortcut2 / holdShortcut3).
-    static var shortcutCount = 3
 
     static func indexToName(_ baseName: String, _ index: Int) -> String {
         return baseName + (index == 0 ? "" : String(index + 1))
@@ -174,10 +159,6 @@ class Preferences {
     static func nameToIndex(_ name: String) -> Int {
         guard let number = name.last?.wholeNumberValue else { return 0 }
         return number - 1
-    }
-
-    static func effectiveShortcutStyle(_ index: Int) -> ShortcutStylePreference {
-        return shortcutStyle
     }
 }
 

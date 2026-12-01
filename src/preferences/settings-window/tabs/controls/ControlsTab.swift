@@ -2,25 +2,21 @@ import Cocoa
 import Carbon.HIToolbox.Events
 import ShortcutRecorder
 
-/// Coordinator for the Controls section.
-///
-/// Owns the shortcut sidebar (the fixed pair Option+Tab and Cmd+Tab) and one recycled
-/// `ShortcutEditor` (re-bound across shortcuts as the user picks rows). Also keeps the global shortcut-registry logic (`shortcuts` dict,
+/// Coordinator for the Controls section: the switcher shortcut's trigger, filtering and ordering
+/// settings as three tables, plus the global shortcut-registry logic (`shortcuts` dict,
 /// `addShortcut` / `removeShortcutIfExists` / `applyShortcutPreference`) and the arrow/vim helper
 /// callbacks consumed by other modules.
 class ControlsTab {
     // MARK: - Public runtime state consumed by other modules
 
-    /// Runtime model of all globally-bound shortcuts, keyed by their identifier
-    /// (`holdShortcut0`, `nextWindowShortcut2`, etc.). Driven by `applyShortcutPreference`.
+    /// Runtime model of all bound shortcuts, keyed by their identifier (`holdShortcut`,
+    /// `nextWindowShortcut`, `closeWindowShortcut`, arrow keys, etc.). Driven by `applyShortcutPreference`.
     /// Read by KeyboardEvents, KeyRepeatTimer, ATShortcut, TilesView, CustomRecorderControl,
     /// and the conflict detectors.
     static var shortcuts = [String: ATShortcut]()
 
     /// UI lookup: for any recorder currently displayed in Settings, its (control, label string).
-    /// Populated by `TriggerBinding.bind` and by `LabelAndControl.makeLabelWithRecorder` (used in
-    /// the always-displayed sheets). With the recycled editor we only keep entries for the
-    /// currently-bound shortcut; operations on other shortcuts go through `Preferences` directly.
+    /// Populated by `LabelAndControl.makeLabelWithRecorder`.
     static var shortcutControls = [String: (CustomRecorderControl, String)]()
 
     static var arrowKeysCheckbox: Switch!
@@ -29,15 +25,10 @@ class ControlsTab {
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
     static var additionalControlsSheet: AdditionalControlsSheet!
 
-    // MARK: - Layout constants
-
-    private static let shortcutSidebarWidth = CGFloat(180)
-    private static let sidebarRowHeight = CGFloat(52)
-    private static let sidebarHorizontalPadding = TableGroupView.padding
-    private static let shortcutEditorTopBottomPadding = TableGroupView.padding
-    private static let shortcutEditorRightPadding = TableGroupView.padding
-    private static var shortcutEditorWidth: CGFloat { SettingsWindow.contentWidth - shortcutSidebarWidth - 1 }
-    static var shortcutEditorContentWidth: CGFloat { shortcutEditorWidth - shortcutEditorRightPadding }
+    static let triggerLabel = NSLocalizedString("Trigger", comment: "")
+    private static let holdLabel = NSLocalizedString("Hold", comment: "")
+    private static let andPressLabel = NSLocalizedString("and press", comment: "")
+    private static let selectNextLabel = NSLocalizedString("Select next window", comment: "")
     private static let staticManagedShortcutPreferences = [
         "focusWindowShortcut", "previousWindowShortcut", "cancelShortcut",
         "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "quitAppShortcut", "hideShowAppShortcut",
@@ -64,79 +55,85 @@ class ControlsTab {
         "j": "vimCycleDown",
     ]
 
-    // MARK: - Editor + sidebar state
-
-    private static var editor: ShortcutEditor!
-    private static var selectedShortcutIndex = 0
-    private static var shortcutRowsStackView: NSStackView?
-    private static var shortcutRows = [SidebarListRow]()
-    private static var shortcutRowsScrollView: NSScrollView?
-    private static var shortcutRowsScrollObserver: NSObjectProtocol?
-
     // MARK: - Initialization / teardown
 
     static func initializePreferencesDependentState() {
-        applyActiveShortcutPreferences()
+        applyShortcutPreference("holdShortcut")
         staticManagedShortcutPreferences.forEach { applyShortcutPreference($0) }
         applyArrowKeysPreferenceWithoutDialogs()
         applyVimKeysPreferenceWithoutDialogs()
     }
 
     static func initTab() -> NSView {
-        editor = ShortcutEditor(width: shortcutEditorContentWidth)
-
-        let shortcutsView = makeShortcutsView()
         let additionalControlsButton = NSButton(title: NSLocalizedString("Additional controls", comment: ""), target: self, action: #selector(showAdditionalControlsSettings))
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts when active", comment: ""), target: self, action: #selector(showShortcutsSettings))
         let tools = StackView([additionalControlsButton, shortcutsButton], .horizontal)
-        let view = TableGroupSetView(originalViews: [shortcutsView], toolsViews: [tools], padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
-
-        refreshShortcutUi()
-        editor.bind(toShortcut: selectedShortcutIndex)
-        (0..<Preferences.shortcutCount).forEach { initializeShortcutRecorderState($0) }
+        let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [tools],
+            padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
+        initializeShortcutRecorderState()
         return view
     }
 
     static func cleanup() {
-        NotificationCenter.default.removeObserver(&shortcutRowsScrollObserver)
         shortcutsWhenActiveSheet = nil
         additionalControlsSheet = nil
         arrowKeysCheckbox = nil
         vimKeysCheckbox = nil
         shortcutControls.removeAll()
-        shortcutRows.removeAll()
-        editor = nil
-        shortcutRowsStackView = nil
-        shortcutRowsScrollView = nil
+    }
+
+    // MARK: - Tables
+
+    /// "Hold [⌘] and press [⇥]". The press recorder only accepts the hold's modifiers on top.
+    private static func makeTriggerTable() -> TableGroupView {
+        let hold = LabelAndControl.makeLabelWithRecorder(holdLabel, "holdShortcut", Preferences.holdShortcut, false, labelPosition: .right)[0]
+        let next = LabelAndControl.makeLabelWithRecorder(selectNextLabel, "nextWindowShortcut", Preferences.nextWindowShortcut, labelPosition: .right)[0]
+        let stack = NSStackView(views: [LabelAndControl.makeLabel(holdLabel), hold, LabelAndControl.makeLabel(andPressLabel), next])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = TableGroupView.spacing
+        let table = TableGroupView(width: SettingsWindow.contentWidth)
+        table.addRow(TableGroupView.Row(leftTitle: triggerLabel, rightViews: [stack]))
+        return table
+    }
+
+    private static func makeFilteringTable() -> TableGroupView {
+        let table = TableGroupView(title: NSLocalizedString("Filtering", comment: ""), width: SettingsWindow.contentWidth)
+        let rows: [(String, String, [MacroPreference])] = [
+            (NSLocalizedString("Show windows from applications", comment: ""), "appsToShow", AppsToShowPreference.allCases),
+            (NSLocalizedString("Show windows from Spaces", comment: ""), "spacesToShow", SpacesToShowPreference.allCases),
+            (NSLocalizedString("Show windows from screens", comment: ""), "screensToShow", ScreensToShowPreference.allCases),
+            (NSLocalizedString("Show minimized windows", comment: ""), "showMinimizedWindows", ShowHowPreference.allCases),
+            (NSLocalizedString("Show hidden windows", comment: ""), "showHiddenWindows", ShowHowPreference.allCases),
+            (NSLocalizedString("Show fullscreen windows", comment: ""), "showFullscreenWindows", ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }),
+            (NSLocalizedString("Show apps with no open window", comment: ""), "showWindowlessApps", ShowHowPreference.allCases),
+        ]
+        rows.forEach { table.addRow(TableGroupView.Row(leftTitle: $0.0, rightViews: [LabelAndControl.makeDropdown($0.1, $0.2)])) }
+        return table
+    }
+
+    private static func makeOrderingTable() -> TableGroupView {
+        let table = TableGroupView(title: NSLocalizedString("Ordering & Grouping", comment: ""), width: SettingsWindow.contentWidth)
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Group apps", comment: ""),
+            rightViews: [LabelAndControl.makeDropdown("showAppsOrWindows", GroupAppsPreference.allCases)]))
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Group tabs", comment: ""),
+            rightViews: [LabelAndControl.makeDropdown("showTabsAsWindows", GroupTabsPreference.allCases)]))
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Order windows by", comment: ""),
+            rightViews: [LabelAndControl.makeDropdown("windowOrder", WindowOrderPreference.allCases)]))
+        return table
     }
 
     // MARK: - Preference-change routing
 
     static func preferenceChanged(_ key: String) {
         switch key {
-        case let k where isShortcutPreferenceKey(k):
-            let i = Preferences.nameToIndex(k)
-            if i < Preferences.shortcutCount {
-                // If the changed key targets the currently-bound editor, refresh it so the
-                // recorder displays the new value. Otherwise the value lives in Preferences and
-                // doesn't need any UI work.
-                if i == selectedShortcutIndex { editor?.refreshFromCurrentBind() }
-                applyShortcutPreference(k)
-            } else {
-                removeShortcutIfExists(k)
+        case "holdShortcut", "nextWindowShortcut":
+            if let control = shortcutControls[key]?.0, control.objectValue != Preferences.shortcut(key) {
+                control.objectValue = Preferences.shortcut(key)
             }
-            refreshShortcutRows()
+            applyShortcutPreference(key)
         case let k where staticManagedShortcutPreferences.contains(k):
             applyShortcutPreference(k)
-        case let k where Preferences.overrideToGlobalKey.values.contains(k):
-            // A global appearance setting changed; resnap non-overridden controls in the editor
-            // and refresh AppearanceTab's "Overridden in Shortcut:" labels.
-            editor?.refreshFromCurrentBind()
-            AppearanceTab.refreshAllOverrideInfoLabels()
-        case let k where isOverrideKey(k):
-            // An override key changed (e.g. user picked a different value, or remembered-restore wrote).
-            editor?.refreshFromCurrentBind()
-            AppearanceTab.refreshAllOverrideInfoLabels()
         case "arrowKeysEnabled" where arrowKeysCheckbox == nil:
             applyArrowKeysPreferenceWithoutDialogs()
         case "vimKeysEnabled" where vimKeysCheckbox == nil:
@@ -147,216 +144,10 @@ class ControlsTab {
     }
 
     static func inputSourceChanged() {
-        refreshShortcutRows()
         refreshShortcutControlsDisplay()
     }
 
-    /// Called by AppearanceTab when a global appearance pref changes.
-    /// In the new design this is equivalent to a no-arg refresh of the current editor binding.
-    static func syncOverrideControlsToGlobal() {
-        editor?.refreshFromCurrentBind()
-    }
-
-    /// Deep-link from AppearanceTab's "Overridden in Shortcut: N" button — select the shortcut and
-    /// switch the editor to the Appearance segment.
-    static func selectShortcutAndShowAppearance(_ index: Int) {
-        selectShortcut(index)
-        editor?.showAppearanceSegment()
-    }
-
-    // MARK: - Sidebar + container view
-
-    private static func makeShortcutsView() -> NSView {
-        return makeSidebarEditorContainer(sidebar: makeShortcutSidebar(), editor: makeEditorPane())
-    }
-
-    private static func makeEditorPane() -> NSView {
-        let pane = NSView()
-        pane.translatesAutoresizingMaskIntoConstraints = false
-        pane.widthAnchor.constraint(equalToConstant: shortcutEditorWidth).isActive = true
-        let editorsStack = NSStackView(views: [editor.view])
-        editorsStack.orientation = .vertical
-        editorsStack.alignment = .leading
-        editorsStack.spacing = 0
-        editorsStack.translatesAutoresizingMaskIntoConstraints = false
-        pane.addSubview(editorsStack)
-        NSLayoutConstraint.activate([
-            editorsStack.topAnchor.constraint(equalTo: pane.topAnchor, constant: shortcutEditorTopBottomPadding),
-            editorsStack.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
-            editorsStack.trailingAnchor.constraint(equalTo: pane.trailingAnchor, constant: -shortcutEditorRightPadding),
-            editorsStack.bottomAnchor.constraint(equalTo: pane.bottomAnchor, constant: -shortcutEditorTopBottomPadding),
-        ])
-        return pane
-    }
-
-    private static func makeShortcutSidebar() -> NSView {
-        let sidebar = NSView()
-        sidebar.translatesAutoresizingMaskIntoConstraints = false
-        sidebar.widthAnchor.constraint(equalToConstant: shortcutSidebarWidth).isActive = true
-        let listContainer = NSView()
-        listContainer.translatesAutoresizingMaskIntoConstraints = false
-        let shortcutsSection = SidebarListContainer()
-        let list = makeSidebarRowsList()
-        let rows = list.rows
-        let rowsScrollView = list.scrollView
-        shortcutRowsStackView = rows
-        // Start the recycled row pool empty and bound to this freshly-built stack view;
-        // `refreshShortcutRows` grows it on demand. (`cleanup` also clears it on window close.)
-        shortcutRows.removeAll()
-        shortcutRowsScrollView = rowsScrollView
-        shortcutRowsScrollObserver = observeSidebarListScroll(rowsScrollView, replacing: shortcutRowsScrollObserver) {
-            syncShortcutSidebarHoverState()
-        }
-        listContainer.addSubview(shortcutsSection)
-        shortcutsSection.addSubview(rowsScrollView)
-        sidebar.addSubview(listContainer)
-        NSLayoutConstraint.activate([
-            listContainer.topAnchor.constraint(equalTo: sidebar.topAnchor),
-            listContainer.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            listContainer.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            listContainer.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
-            shortcutsSection.topAnchor.constraint(equalTo: listContainer.topAnchor, constant: TableGroupView.padding),
-            shortcutsSection.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor, constant: sidebarHorizontalPadding),
-            shortcutsSection.trailingAnchor.constraint(equalTo: listContainer.trailingAnchor, constant: -sidebarHorizontalPadding),
-            shortcutsSection.bottomAnchor.constraint(equalTo: listContainer.bottomAnchor, constant: -TableGroupView.padding),
-            rowsScrollView.topAnchor.constraint(equalTo: shortcutsSection.topAnchor),
-            rowsScrollView.leadingAnchor.constraint(equalTo: shortcutsSection.leadingAnchor),
-            rowsScrollView.trailingAnchor.constraint(equalTo: shortcutsSection.trailingAnchor),
-            rowsScrollView.bottomAnchor.constraint(equalTo: shortcutsSection.bottomAnchor),
-        ])
-        return sidebar
-    }
-
-    // MARK: - Selection
-
-    private static func refreshShortcutUi() {
-        selectedShortcutIndex = max(0, min(selectedShortcutIndex, Preferences.shortcutCount - 1))
-        refreshShortcutRows()
-        refreshShortcutSelection()
-    }
-
-    private static func refreshShortcutRows() {
-        guard let rows = shortcutRowsStackView else { return }
-        setHoveredShortcutRow(nil)
-        let count = Preferences.shortcutCount
-        clearArrangedSubviews(rows)
-        // Recycle the row instances: grow/shrink the pool to `count`, creating new `SidebarListRow`s
-        // only when the count actually increases. Reusing instances avoids rebuilding the
-        // label/observer machinery on every refresh (this runs on recorder edits and input-source
-        // changes).
-        while shortcutRows.count < count {
-            shortcutRows.append(makeShortcutRow(index: shortcutRows.count))
-        }
-        if shortcutRows.count > count {
-            shortcutRows.removeLast(shortcutRows.count - count)
-        }
-        for index in 0..<count {
-            let row = shortcutRows[index]
-            row.setContent(shortcutTitle(index), shortcutSummary(index))
-            row.setSelected(index == selectedShortcutIndex)
-            rows.addArrangedSubview(row)
-            // Re-create the row↔stack width constraint each layout: AppKit drops it when the row is
-            // removed from the stack by `clearArrangedSubviews`. The row's height constraint is
-            // row-internal, set once in `makeShortcutRow`, and survives the remove/re-add cycle.
-            row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
-            if index < count - 1 {
-                let separator = sidebarSeparatorView()
-                rows.addArrangedSubview(separator)
-                separator.leadingAnchor.constraint(equalTo: rows.leadingAnchor, constant: TableGroupView.padding).isActive = true
-                separator.trailingAnchor.constraint(equalTo: rows.trailingAnchor, constant: -TableGroupView.padding).isActive = true
-                separator.heightAnchor.constraint(equalToConstant: TableGroupView.borderWidth).isActive = true
-            }
-        }
-        syncShortcutSidebarHoverState()
-    }
-
-    private static func makeShortcutRow(index: Int) -> SidebarListRow {
-        let row = SidebarListRow()
-        row.onClick = { _, _ in selectShortcut(index) }
-        row.onMouseEntered = { _, view in setHoveredShortcutRow(view as? SidebarListRow) }
-        row.onMouseExited = { _, _ in setHoveredShortcutRow(nil) }
-        row.heightAnchor.constraint(equalToConstant: sidebarRowHeight).isActive = true
-        return row
-    }
-
-    private static func refreshShortcutSelection() {
-        shortcutRows.enumerated().forEach { $1.setSelected($0 == selectedShortcutIndex) }
-        editor?.bind(toShortcut: selectedShortcutIndex)
-    }
-
-    private static func selectShortcut(_ index: Int) {
-        guard (0..<Preferences.shortcutCount).contains(index) else { return }
-        selectedShortcutIndex = index
-        refreshShortcutSelection()
-    }
-
-    // MARK: - Shortcut row content (title + summary)
-
-    private static func shortcutTitle(_ index: Int) -> String {
-        return NSLocalizedString("Shortcut", comment: "") + " " + String(index + 1)
-    }
-
-    private static func shortcutSummary(_ index: Int) -> String {
-        let holdShortcut = Preferences.shortcut(Preferences.indexToName("holdShortcut", index))?.keyEquivalent ?? ""
-        let nextWindowShortcut = Preferences.shortcut(Preferences.indexToName("nextWindowShortcut", index))?.keyEquivalent ?? ""
-        if nextWindowShortcut.isEmpty { return holdShortcut }
-        return holdShortcut + " + " + nextWindowShortcut
-    }
-
-    /// Refresh just the sidebar row's title + summary for one shortcut index. Called by the
-    /// recycled `TriggerBinding` after the user edits a recorder so the sidebar reflects the
-    /// new modifier + key combo immediately, without rebuilding the whole sidebar.
-    static func refreshShortcutRowContent(forIndex index: Int) {
-        guard index >= 0, index < shortcutRows.count else { return }
-        shortcutRows[index].setContent(shortcutTitle(index), shortcutSummary(index))
-    }
-
-    // MARK: - Hover state
-
-    private static func setHoveredShortcutRow(_ row: SidebarListRow?) {
-        shortcutRows.forEach { $0.setHovered($0 === row) }
-    }
-
-    private static func syncShortcutSidebarHoverState() {
-        guard let shortcutRowsScrollView else { return }
-        setHoveredShortcutRow(sidebarListRowAtCursor(shortcutRowsScrollView))
-    }
-
-    private static func clearArrangedSubviews(_ stackView: NSStackView) {
-        stackView.arrangedSubviews.forEach {
-            stackView.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-    }
-
-    // MARK: - Override key helpers (still needed for preferenceChanged routing)
-
-    private static func parseOverrideKey(_ key: String) -> (String, Int)? {
-        for baseName in Preferences.appearanceOverrideBaseNames {
-            for i in 0..<Preferences.shortcutCount {
-                if Preferences.indexToName(baseName, i) == key { return (baseName, i) }
-            }
-        }
-        return nil
-    }
-
-    private static func isOverrideKey(_ key: String) -> Bool {
-        parseOverrideKey(key) != nil
-    }
-
-    private static func isShortcutPreferenceKey(_ key: String) -> Bool {
-        return (0..<Preferences.shortcutCount).contains(where: { index in
-            ["holdShortcut", "nextWindowShortcut"].contains { key == Preferences.indexToName($0, index) }
-        })
-    }
-
     // MARK: - Shortcut registry (global keyboard binding)
-
-    private static func applyActiveShortcutPreferences() {
-        (0..<Preferences.shortcutCount).forEach { index in
-            ["holdShortcut", "nextWindowShortcut"].forEach { applyShortcutPreference(Preferences.indexToName($0, index)) }
-        }
-    }
 
     @objc static func showShortcutsSettings() {
         if shortcutsWhenActiveSheet == nil { shortcutsWhenActiveSheet = ShortcutsWhenActiveSheet() }
@@ -368,8 +159,8 @@ class ControlsTab {
         SettingsWindow.shared.beginSheet(additionalControlsSheet)
     }
 
-    private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String, _ index: Int?) {
-        let atShortcut = ATShortcut(shortcut, controlId, scope, triggerPhase, index)
+    private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String) {
+        let atShortcut = ATShortcut(shortcut, controlId, scope, triggerPhase)
         removeShortcutIfExists(controlId)
         shortcuts[controlId] = atShortcut
         if scope == .global {
@@ -391,9 +182,7 @@ class ControlsTab {
     /// `NativeHotkeyResolverSpecs.md` for the kernel's invariants and #5653's root cause.
     static func toggleNativeCommandTabIfNeeded() {
         let snapshots = shortcuts.values.map { ShortcutSnapshot(modifiers: $0.shortcut.carbonModifierFlags, keyCode: $0.shortcut.carbonKeyCode) }
-        let holdShortcutModifiers: [UInt32] = (0..<Preferences.holdShortcut.count).compactMap { i in
-            shortcuts[Preferences.indexToName("holdShortcut", i)]?.shortcut.carbonModifierFlags
-        }
+        let holdShortcutModifiers = [shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags].compactMap { $0 }
         let result = NativeHotkeyResolver.resolve(shortcuts: snapshots, holdShortcutModifiers: holdShortcutModifiers)
         setNativeCommandTabEnabled(false, Array(result.disable))
         setNativeCommandTabEnabled(true, Array(result.enable))
@@ -401,17 +190,13 @@ class ControlsTab {
 
     @objc static func shortcutChangedCallback(_ sender: NSControl) {
         let controlId = sender.identifier!.rawValue
-        if isShortcutPreferenceKey(controlId) && Preferences.nameToIndex(controlId) >= Preferences.shortcutCount {
-            return
-        }
-        if controlId.hasPrefix("holdShortcut") {
-            let i = Preferences.nameToIndex(controlId)
+        if controlId == "holdShortcut" {
             guard let shortcut = Preferences.shortcut(controlId) else {
                 removeShortcutIfExists(controlId)
                 return
             }
-            addShortcut(.up, .global, shortcut, controlId, i)
-            if let nextWindowShortcut = shortcutControls[Preferences.indexToName("nextWindowShortcut", i)]?.0 {
+            addShortcut(.up, .global, shortcut, controlId)
+            if let nextWindowShortcut = shortcutControls["nextWindowShortcut"]?.0 {
                 nextWindowShortcut.restrictModifiers([(sender as! CustomRecorderControl).objectValue!.modifierFlags])
                 shortcutChangedCallback(nextWindowShortcut)
             }
@@ -422,26 +207,22 @@ class ControlsTab {
                 restrictModifiersOfHoldShortcut(controlId, [])
                 (sender as! CustomRecorderControl).objectValue = nil
             } else {
-                addShortcut(.down, controlId.hasPrefix("nextWindowShortcut") ? .global : .local, newShortcut!, controlId, nil)
+                addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, newShortcut!, controlId)
                 restrictModifiersOfHoldShortcut(controlId, [(sender as! CustomRecorderControl).objectValue!.modifierFlags])
             }
         }
     }
 
     private static func restrictModifiersOfHoldShortcut(_ controlId: String, _ modifiers: NSEvent.ModifierFlags) {
-        if controlId.hasPrefix("nextWindowShortcut") {
-            let i = Preferences.nameToIndex(controlId)
-            if let holdShortcut = shortcutControls[Preferences.indexToName("holdShortcut", i)]?.0 {
-                holdShortcut.restrictModifiers(modifiers)
-            }
+        if controlId == "nextWindowShortcut", let holdShortcut = shortcutControls["holdShortcut"]?.0 {
+            holdShortcut.restrictModifiers(modifiers)
         }
     }
 
     static func combineHoldAndNextWindow(_ controlId: String, _ sender: NSControl) -> Shortcut? {
         guard let baseShortcut = (sender as! RecorderControl).objectValue else { return nil }
-        if controlId.starts(with: "nextWindowShortcut") {
-            let holdShortcut = Preferences.shortcut(Preferences.indexToName("holdShortcut", Preferences.nameToIndex(controlId)))
-            return combineShortcuts(holdShortcut, baseShortcut)
+        if controlId == "nextWindowShortcut" {
+            return combineShortcuts(Preferences.holdShortcut, baseShortcut)
         }
         return baseShortcut
     }
@@ -449,7 +230,7 @@ class ControlsTab {
     @objc static func arrowKeysEnabledCallback(_ sender: NSControl) {
         if (sender as! Switch).state == .on {
             if isClearArrowKeysSuccessful() {
-                arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0, nil) }
+                arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
             } else {
                 (sender as! Switch).state = .off
                 Preferences.set("arrowKeysEnabled", "false", false)
@@ -480,7 +261,7 @@ class ControlsTab {
     @objc static func vimKeysEnabledCallback(_ sender: NSControl) {
         if (sender as! Switch).state == .on {
             if isClearVimKeysSuccessful() {
-                vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1, nil) }
+                vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1) }
             } else {
                 (sender as! Switch).state = .off
                 Preferences.remove("vimKeysEnabled")
@@ -511,20 +292,13 @@ class ControlsTab {
         return true
     }
 
-    /// Human-readable label for the action bound to `id`, resolved purely from the model — the id's
-    /// shape plus `staticShortcutLabels` — NOT from `shortcutControls`. This is what lets the conflict
-    /// dialog name a shortcut that isn't currently displayed in the recycled editor (which keeps only
-    /// the on-screen shortcut in `shortcutControls`). Returns nil for ids with no known action.
-    ///
-    /// A numbered shortcut's hold and "and press" both belong to that shortcut's Trigger, so they
-    /// resolve to e.g. "Shortcut 2 - Trigger" — naming WHICH shortcut, since "Select next window"
-    /// alone doesn't disambiguate when several shortcuts exist.
+    /// Human-readable label for the action bound to `id`, resolved purely from the model — the id plus
+    /// `staticShortcutLabels` — NOT from `shortcutControls`, so the conflict dialog can name a shortcut
+    /// whose sheet was never built. Returns nil for ids with no known action.
     static func conflictLabel(_ id: String) -> String? {
         if arrowKeys.contains(id) { return NSLocalizedString("Arrow keys", comment: "") }
         if vimKeyActions.values.contains(id) { return NSLocalizedString("Vim keys", comment: "") }
-        if id.hasPrefix("holdShortcut") || id.hasPrefix("nextWindowShortcut") {
-            return shortcutTitle(Preferences.nameToIndex(id)) + " - " + ShortcutEditor.triggerLabel
-        }
+        if id == "holdShortcut" || id == "nextWindowShortcut" { return triggerLabel }
         return staticShortcutLabels[id]
     }
 
@@ -533,13 +307,11 @@ class ControlsTab {
     /// shortcut that may not be on screen, so it goes through `Preferences` (cached UserDefaults)
     /// rather than mutating a live recorder. If that recorder happens to be displayed, sync it too.
     ///
-    /// For a numbered shortcut's Trigger the hold can't stand alone, so "unassign" clears the "and
-    /// press" (nextWindowShortcut) part — e.g. ⌥+Tab becomes ⌥+(unassigned) — whether the conflict
-    /// was reported against the hold or the press.
+    /// The Trigger's hold can't stand alone, so "unassign" clears the "and press" (nextWindowShortcut)
+    /// part — e.g. ⌘+Tab becomes ⌘+(unassigned) — whether the conflict was reported against the hold or
+    /// the press.
     static func unassignShortcut(_ id: String) {
-        let keyToClear = (id.hasPrefix("holdShortcut") || id.hasPrefix("nextWindowShortcut"))
-            ? Preferences.indexToName("nextWindowShortcut", Preferences.nameToIndex(id))
-            : id
+        let keyToClear = (id == "holdShortcut" || id == "nextWindowShortcut") ? "nextWindowShortcut" : id
         Preferences.setShortcut(keyToClear, nil)
         shortcutControls[keyToClear]?.0.objectValue = nil
     }
@@ -580,13 +352,9 @@ class ControlsTab {
     }
 
     private static func applyShortcutPreference(_ controlId: String) {
-        if isShortcutPreferenceKey(controlId) && Preferences.nameToIndex(controlId) >= Preferences.shortcutCount {
-            removeShortcutIfExists(controlId)
-            return
-        }
-        if controlId.hasPrefix("holdShortcut") {
-            applyHoldShortcutPreference(controlId)
-            applyShortcutPreference(Preferences.indexToName("nextWindowShortcut", Preferences.nameToIndex(controlId)))
+        if controlId == "holdShortcut" {
+            applyHoldShortcutPreference()
+            applyShortcutPreference("nextWindowShortcut")
             return
         }
         guard let shortcut = combinedShortcut(controlId) else {
@@ -594,24 +362,22 @@ class ControlsTab {
             restrictModifiersOfHoldShortcut(controlId, [])
             return
         }
-        addShortcut(.down, controlId.hasPrefix("nextWindowShortcut") ? .global : .local, shortcut, controlId, nil)
+        addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, shortcut, controlId)
         restrictModifiersOfHoldShortcut(controlId, [shortcut.modifierFlags])
     }
 
-    private static func applyHoldShortcutPreference(_ controlId: String) {
-        let i = Preferences.nameToIndex(controlId)
-        guard let shortcut = Preferences.shortcut(controlId) else {
-            removeShortcutIfExists(controlId)
+    private static func applyHoldShortcutPreference() {
+        guard let shortcut = Preferences.holdShortcut else {
+            removeShortcutIfExists("holdShortcut")
             return
         }
-        addShortcut(.up, .global, shortcut, controlId, i)
+        addShortcut(.up, .global, shortcut, "holdShortcut")
     }
 
     private static func combinedShortcut(_ controlId: String) -> Shortcut? {
         guard let baseShortcut = Preferences.shortcut(controlId) else { return nil }
-        if controlId.starts(with: "nextWindowShortcut") {
-            let holdShortcut = Preferences.shortcut(Preferences.indexToName("holdShortcut", Preferences.nameToIndex(controlId)))
-            return combineShortcuts(holdShortcut, baseShortcut)
+        if controlId == "nextWindowShortcut" {
+            return combineShortcuts(Preferences.holdShortcut, baseShortcut)
         }
         return baseShortcut
     }
@@ -631,7 +397,7 @@ class ControlsTab {
             Preferences.set("arrowKeysEnabled", "false", false)
             return
         }
-        arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0, nil) }
+        arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
     }
 
     private static func hasArrowKeysConflictWithoutUi() -> Bool {
@@ -651,7 +417,7 @@ class ControlsTab {
             Preferences.set("vimKeysEnabled", "false", false)
             return
         }
-        vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1, nil) }
+        vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1) }
     }
 
     private static func hasVimKeysConflictWithoutUi() -> Bool {
@@ -665,17 +431,13 @@ class ControlsTab {
 
     // MARK: - Recorder lifecycle
 
-    private static func initializeShortcutRecorderState(_ index: Int) {
-        guard index < Preferences.shortcutCount else { return }
-        let holdControlId = Preferences.indexToName("holdShortcut", index)
-        let nextControlId = Preferences.indexToName("nextWindowShortcut", index)
-        if let holdShortcut = shortcutControls[holdControlId]?.0 {
-            holdShortcut.objectValue = Preferences.shortcut(holdControlId)
-            shortcutChangedCallback(holdShortcut)
-        }
-        if let nextWindowShortcut = shortcutControls[nextControlId]?.0 {
-            nextWindowShortcut.objectValue = Preferences.shortcut(nextControlId)
-            shortcutChangedCallback(nextWindowShortcut)
+    /// Both Trigger recorders exist only once the table is built; replaying their callbacks then applies
+    /// the cross-restriction (the press accepts the hold's modifiers) in both directions.
+    private static func initializeShortcutRecorderState() {
+        ["holdShortcut", "nextWindowShortcut"].forEach { controlId in
+            guard let control = shortcutControls[controlId]?.0 else { return }
+            control.objectValue = Preferences.shortcut(controlId)
+            shortcutChangedCallback(control)
         }
     }
 
