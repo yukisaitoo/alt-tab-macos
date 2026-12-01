@@ -58,6 +58,7 @@ class PreferencesEvents {
         switch key {
         case "menubarIconShown": applyMenubarPreferencesIfReady()
         case "startAtLogin": LoginItem.applyCurrentPreference()
+        case "dockPreviews": DockPreviews.applyPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()
         case let k where isOverrideKey(k) || isPerShortcutGroupingKey(k): App.resetPreferencesDependentComponents()
         default: break

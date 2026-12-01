@@ -18,6 +18,7 @@ class Preferences {
             "mouseHoverEnabled": "false",
             "cursorFollowFocus": CursorFollowFocus.never.indexAsString,
             "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
+            "dockPreviews": "true",
             "hideColoredCircles": "false",
             "windowDisplayDelay": "100",
             "appearanceSize": AppearanceSizePreference.medium.indexAsString,
@@ -84,6 +85,7 @@ class Preferences {
     static var mouseHoverEnabled: Bool { CachedUserDefaults.bool("mouseHoverEnabled") }
     static var cursorFollowFocus: CursorFollowFocus { CachedUserDefaults.macroPref("cursorFollowFocus", CursorFollowFocus.allCases) }
     static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
+    static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
     static var hideColoredCircles: Bool { CachedUserDefaults.bool("hideColoredCircles") }
     static var windowDisplayDelayInMs: Int { CachedUserDefaults.int("windowDisplayDelay") }
     static var windowDisplayDelay: DispatchTimeInterval { DispatchTimeInterval.milliseconds(windowDisplayDelayInMs) }

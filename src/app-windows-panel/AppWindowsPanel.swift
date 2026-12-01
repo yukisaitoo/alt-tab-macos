@@ -2,18 +2,16 @@ import Cocoa
 
 /// A floating panel listing one app's windows with live thumbnails (see `AppWindowsPanelSpecs.md`). It never
 /// activates AltTab or becomes key, so the app the user is in keeps focus. It is never shown together with the
-/// switcher: while a switcher session is open, `CursorEvents` swallows every click outside `TilesPanel`.
+/// switcher: while a switcher session is open, `CursorEvents` swallows every click outside `TilesPanel`. Hiding
+/// when the pointer leaves belongs to its trigger (`DockPreviews`).
 final class AppWindowsPanel: NSPanel {
     private(set) static var shared: AppWindowsPanel?
-    private static let leaveDelay = 0.25
     private let windowsView = AppWindowsView()
     private let repaintCoalescer = RepaintCoalescer()
     private var pid: pid_t?
     private var anchor = AppWindowsPanelAnchor.centered(screen: .zero)
     private var listedWindowIds = Set<CGWindowID>()
     private var clickMonitor: Any?
-    private var leaveWork: DispatchWorkItem?
-    private var mouseHasEntered = false
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -27,7 +25,6 @@ final class AppWindowsPanel: NSPanel {
         hasShadow = true
         contentView = windowsView
         windowsView.onFocus = { [weak self] in self?.dismiss() }
-        windowsView.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     // MARK: - Entry points
@@ -71,7 +68,6 @@ final class AppWindowsPanel: NSPanel {
     private func present(_ application: Application, _ anchor: AppWindowsPanelAnchor) {
         pid = application.pid
         self.anchor = anchor
-        mouseHasEntered = false
         let windows = refresh()
         guard self.pid != nil else { return }
         orderFrontRegardless()
@@ -83,10 +79,10 @@ final class AppWindowsPanel: NSPanel {
         guard pid != nil else { return }
         pid = nil
         listedWindowIds = []
-        leaveWork?.cancel()
         removeClickMonitor()
         orderOut(nil)
         windowsView.releaseImages()
+        DockPreviews.panelDidHide()
     }
 
     private func requestRefresh() {
@@ -96,7 +92,8 @@ final class AppWindowsPanel: NSPanel {
         }
     }
 
-    /// Re-reads the app's windows, redraws, and resizes the panel. Hides it once the app is gone.
+    /// Re-reads the app's windows, redraws, and resizes the panel. Hides it once the app is gone or has no window
+    /// left to list.
     @discardableResult
     private func refresh() -> [Window] {
         guard let pid, let application = Applications.list.first(where: { $0.pid == pid }) else {
@@ -106,6 +103,10 @@ final class AppWindowsPanel: NSPanel {
         let windows = AppWindowsSelection.select(Windows.list, pid: pid,
             currentSpaceOnly: Preferences.appWindowsPanelSpaces == .currentSpace,
             visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }
+        guard !windows.isEmpty else {
+            dismiss()
+            return []
+        }
         listedWindowIds = Set(windows.compactMap { $0.cgWindowId })
         Logger.debug { "app windows panel pid:\(pid) windows:\(windows.map { "\($0.title)\($0.isMinimized ? " (minimized)" : "")\($0.thumbnail == nil ? " (no thumbnail)" : "")" })" }
         let size = windowsView.update(application, windows, widthMax: screenFrame.width * AppWindowsPanelLayout.maxWidthRatio)
@@ -135,17 +136,5 @@ final class AppWindowsPanel: NSPanel {
         guard let clickMonitor else { return }
         NSEvent.removeMonitor(clickMonitor)
         self.clickMonitor = nil
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        mouseHasEntered = true
-        leaveWork?.cancel()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        guard mouseHasEntered else { return }
-        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
-        leaveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveDelay, execute: work)
     }
 }

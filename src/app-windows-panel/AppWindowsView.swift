@@ -31,15 +31,13 @@ final class AppWindowsView: NSView {
         fatalError("Class only supports programmatic initialization")
     }
 
-    /// Lays out the header and one tile per entry, and returns the size the panel should take. `windows` empty
-    /// means the app has no window to list: one tile shows its icon.
+    /// Lays out the header and one tile per window, and returns the size the panel should take.
     func update(_ application: Application, _ windows: [Window], widthMax: CGFloat) -> NSSize {
-        let entries: [Window?] = windows.isEmpty ? [nil] : windows
-        let thumbnailSizes = entries.map { AppWindowsPanelLayout.thumbnailSize(windowSize: $0?.isWindowlessApp == false ? $0?.size : nil) }
+        let thumbnailSizes = windows.map { AppWindowsPanelLayout.thumbnailSize(windowSize: $0.size) }
         let widths = thumbnailSizes.map { AppWindowsPanelLayout.tileWidth(thumbnailWidth: $0.width) }
         let grid = TileGridLayout.compute(TileGridLayout.Input(widths: widths, tileHeight: AppWindowsPanelLayout.tileHeight,
             widthMax: widthMax, padding: AppWindowsPanelLayout.gridPadding))
-        updateTiles(entries, application, widths, thumbnailSizes, grid)
+        updateTiles(windows, application, widths, thumbnailSizes, grid)
         let size = NSSize(width: max(grid.maxX, AppWindowsPanelLayout.minPanelWidth), height: AppWindowsPanelLayout.headerHeight + grid.maxY)
         updateHeader(application, size.width)
         frame.size = size
@@ -52,11 +50,11 @@ final class AppWindowsView: NSView {
         tiles.forEach { $0.releaseImage() }
     }
 
-    private func updateTiles(_ entries: [Window?], _ application: Application, _ widths: [CGFloat], _ thumbnailSizes: [CGSize], _ grid: TileGridLayout.Result) {
-        while tiles.count > entries.count { tiles.removeLast().removeFromSuperview() }
-        while tiles.count < entries.count { addTile() }
+    private func updateTiles(_ windows: [Window], _ application: Application, _ widths: [CGFloat], _ thumbnailSizes: [CGSize], _ grid: TileGridLayout.Result) {
+        while tiles.count > windows.count { tiles.removeLast().removeFromSuperview() }
+        while tiles.count < windows.count { addTile() }
         for (i, tile) in tiles.enumerated() {
-            tile.update(entries[i], application, width: widths[i], thumbnailSize: thumbnailSizes[i])
+            tile.update(windows[i], application, width: widths[i], thumbnailSize: thumbnailSizes[i])
             tile.frame.origin = NSPoint(x: grid.origins[i].x, y: AppWindowsPanelLayout.headerHeight + grid.origins[i].y)
         }
     }

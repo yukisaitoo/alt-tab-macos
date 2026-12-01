@@ -16,8 +16,8 @@ the switcher's handling of phantom windows, tabs and held tabs.
   current Space. Minimized windows are kept, because macOS doesn't reliably report a minimized window's Space.
 - Order: most recently focused first (`lastFocusOrder`), then creation order for ties. Minimized windows and a
   hidden app's windows go after the others, in the same order among themselves.
-- An app with no window is represented by its windowless placeholder; the placeholder is dropped as soon as
-  the app has a real window.
+- The windowless placeholder is never listed: an app with no window gets an empty list, and the panel shows
+  nothing for it.
 
 ## Test scenarios
 
@@ -48,5 +48,5 @@ Mirrors `AppWindowsSelectionTests.swift` 1:1.
 
 ### E. Windowless placeholder
 
-- **testPlaceholderShownWhenTheAppHasNoWindow** — an app with no window shows its placeholder.
+- **testWindowlessAppGivesNothing** — an app with only its placeholder gives an empty list.
 - **testPlaceholderDroppedWhenTheAppHasAWindow** — the placeholder is dropped when a real window exists.

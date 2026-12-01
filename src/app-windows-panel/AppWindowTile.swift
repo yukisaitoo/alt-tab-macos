@@ -11,7 +11,6 @@ final class AppWindowTile: NSView {
                            TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))]
     private var trackingArea: NSTrackingArea?
     private(set) var window_: Window?
-    private var application: Application!
     var onFocus: (() -> Void)?
 
     init() {
@@ -35,15 +34,12 @@ final class AppWindowTile: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// `window` is nil for an app the panel has no window for; the tile then shows the app's icon.
-    func update(_ window: Window?, _ application: Application, width: CGFloat, thumbnailSize: CGSize) {
+    func update(_ window: Window, _ application: Application, width: CGFloat, thumbnailSize: CGSize) {
         window_ = window
-        self.application = application
-        title.stringValue = window.map { $0.title.isEmpty ? (application.localizedName ?? "") : $0.title } ?? (application.localizedName ?? "")
+        title.stringValue = window.title.isEmpty ? (application.localizedName ?? "") : window.title
         updateThumbnail(window, application, thumbnailSize)
         buttons.forEach { $0.window_ = window }
-        let isDimmed = window.map { $0.isMinimized || application.isHidden } ?? application.isHidden
-        thumbnail.layer!.opacity = isDimmed ? Self.dimmedOpacity : 1
+        thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? Self.dimmedOpacity : 1
         layoutContent(width, thumbnailSize)
         refreshButtons()
     }
@@ -52,10 +48,10 @@ final class AppWindowTile: NSView {
         thumbnail.releaseImage()
     }
 
-    private func updateThumbnail(_ window: Window?, _ application: Application, _ size: CGSize) {
-        let hasWindowImage = window?.thumbnail != nil && window?.isWindowlessApp == false
-        thumbnail.imageLayer.contentsGravity = hasWindowImage ? .resize : .resizeAspect
-        if hasWindowImage, let image = window?.thumbnail {
+    /// The app's icon stands in until the window's first capture arrives.
+    private func updateThumbnail(_ window: Window, _ application: Application, _ size: CGSize) {
+        thumbnail.imageLayer.contentsGravity = window.thumbnail != nil ? .resize : .resizeAspect
+        if let image = window.thumbnail {
             thumbnail.updateContents(image, size)
         } else if let icon = application.icon {
             thumbnail.updateContents(.cgImage(icon), size)
@@ -114,7 +110,7 @@ final class AppWindowTile: NSView {
     }
 
     private func refreshButtons() {
-        guard let window = window_, !window.isWindowlessApp else {
+        guard let window = window_ else {
             buttons.forEach { $0.isHidden = true }
             return
         }
@@ -130,12 +126,8 @@ final class AppWindowTile: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        if let window = window_ {
-            window.focus()
-        } else {
-            application.runningApplication.activate(options: .activateAllWindows)
-        }
+        guard bounds.contains(convert(event.locationInWindow, from: nil)), let window = window_ else { return }
+        window.focus()
         onFocus?()
     }
 }

@@ -324,6 +324,10 @@
 		F0B7AE4303BB766ECE174680 /* AppWindowsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F094240071D971BE5F037BCB /* AppWindowsPanel.swift */; };
 		F00F28FC5F2E1AEB6088AD32 /* AppWindowsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0038CA2E41CBDDDF3705936 /* AppWindowsView.swift */; };
 		F0405A150FEDC804E0DF90B5 /* AppWindowTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F027F555284F605F52DAE9CA /* AppWindowTile.swift */; };
+		F0961A1DE3A28501CDC768B3 /* DockPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F069A4D7A733DED54AC50648 /* DockPreviews.swift */; };
+		F007BD1230C06BA41585FB25 /* DockPreviewsRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F055311963459D8E94EB8818 /* DockPreviewsRules.swift */; };
+		F082FE02BE97412DA9F9248F /* DockPreviewsRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F055311963459D8E94EB8818 /* DockPreviewsRules.swift */; };
+		F0D60966EAE6B4C876CBF02F /* DockPreviewsRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0416B7D85AC0DB0D92A71F3 /* DockPreviewsRulesTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -620,6 +624,9 @@
 		F094240071D971BE5F037BCB /* AppWindowsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsPanel.swift; sourceTree = "<group>"; };
 		F0038CA2E41CBDDDF3705936 /* AppWindowsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsView.swift; sourceTree = "<group>"; };
 		F027F555284F605F52DAE9CA /* AppWindowTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowTile.swift; sourceTree = "<group>"; };
+		F069A4D7A733DED54AC50648 /* DockPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockPreviews.swift; sourceTree = "<group>"; };
+		F055311963459D8E94EB8818 /* DockPreviewsRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockPreviewsRules.swift; sourceTree = "<group>"; };
+		F0416B7D85AC0DB0D92A71F3 /* DockPreviewsRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockPreviewsRulesTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1111,6 +1118,7 @@
 				D04BAD905546AA93E5117B0A /* Menubar.swift */,
 				5F7E57000000000000000001 /* _test-support */,
 				F03754801D0B64176A02C6A5 /* app-windows-panel */,
+				F0680F7476A7304A0952DF2B /* dock-previews */,
 			);
 			path = src;
 			sourceTree = "<group>";
@@ -1259,6 +1267,16 @@
 			path = "app-windows-panel";
 			sourceTree = "<group>";
 		};
+		F0680F7476A7304A0952DF2B /* dock-previews */ = {
+			isa = PBXGroup;
+			children = (
+				F069A4D7A733DED54AC50648 /* DockPreviews.swift */,
+				F055311963459D8E94EB8818 /* DockPreviewsRules.swift */,
+				F0416B7D85AC0DB0D92A71F3 /* DockPreviewsRulesTests.swift */,
+			);
+			path = "dock-previews";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -1359,6 +1377,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0D60966EAE6B4C876CBF02F /* DockPreviewsRulesTests.swift in Sources */,
+				F082FE02BE97412DA9F9248F /* DockPreviewsRules.swift in Sources */,
 				F0DA4CDA975F1C692868B708 /* AppWindowsSelectionTests.swift in Sources */,
 				F048E35EE77F6FD95EC59521 /* AppWindowsPanelLayoutTests.swift in Sources */,
 				F097A68C238E82C87F3EA74F /* AppWindowsSelection.swift in Sources */,
@@ -1495,6 +1515,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F007BD1230C06BA41585FB25 /* DockPreviewsRules.swift in Sources */,
+				F0961A1DE3A28501CDC768B3 /* DockPreviews.swift in Sources */,
 				F0405A150FEDC804E0DF90B5 /* AppWindowTile.swift in Sources */,
 				F00F28FC5F2E1AEB6088AD32 /* AppWindowsView.swift in Sources */,
 				F0B7AE4303BB766ECE174680 /* AppWindowsPanel.swift in Sources */,

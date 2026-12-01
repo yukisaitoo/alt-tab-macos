@@ -16,7 +16,16 @@ class GeneralTab {
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
         table.addRow(captureWindowsInBackground)
-        return TableGroupSetView(originalViews: [table, makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
+        return TableGroupSetView(originalViews: [table, makeDockPreviewsTable(), makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
+    }
+
+    private static func makeDockPreviewsTable() -> TableGroupView {
+        let table = TableGroupView(title: NSLocalizedString("Dock previews", comment: ""), width: SettingsWindow.contentWidth)
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Show previews when hovering Dock icons", comment: ""),
+            rightViews: [LabelAndControl.makeSwitch("dockPreviews")]))
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Windows from", comment: ""),
+            rightViews: [LabelAndControl.makeDropdown("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases)]))
+        return table
     }
 
     private static func makeTroubleshootingTable() -> TableGroupView {

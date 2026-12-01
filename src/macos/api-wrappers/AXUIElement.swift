@@ -139,6 +139,7 @@ extension AXUIElement {
             case kAXMainWindowAttribute: result.mainWindow = castSafely(value)
             case kAXCloseButtonAttribute: result.closeButton = castSafely(value)
             case kAXChildrenAttribute: result.children = castSafely(value)
+            case kAXSelectedChildrenAttribute: result.selectedChildren = castSafely(value)
             case kAXWindowsAttribute: result.windows = castSafely(value)
             case kAXPositionAttribute: result.position = castSafely(value)
             case kAXSizeAttribute: result.size = castSafely(value)
@@ -414,6 +415,7 @@ struct AXAttributes {
     var isFullscreen: Bool?
     var isMain: Bool?
     var children: [AXUIElement]?
+    var selectedChildren: [AXUIElement]?
     var focusedWindow: AXUIElement?
     var mainWindow: AXUIElement?
     var closeButton: AXUIElement?

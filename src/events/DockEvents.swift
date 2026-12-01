@@ -1,10 +1,16 @@
 import Cocoa
 
+/// The Dock's accessibility notifications: Mission Control states on the Dock itself, and hovers on its icon
+/// list for `DockPreviews`.
 class DockEvents {
     private static var axObserver: AXObserver?
     private static var axUiElement: AXUIElement?
     /// Set only for a process that passes `isDock`.
     private(set) static var dockPid: pid_t?
+    /// The Dock's icon list, once subscribed for hovers. The Dock can rebuild it; `checkHoverSubscription`
+    /// notices. Main thread.
+    private(set) static var list: AXUIElement?
+    private static var listGeneration = 0
 
     /// Any app can claim the Dock's bundle id; only the real one runs from this SIP-protected path.
     static func isDock(_ app: NSRunningApplication) -> Bool {
@@ -13,6 +19,7 @@ class DockEvents {
 
     static func observe(_ pid: pid_t) {
         dockPid = pid
+        list = nil
         axUiElement = AXUIElementCreateApplication(pid)
         AXObserverCreate(pid, handleEvent, &axObserver)
         // are we sure we always get a non-nil axObserver?
@@ -26,11 +33,51 @@ class DockEvents {
             }
         }
         CFRunLoopAddSource(BackgroundWork.missionControlThread.runLoop, AXObserverGetRunLoopSource(axObserver!), .commonModes)
+        DockPreviews.dockLaunched()
+    }
+
+    /// Finds the Dock's icon list and subscribes it to hover changes off main, then records it here. A retry
+    /// re-adding the notification gets `notificationAlreadyRegistered`, which counts as success.
+    static func subscribeHover() {
+        guard let dockPid, let axObserver else { return }
+        listGeneration += 1
+        let generation = listGeneration
+        AXCallScheduler.shared.schedule(key: "dock-hover-sub", context: "dock", pid: dockPid) {
+            guard let found = try currentList(dockPid),
+                  try found.subscribeToNotification(axObserver, kAXSelectedChildrenChangedNotification) else { return }
+            DispatchQueue.main.async {
+                guard generation == listGeneration else { return }
+                list = found
+            }
+        }
+    }
+
+    /// Subscribes again when the Dock's current list isn't the subscribed one: the Dock rebuilds it (display or
+    /// Dock-setting changes, wake), and the old one goes silent without an error.
+    static func checkHoverSubscription() {
+        guard let dockPid else { return }
+        let subscribed = list
+        AXCallScheduler.shared.schedule(key: "dock-hover-check", context: "dock", pid: dockPid) {
+            let current = (try? currentList(dockPid)) ?? nil
+            if let current, let subscribed, CFEqual(current, subscribed) { return }
+            DispatchQueue.main.async { subscribeHover() }
+        }
+    }
+
+    /// Off main. Dock → first `AXList` child (the icons; other children are the Dock's own surfaces).
+    static func currentList(_ dockPid: pid_t) throws -> AXUIElement? {
+        try AXUIElementCreateApplication(dockPid).attributes([kAXChildrenAttribute]).children?
+            .first { (try? $0.attributes([kAXRoleAttribute]))?.role == kAXListRole }
     }
 
     private static let handleEvent: AXObserverCallback = { _, _, notificationName, _ in
+        let name = notificationName as String
+        if name == kAXSelectedChildrenChangedNotification {
+            DispatchQueue.main.async { DockPreviews.dockHoverChanged() }
+            return
+        }
         Logger.debug { notificationName }
-        let state = MissionControlState(rawValue: notificationName as String)!
+        guard let state = MissionControlState(rawValue: name) else { return }
         MissionControl.setState(state)
     }
 }

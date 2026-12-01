@@ -79,8 +79,8 @@ final class AppWindowsSelectionTests: XCTestCase {
 
     // MARK: - E. Windowless placeholder
 
-    func testPlaceholderShownWhenTheAppHasNoWindow() {
-        XCTAssertEqual(select([item("placeholder", isWindowless: true, spaceIds: [])]), ["placeholder"])
+    func testWindowlessAppGivesNothing() {
+        XCTAssertEqual(select([item("placeholder", isWindowless: true, spaceIds: [])]), [])
     }
 
     func testPlaceholderDroppedWhenTheAppHasAWindow() {

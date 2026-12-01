@@ -4,7 +4,8 @@ import Cocoa
 /// `--benchmark snapshot <dir>`: opens the switcher for each shortcut, every Settings section, sheet,
 /// shortcut-editor tab, the per-app window panel, the windows the Troubleshooting buttons open and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
-/// contents such as window thumbnails and blur may come out blank.
+/// contents such as window thumbnails and blur may come out blank. Dock previews are checked end to end by
+/// moving the real pointer over the Dock (posted mouse moves, never clicks); it is parked mid-screen meanwhile.
 enum UiSnapshots {
     private static let settleDelay = 0.8
     private static var steps = [(name: String, run: () -> NSView?)]()
@@ -13,12 +14,15 @@ enum UiSnapshots {
     static func start(_ path: String) {
         directory = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        savedPointer = CGEvent(source: nil)?.location
+        movePointer(toCG: CGPoint(x: NSScreen.screens[0].frame.midX, y: NSScreen.screens[0].frame.midY))
         (0..<Preferences.shortcutCount).forEach { index in
             steps.append(("", { App.showUi(index); return nil }))
             steps.append(("switcher-\(index)", { TilesPanel.shared.contentView }))
             steps.append(("", { App.hideUi(); return nil }))
         }
         addAppWindowsPanelSteps()
+        addDockPreviewSteps()
         steps.append(("", { App.showSettingsWindow(); return nil }))
         for id in ["appearance", "controls", "general", "exceptions"] {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
@@ -81,6 +85,172 @@ enum UiSnapshots {
         if panel.isVisible { Logger.error { "snapshot: app windows panel still visible with the switcher open" } }
         if Windows.list.contains(where: { $0.cgWindowId == CGWindowID(panel.windowNumber) }) {
             Logger.error { "snapshot: app windows panel is listed as a switcher window" }
+        }
+    }
+
+    // MARK: - Dock previews
+
+    /// A running app's Dock item that has windows to list.
+    private struct DockTarget {
+        let pid: pid_t
+        let bundleId: String?
+        let name: String
+        let element: AXUIElement
+    }
+
+    private static var dockList: AXUIElement?
+    private static var dockTarget: DockTarget?
+    private static var dockNeighbour: DockTarget?
+    private static var savedPointer: CGPoint?
+    private static var panelVanished = false
+
+    /// Reveal the Dock, hover an app (Safari if it's there: it runs from a different path than its Dock URL),
+    /// check the panel and its place, move to a neighbouring app's icon, into the panel, then away.
+    private static func addDockPreviewSteps() {
+        steps.append(("", { pickDockTargets(); revealDock(); return nil }))
+        steps.append(("", { hoverDockTarget(); return nil }))
+        steps.append(("dock-hover", { checkDockHover() }))
+        steps.append(("", { glideToNeighbour(); return nil }))
+        steps.append(("", { checkNeighbourThenEnterPanel(); return nil }))
+        steps.append(("", { checkOpenThenLeave(); return nil }))
+        steps.append(("", { nil }))
+        steps.append(("", { checkClosedAfterLeaving(); return nil }))
+    }
+
+    /// Reads the Dock on main, which only this Debug check does.
+    private static func pickDockTargets() {
+        guard let dockPid = DockEvents.dockPid, let list = (try? DockEvents.currentList(dockPid)) ?? nil,
+              let items = (try? list.attributes([kAXChildrenAttribute]))?.children else {
+            Logger.error { "snapshot: Dock icon list not found" }
+            return
+        }
+        dockList = list
+        let candidates: [DockTarget] = items.compactMap { element in
+            guard let a = try? element.attributes([kAXSubroleAttribute, kAXIsApplicationRunningAttribute, kAXURLAttribute]),
+                  a.subrole == kAXApplicationDockItemSubrole, a.appIsRunning == true, let url = a.url,
+                  let bundleId = Bundle(url: url)?.bundleIdentifier,
+                  let application = Applications.list.first(where: { $0.bundleIdentifier == bundleId }),
+                  !AppWindowsSelection.select(Windows.list, pid: application.pid, currentSpaceOnly: Preferences.appWindowsPanelSpaces == .currentSpace,
+                      visibleSpaceIds: Spaces.visibleSpaces, state: { ($0.state, $0.application.state) }).isEmpty else { return nil }
+            return DockTarget(pid: application.pid, bundleId: bundleId, name: application.localizedName ?? bundleId, element: element)
+        }
+        guard let index = candidates.firstIndex(where: { $0.bundleId == "com.apple.Safari" }) ?? (candidates.isEmpty ? nil : 0) else {
+            Logger.error { "snapshot: no running app with windows in the Dock" }
+            return
+        }
+        dockTarget = candidates[index]
+        dockNeighbour = candidates.indices.contains(index + 1) ? candidates[index + 1] : (index > 0 ? candidates[index - 1] : nil)
+        Logger.info { "snapshot: Dock target \(candidates[index].name), neighbour \(dockNeighbour?.name ?? "none")" }
+    }
+
+    private static func revealDock() {
+        guard let target = dockTarget, let icon = axFrame(target.element) else { return }
+        DockPreviews.hoverNotificationCount = 0
+        let screen = NSScreen.screens[0].frame
+        switch expectedDockEdge {
+            case .left: movePointer(toCG: CGPoint(x: screen.minX, y: icon.midY))
+            case .right: movePointer(toCG: CGPoint(x: screen.maxX - 1, y: icon.midY))
+            case .bottom: movePointer(toCG: CGPoint(x: icon.midX, y: screen.maxY - 1))
+        }
+    }
+
+    private static func hoverDockTarget() {
+        guard let target = dockTarget else { return }
+        if let list = dockList, let listFrame = axFrame(list), !NSScreen.screens[0].frame.contains(CGPoint(x: listFrame.midX, y: listFrame.midY)) {
+            Logger.error { "snapshot: the Dock didn't reveal" }
+        }
+        guard let icon = axFrame(target.element) else { return }
+        glide(toCG: CGPoint(x: icon.midX, y: icon.midY))
+    }
+
+    private static func checkDockHover() -> NSView? {
+        guard let target = dockTarget, let axIcon = axFrame(target.element) else { return nil }
+        if DockPreviews.hoverNotificationCount == 0 { Logger.error { "snapshot: no Dock hover notification arrived" } }
+        guard let panel = AppWindowsPanel.shared, AppWindowsPanel.visiblePid == target.pid else {
+            Logger.error { "snapshot: no Dock preview for \(target.name)" }
+            return nil
+        }
+        let icon = DockPreviewsRules.cocoaRect(axFrame: axIcon, primaryScreenHeight: NSScreen.screens[0].frame.height)
+        let screen = NSScreen.withMouse() ?? NSScreen.screens[0]
+        let expected = AppWindowsPanelLayout.panelOrigin(panelSize: panel.frame.size,
+            anchor: .dockItem(item: icon, edge: expectedDockEdge, gap: DockPreviewsRules.gap, screen: screen.visibleFrame))
+        if abs(panel.frame.minX - expected.x) > 1 || abs(panel.frame.minY - expected.y) > 1 {
+            Logger.error { "snapshot: Dock preview at \(panel.frame.origin), expected \(expected) beside icon \(icon)" }
+        }
+        return panel.contentView
+    }
+
+    private static func glideToNeighbour() {
+        guard let neighbour = dockNeighbour, let icon = axFrame(neighbour.element) else { return }
+        panelVanished = false
+        for i in 1...8 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1 * Double(i)) {
+                if AppWindowsPanel.visiblePid == nil { panelVanished = true }
+            }
+        }
+        glide(toCG: CGPoint(x: icon.midX, y: icon.midY))
+    }
+
+    private static func checkNeighbourThenEnterPanel() {
+        if let neighbour = dockNeighbour {
+            if panelVanished { Logger.error { "snapshot: Dock preview disappeared while moving to the next icon" } }
+            if AppWindowsPanel.visiblePid != neighbour.pid { Logger.error { "snapshot: Dock preview didn't switch to \(neighbour.name)" } }
+        }
+        guard let panel = AppWindowsPanel.shared, panel.isVisible else { return }
+        glide(toCG: cgPoint(CGPoint(x: panel.frame.midX, y: panel.frame.midY)))
+    }
+
+    private static func checkOpenThenLeave() {
+        guard dockTarget != nil else { return }
+        if AppWindowsPanel.visiblePid == nil { Logger.error { "snapshot: Dock preview closed with the pointer inside it" } }
+        // away from the panel and the Dock, and clear of hot corners
+        let screen = NSScreen.screens[0].visibleFrame
+        let panel = AppWindowsPanel.shared?.frame.insetBy(dx: -20, dy: -20) ?? .zero
+        let spots = [CGPoint(x: screen.maxX - 150, y: screen.midY), CGPoint(x: screen.midX, y: screen.maxY - 150),
+                     CGPoint(x: screen.minX + 150, y: screen.maxY - 150), CGPoint(x: screen.maxX - 150, y: screen.maxY - 150)]
+        let away = spots.first { !panel.contains($0) } ?? spots[0]
+        movePointer(toCG: cgPoint(away))
+    }
+
+    private static func checkClosedAfterLeaving() {
+        guard dockTarget != nil else { return }
+        if AppWindowsPanel.visiblePid != nil { Logger.error { "snapshot: Dock preview still open after the pointer left" } }
+        if let list = dockList, let selected = (try? list.attributes([kAXSelectedChildrenAttribute]))?.selectedChildren, !selected.isEmpty {
+            Logger.warning { "snapshot: the Dock still reports a hovered icon after the pointer left" }
+        }
+        if let savedPointer { movePointer(toCG: savedPointer) }
+    }
+
+    private static var expectedDockEdge: DockEdge {
+        switch UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") {
+            case "left": return .left
+            case "right": return .right
+            default: return .bottom
+        }
+    }
+
+    /// Top-left screen coordinates, as accessibility and `CGEvent` use.
+    private static func axFrame(_ element: AXUIElement) -> CGRect? {
+        guard let a = try? element.attributes([kAXPositionAttribute, kAXSizeAttribute]), let position = a.position, let size = a.size else { return nil }
+        return CGRect(origin: position, size: size)
+    }
+
+    private static func cgPoint(_ cocoa: CGPoint) -> CGPoint {
+        CGPoint(x: cocoa.x, y: NSScreen.screens[0].frame.height - cocoa.y)
+    }
+
+    private static func movePointer(toCG point: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    /// Five moves over 0.2s, so the Dock's tracking sees the pointer travel.
+    private static func glide(toCG target: CGPoint) {
+        let start = CGEvent(source: nil)?.location ?? target
+        for i in 1...5 {
+            let t = CGFloat(i) / 5
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(i)) {
+                movePointer(toCG: CGPoint(x: start.x + (target.x - start.x) * t, y: start.y + (target.y - start.y) * t))
+            }
         }
     }
 
