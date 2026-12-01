@@ -108,22 +108,15 @@ final class LocalizedIllustrationTests: XCTestCase {
         XCTAssertThrowsError(try IllustrationDrawer(directory: resources.appendingPathComponent("missing")))
     }
 
-    func testEveryIllustrationStringHasATranslationInEverySupportedLanguage() throws {
+    /// English only: the app ships no string table, so each slot shows its English source text.
+    func testEveryIllustrationStringFitsItsSlot() throws {
         let drawer = try IllustrationDrawer(directory: resources)
-        let languages = try FileManager.default.contentsOfDirectory(at: resources.deletingLastPathComponent()
-            .appendingPathComponent("l10n"), includingPropertiesForKeys: nil).filter { $0.pathExtension == "lproj" }
-        XCTAssertEqual(languages.count, 1) // English only
-        for language in languages {
-            let data = try Data(contentsOf: language.appendingPathComponent("Localizable.strings"))
-            let strings = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
-            for node in drawer.archive.nodes where node.localization != nil {
-                let english = try XCTUnwrap(node.text)
-                let value = try XCTUnwrap(strings[english], "\(language.lastPathComponent): \(english)")
-                XCTAssertFalse(value.isEmpty, english)
-                let fitted = IllustrationDrawer.fit(value, size: node.fontSize!, minimum: node.minimumSize,
-                    maximum: node.maxWidth, bold: node.bold == true)
-                XCTAssertEqual(fitted.text, value, "\(language.lastPathComponent): \(english)")
-            }
+        for node in drawer.archive.nodes where node.localization != nil {
+            let english = try XCTUnwrap(node.text)
+            XCTAssertFalse(english.isEmpty)
+            let fitted = IllustrationDrawer.fit(english, size: node.fontSize!, minimum: node.minimumSize,
+                maximum: node.maxWidth, bold: node.bold == true)
+            XCTAssertEqual(fitted.text, english)
         }
     }
 

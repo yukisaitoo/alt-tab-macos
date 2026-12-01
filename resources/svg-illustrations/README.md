@@ -13,8 +13,6 @@ The app targets macOS 12.0 and draws illustrations using public Core Graphics an
 
 The drawer reuses shared paths, gradients, JPEGs and prepared text. Localization and RTL remain runtime choices, with no per-locale artwork files.
 
-The existing `scripts/l10n/extract_l10n_strings.sh` workflow also extracts SVG defaults through `svg_strings.py`. It feeds temporary source into genstrings; no duplicate English catalog or locale-specific SVG is shipped.
-
 ## Optimization
 
 Run `npx --yes svgo@4.1.0 --config scripts/assets/svgo.config.mjs -f resources/svg-illustrations` after editing. The configuration preserves the text attributes and grouping used by localization and RTL positioning. Do not replace it with the default preset: inherited fonts or transformed clipping groups can change native rendering. Stable localization IDs live in `data-i18n`; internal SVG reference IDs may be shortened.

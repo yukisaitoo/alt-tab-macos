@@ -3,8 +3,8 @@
 Each illustration is one self-contained SVG, including English text, fonts, positions,
 alignment, clipping, and optional `data-max-width` / `data-min-font-size` fit rules.
 `data-i18n` is a stable text identifier. The build-time compiler preserves it in shared drawing
-instructions. The app resolves the default English value through its string table; tests can
-supply strings by identifier. No translated asset copies or native text overlays are required.
+instructions. The app ships no string table (English only), so the lookup falls back to the English
+source text; tests can supply strings by identifier. No translated asset copies or native text overlays are required.
 Embedded JPEG window content is allowed; frames, icons, switchers, and text remain vector artwork.
 
 Repeated images and geometry are shared through local definitions and references within
@@ -49,6 +49,5 @@ afterward. English example titles fit at their authored font sizes without trunc
 Illustrations are decorative and excluded from the accessibility tree. Their surrounding headings,
 instructions and interactive controls provide the meaning without narrating example window content.
 
-Every example string has an entry in the shipped language table (English only) and fits its
-text slot without truncation. The coverage test reads the language table and checks every
-compiled text node.
+Every example string fits its text slot without truncation. The coverage test checks every
+compiled text node's English text.

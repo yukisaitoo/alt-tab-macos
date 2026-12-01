@@ -141,7 +141,8 @@ Built in `src/dock-previews/` (`DockPreviews.swift`, the main-thread controller;
 - **Empty means nothing:** the panel no longer shows a windowless app's icon tile; an app with nothing to list gets no panel. The owner confirmed step 3 shows nothing above a windowless app either.
 - **Settings:** General → "Dock previews": "Show previews when hovering Dock icons" (`dockPreviews`, on by default) and "Windows from" (`appWindowsPanelSpaces`).
 - **Owner decisions:** 0.2s delay like DockDoor; no preview for apps without windows; on by default; the snapshot check never clicks (too intrusive).
-- **Follow-ups not done:** keeping an auto-hidden Dock revealed while the panel is open (DockDoor's `keepDockRevealed`: a listen-only tap on the Dock's mouse-exit events posting synthetic moves, released on every hide path; the owner wanted it only if simple, and it isn't); picking the right instance when one app runs twice (DockDoor's `findDockItemInstanceIndex`; today the first instance wins); `DockEvents.observe` overwrites its statics on a Dock restart without removing the old run-loop source (pre-existing).
+- **Dropped:** keeping an auto-hidden Dock revealed while the panel is open (DockDoor's `keepDockRevealed`). The owner doesn't mind the Dock sliding away (2026-11-30).
+- **Follow-ups not done:** picking the right instance when one app runs as two separate processes, each with its own Dock icon (DockDoor's `findDockItemInstanceIndex`; today the first instance wins; a tab dragged into its own window is the same process and is fine); `DockEvents.observe` overwrites its statics on a Dock restart without removing the old run-loop source (pre-existing).
 
 The notes used to plan it:
 
@@ -176,7 +177,6 @@ DockDoor's own Cmd+Tab feature overlays the *system* switcher by reading the Doc
 - `src/coverage.md` predates the removals (regenerate with the `coverage-explore` skill).
 - `src/MainMenu.swift` builds a standard main menu (Preferences… ⌘,, Find…, Print…) that is never visible because AltTab is an agent app (`LSUIElement`); it exists for key equivalents such as copy/paste in Settings text fields. Left as is; its labels keep their "…".
 - The Debug build folder can keep stale JPEGs in `AltTab.app/Contents/Resources/native-illustrations` after illustrations are removed (the folder copy doesn't delete). Harmless; a clean build drops them.
-- `resources/l10n/en.lproj/Localizable.strings` still holds strings only the deleted illustrations and features used (`scripts/l10n/extract_l10n_strings.sh` rebuilds it; needs `genstrings`). Harmless.
 - Don't rename the app or change its icon (the owner's decision).
 
 ## State of the fork
@@ -197,7 +197,7 @@ Everything that only served upstream's releases, its paid tier, or features the 
 - **About's Usage section** and `UsageStats`, the summon counter behind it (its own `<bundle id>.usage` defaults suite).
 - **Settings export/import.**
 - **Preferences history:** `PreferencesMigrations`. `Preferences.initialize` records `preferencesVersion` and the fresh-install flag (`Preferences.isFreshInstall`, read by the first-launch welcome popover).
-- **Translations:** English only; the language picker is gone.
+- **Translations:** English only; the language picker is gone. No string table ships (2026-11-30): every entry in `en.lproj/Localizable.strings` equalled its key, and `NSLocalizedString` falls back to the key, so the file, the top-level extraction copy and `scripts/l10n/` were deleted. `en.lproj/InfoPlist.strings` stays (the copyright line, and it keeps English as the bundle's localization).
 - **Switcher features:** search (with search-on-release, the search shortcut, the discovery hint), window preview (and the full-resolution capture path it needed), drag-and-drop onto tiles, the App Icons and Titles styles, Auto size, the trackpad trigger, extra shortcuts (+/- buttons), menubar icon variants. Thumbnails is the only style. `CursorEvents` still lets through the mouse-up of a drag that started in another app before the switcher showed (#5350).
 - **Settings simplified:** General has Start at login, Menubar icon on/off, Capture windows in the background, and a Troubleshooting box (Permissions: Check, Debug logs: Show, All settings: a red Reset that asks for confirmation, then restarts). The sidebar's "Quit AltTab" is red. No button or menu label ends in "…" (the owner's preference). The permissions window has no Quit button; Cmd-W before the permissions pass quits. Appearance has Size (Small/Medium/Large), Theme, After keys are released (Focus/Hold), Customize more, Multiple screens, Animations. Controls lists the two shortcuts. The menubar menu has Settings, About, Quit, none with a keyboard shortcut (the hidden main menu in `MainMenu.swift` keeps ⌘Q so it quits while Settings is in front; the owner wants that). Any click on the menubar icon opens the menu (`statusItem.menu` is assigned); nothing opens the switcher from the icon. Opening the app again while it runs shows Settings (`applicationShouldHandleReopen`). Per-shortcut settings exist for exactly the two shortcuts (`Preferences.shortcutCount`); there is no `maxShortcutCount`. Settings export/import was removed (the owner never uses it). The "Screen Recording missing" menubar callout shows whenever the permission is off. The About window links to the upstream source ("Based on AltTab").
 - **Kept on purpose:** the Exceptions list, the welcome popover and permissions window, window tracking.
@@ -233,7 +233,7 @@ Everything that only served upstream's releases, its paid tier, or features the 
 ## Still open
 
 Hardening, from the security review:
-- **Library validation is disabled** in `alt_tab_macos.entitlements`. Whether it can be re-enabled with a self-signed certificate is untested.
+- **Library validation is on** (2026-11-30): `com.apple.security.cs.disable-library-validation` was removed from `alt_tab_macos.entitlements`. Both builds link only system libraries (ShortcutRecorder is static; no `Contents/Frameworks`), and the only `dlopen` targets are Apple frameworks, so nothing needs the exemption. The Debug and the installed Release build both launched with it on. Don't add a dynamic framework without signing it with the same certificate.
 - **The signing key** can be used by any process of this user if "Always Allow" was chosen in the keychain prompt.
 - **Low-severity findings, fixed (2026-11-29):** the Dock must also run from `/System/Library/CoreServices/Dock.app` (`DockEvents.isDock`, and `DockEvents.dockPid` is the one Dock pid; step 2 should use it); a "screen locked" notification is confirmed with `CGSessionCopyCurrentDictionary` (unlock stays trusted on purpose); `SwitcherSession.isActive` is a stored flag so off-main readers never touch `current`; `kAXTrustedCheckOptionPrompt` is unretained.
 
