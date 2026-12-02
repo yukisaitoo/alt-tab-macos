@@ -2,9 +2,9 @@ import Cocoa
 import UniformTypeIdentifiers
 
 class ExceptionsTab {
-    private static let sidebarWidth = CGFloat(280)
-    private static let rowHeight = CGFloat(56)
-    private static let iconSize = CGFloat(40)
+    private static let sidebarWidth = CGFloat(220)
+    private static let rowHeight = CGFloat(38)
+    private static let iconSize = CGFloat(24)
     private static let minContainerHeight = CGFloat(470)
     private static let sidebarHorizontalPadding = TableGroupView.padding
     private static let editorTopBottomPadding = TableGroupView.padding

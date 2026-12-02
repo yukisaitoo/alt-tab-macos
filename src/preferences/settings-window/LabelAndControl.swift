@@ -17,10 +17,13 @@ class LabelAndControl: NSObject {
         return views
     }
 
-    static func makeSwitch(_ rawName: String, extraAction: ActionClosure? = nil) -> Switch {
-        let button = Switch(CachedUserDefaults.bool(rawName))
-        _ = setupControl(button, rawName, extraAction: extraAction)
-        return button
+    /// Setting `state` in code doesn't send the action, so code that flips a switch saves the value itself.
+    static func makeSwitch(_ rawName: String, extraAction: ActionClosure? = nil) -> NSSwitch {
+        let control = NSSwitch()
+        control.controlSize = .mini
+        control.state = CachedUserDefaults.bool(rawName) ? .on : .off
+        _ = setupControl(control, rawName, extraAction: extraAction)
+        return control
     }
 
     static func dropdown_(_ rawName: String, _ macroPreferences: [MacroPreference]) -> NSPopUpButton {
@@ -198,6 +201,8 @@ class LabelAndControl: NSObject {
             } else {
                 return String((control as! NSButton).state == NSButton.StateValue.on)
             }
+        } else if let control = control as? NSSwitch {
+            return String(control.state == .on)
         } else if control is NSSegmentedControl {
             return String((control as! NSSegmentedControl).selectedSegment)
         } else {

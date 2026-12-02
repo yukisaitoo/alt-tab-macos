@@ -47,7 +47,6 @@ func caTransaction(_ body: () -> Void) {
 // compile. The tests never inspect these values, only that they resolve.
 extension NSColor {
     class var systemAccentColor: NSColor { .controlAccentColor }
-    class var tableSeparatorColor: NSColor { .gridColor }
     class var tableHoverColor: NSColor { .selectedControlColor }
 }
 

@@ -7,8 +7,7 @@ func sidebarSeparatorView() -> NSBox {
     return separator
 }
 
-/// Builds the [sidebar | 1px separator | editor] horizontal chassis shared by ExceptionsTab and
-/// ControlsTab. Callers are responsible for pinning a fixed width on `sidebar` and `editor`.
+/// Builds the [sidebar | 1px separator | editor] horizontal chassis of the Exceptions page. Callers are responsible for pinning a fixed width on `sidebar` and `editor`.
 /// Sidebar and editor heights are tied (`sidebar.height == editor.height`), and the content is
 /// pinned to all four edges of the returned `SidebarListContainer`.
 func makeSidebarEditorContainer(sidebar: NSView, editor: NSView, minHeight: CGFloat? = nil) -> SidebarListContainer {
@@ -114,7 +113,6 @@ class SidebarListRow: ClickHoverStackView {
     private let titleLabel = DynamicColorTextField(labelWithString: "")
     private let titleRow = NSStackView()
     private let summaryLabel = DynamicColorTextField(labelWithString: "")
-    private let chevronLabel = DynamicColorTextField(labelWithString: "›")
     private let textColumn = NSStackView()
     private var isSelectedRow = false
     private var isHoveredRow = false
@@ -143,14 +141,10 @@ class SidebarListRow: ClickHoverStackView {
         summaryLabel.font = NSFont.systemFont(ofSize: 11)
         summaryLabel.lineBreakMode = .byTruncatingTail
         summaryLabel.cell?.usesSingleLineMode = true
-        chevronLabel.font = NSFont.systemFont(ofSize: 22)
-        chevronLabel.setContentHuggingPriority(.required, for: .horizontal)
-        chevronLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.colorProvider = { [weak self] in self?.textColor(for: .title) ?? .labelColor }
         summaryLabel.colorProvider = { [weak self] in self?.textColor(for: .summary) ?? .secondaryLabelColor }
-        chevronLabel.colorProvider = { [weak self] in self?.textColor(for: .chevron) ?? .secondaryLabelColor }
         titleRow.orientation = .horizontal
         titleRow.alignment = .centerY
         titleRow.spacing = 6
@@ -161,11 +155,9 @@ class SidebarListRow: ClickHoverStackView {
         addArrangedSubview(iconView)
         addArrangedSubview(textColumn)
         addArrangedSubview(spacer)
-        addArrangedSubview(chevronLabel)
         iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TableGroupView.padding).isActive = true
         textColumn.leadingAnchor.constraint(greaterThanOrEqualTo: iconView.trailingAnchor, constant: 8).isActive = true
-        textColumn.trailingAnchor.constraint(lessThanOrEqualTo: chevronLabel.leadingAnchor, constant: -8).isActive = true
-        chevronLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TableGroupView.padding).isActive = true
+        textColumn.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -TableGroupView.padding).isActive = true
         updateStyle()
     }
 
@@ -173,10 +165,8 @@ class SidebarListRow: ClickHoverStackView {
         fatalError("Class only supports programmatic initialization")
     }
 
-    // The whole row is clickable. Without these overrides, clicks land on the inner labels
-    // (NSTextField labels default to mouseDownCanMoveWindow = true), which lets
-    // SettingsWindow.isMovableByWindowBackground drag the window from the row. Children are
-    // display-only labels with no own click handling, so claiming the hit at the row is safe.
+    // The whole row is clickable: claiming the hit at the row keeps clicks off the inner labels, which are
+    // display-only and would otherwise let a press drag the window (`mouseDownCanMoveWindow`).
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -242,7 +232,7 @@ class SidebarListRow: ClickHoverStackView {
 
     private var isWindowKey: Bool { window?.isKeyWindow ?? false }
 
-    private enum LabelRole { case title, summary, chevron }
+    private enum LabelRole { case title, summary }
 
     /// We have to branch on `isWindowKey` ourselves because `layer.backgroundColor` takes a
     /// `CGColor`, which freezes the semantic NSColor at the moment of assignment — it doesn't
@@ -258,7 +248,7 @@ class SidebarListRow: ClickHoverStackView {
         }
         switch role {
             case .title: return .labelColor
-            case .summary, .chevron: return .secondaryLabelColor
+            case .summary: return .secondaryLabelColor
         }
     }
 
@@ -283,6 +273,5 @@ class SidebarListRow: ClickHoverStackView {
         withDrawingAppearance { layer?.backgroundColor = backgroundColor.cgColor }
         titleLabel.needsDisplay = true
         summaryLabel.needsDisplay = true
-        chevronLabel.needsDisplay = true
     }
 }

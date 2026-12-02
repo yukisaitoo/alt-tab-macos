@@ -271,8 +271,8 @@ class TableGroupView: ClickHoverStackView {
         }
         if let subTitle {
             subTitleLabel.stringValue = subTitle
-            subTitleLabel.font = NSFont.systemFont(ofSize: 12)
-            subTitleLabel.textColor = .gray
+            subTitleLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            subTitleLabel.textColor = .secondaryLabelColor
             subTitleLabel.alignment = .natural
             subTitleLabel.lineBreakMode = .byWordWrapping
             subTitleLabel.maximumNumberOfLines = 0
@@ -498,8 +498,8 @@ class TableGroupView: ClickHoverStackView {
 
     private func createSubLabel(with text: String) -> NSTextField {
         let subLabel = NSTextField(wrappingLabelWithString: text)
-        subLabel.font = NSFont.systemFont(ofSize: 12)
-        subLabel.textColor = .gray
+        subLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        subLabel.textColor = .secondaryLabelColor
         subLabel.isSelectable = false
         subLabel.alignment = .left
         subLabel.lineBreakMode = .byWordWrapping

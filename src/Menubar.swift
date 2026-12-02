@@ -11,7 +11,7 @@ class Menubar {
         create: makeStatusItem, update: loadPreferredIcon, observeRemoval: observeRemovalFromMenubar,
         remove: removeStatusItem, onUserRemoval: {
             Preferences.set("menubarIconShown", "false")
-            GeneralTab.menuIconShownToggle?.setSilently(.off)
+            GeneralTab.menuIconShownToggle?.state = .off
         })
 
     @discardableResult

@@ -3,26 +3,8 @@ import Cocoa
 class SheetWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 
-    class WindowContentView: NSStackView {
-        var separator: NSView!
-
-        init(_ separator: NSView) {
-            super.init(frame: .zero)
-            self.separator = separator
-        }
-
-        required init?(coder: NSCoder) {
-            fatalError("Class only supports programmatic initialization")
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            super.draw(dirtyRect)
-            separator.layer?.backgroundColor = NSColor.tableSeparatorColor.cgColor
-        }
-    }
-
     static let width = CGFloat(500)
-    let separator = NSView()
+    private let separator = NSBox()
     var doneButton: NSButton!
 
     convenience init() {
@@ -33,7 +15,7 @@ class SheetWindow: NSWindow {
 
     func setupView() {
         let contentView = makeContentView()
-        let view = WindowContentView(separator)
+        let view = NSStackView()
         view.orientation = .vertical
         view.alignment = .centerX
         view.spacing = TableGroupSetView.spacing
@@ -41,12 +23,11 @@ class SheetWindow: NSWindow {
         contentView.topAnchor.constraint(equalTo: view.topAnchor, constant: TableGroupSetView.padding).isActive = true
         contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -TableGroupSetView.padding).isActive = true
         contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: TableGroupSetView.padding).isActive = true
+        separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
-        separator.wantsLayer = true
-        separator.layer?.backgroundColor = NSColor.tableSeparatorColor.cgColor
+        separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
         view.addArrangedSubview(separator)
         separator.widthAnchor.constraint(equalToConstant: SheetWindow.width + TableGroupSetView.leftRightPadding).isActive = true
-        separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
         separator.topAnchor.constraint(equalTo: contentView.bottomAnchor, constant: TableGroupSetView.padding).isActive = true
         view.addArrangedSubview(doneButton)
         doneButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -TableGroupSetView.padding).isActive = true
@@ -58,12 +39,13 @@ class SheetWindow: NSWindow {
         return NSView()
     }
 
+    /// The Return key makes it the default button, which macOS draws prominent on its own.
     private func makeDoneButton() {
         doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(cancel))
         doneButton.keyEquivalent = "\r"
         doneButton.translatesAutoresizingMaskIntoConstraints = false
-        doneButton.widthAnchor.constraint(equalToConstant: 70).isActive = true
-        doneButton.bezelColor = NSColor.controlAccentColor
+        doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
+        doneButton.setContentHuggingPriority(.required, for: .horizontal)
     }
 
     // allow to close with the escape key

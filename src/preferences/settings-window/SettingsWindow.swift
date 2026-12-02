@@ -3,7 +3,8 @@ import Cocoa
 private struct SettingsSectionDefinition {
     let id: String
     let title: String
-    let symbol: Symbols
+    let symbolName: String
+    let color: NSColor
     let builder: () -> NSView
 }
 
@@ -11,85 +12,52 @@ private final class SettingsSection {
     let id: String
     let title: String
     let icon: NSImage
-    let container: NSView
-    let anchor: NSView
-    let interSectionSpacingConstraint: NSLayoutConstraint
-    let bottomSpacingConstraint: NSLayoutConstraint
-    let titleTopConstraint: NSLayoutConstraint
+    /// The page shown in the content pane while this section is selected.
+    let page: NSView
 
-    init(_ id: String,
-         _ title: String,
-         _ icon: NSImage,
-         _ container: NSView,
-         _ anchor: NSView,
-         _ interSectionSpacingConstraint: NSLayoutConstraint,
-         _ bottomSpacingConstraint: NSLayoutConstraint,
-         _ titleTopConstraint: NSLayoutConstraint) {
+    init(_ id: String, _ title: String, _ icon: NSImage, _ page: NSView) {
         self.id = id
         self.title = title
         self.icon = icon
-        self.container = container
-        self.anchor = anchor
-        self.interSectionSpacingConstraint = interSectionSpacingConstraint
-        self.bottomSpacingConstraint = bottomSpacingConstraint
-        self.titleTopConstraint = titleTopConstraint
+        self.page = page
     }
 }
 
+/// A standard source-list cell: AppKit styles the title for the selection through `textField`; the icon is a
+/// coloured badge that stays as drawn.
 private final class SettingsSidebarCellView: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier(rawValue: "SettingsSidebarCell")
-    private let iconView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
-
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { refreshStyle() }
-    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        setupView()
+        let icon = NSImageView()
+        let title = NSTextField(labelWithString: "")
+        title.font = .systemFont(ofSize: NSFont.systemFontSize)
+        title.lineBreakMode = .byTruncatingTail
+        [icon, title].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
+        imageView = icon
+        textField = title
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsWindow.sidebarItemContentInset),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: SettingsWindow.sidebarIconSize),
+            icon.heightAnchor.constraint(equalToConstant: SettingsWindow.sidebarIconSize),
+            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -SettingsWindow.sidebarItemContentInset),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("Class only supports programmatic initialization")
     }
 
-    private func setupView() {
-        iconView.imageScaling = .scaleProportionallyDown
-        iconView.setContentHuggingPriority(.required, for: .horizontal)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
-        addSubview(titleLabel)
-        // Standard `NSTableCellView` layout for an `NSTableView.style = .sourceList` sidebar:
-        // a small leading inset, an icon, a fixed gap, then the title label. AppKit handles the
-        // selection highlight pill and the sidebar material/background.
-        NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsWindow.sidebarItemContentInset),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 22),
-            iconView.heightAnchor.constraint(equalToConstant: 22),
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -SettingsWindow.sidebarItemContentInset),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        refreshStyle()
-    }
-
     func configure(_ section: SettingsSection) {
-        titleLabel.stringValue = section.title
-        iconView.image = section.icon
-        iconView.image?.isTemplate = true
-        refreshStyle()
-    }
-
-    private func refreshStyle() {
-        let selected = backgroundStyle == .emphasized
-        titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
-        titleLabel.textColor = selected ? .white : .labelColor
-        iconView.contentTintColor = selected ? .white : .secondaryLabelColor
+        textField?.stringValue = section.title
+        imageView?.image = section.icon
     }
 }
 
@@ -104,37 +72,20 @@ private final class SidebarTableView: NSTableView {
     }
 }
 
+/// Laid out like System Settings: a sidebar of sections, one page per section, the section's name as the window
+/// title in the toolbar (see `SettingsWindowSpecs.md`).
 class SettingsWindow: NSWindow {
-    static let contentWidth = CGFloat(710)
-    /// Horizontal margin inside each section between the section's container and the
-    /// TableGroupView's rounded background, so the gray-bg blocks "float" inside the section
-    /// rather than extend edge-to-edge. The window width includes 2× this on top of the regular
-    /// `contentWidth`, so TGVs keep their natural width and gain a visible gutter on each side.
-    static let sectionContentHorizontalMargin = CGFloat(15)
-    static let sidebarWidth = max(175, makeQuitButton().intrinsicContentSize.width.rounded(.up) + 2 * sidebarHorizontalPadding)
-    /// Outer left pad between the splitview divider and the TableGroupView background. Kept
-    /// symmetric with `contentTrailingPadding` so the visible TGV "shoulders" match on both sides.
-    private static let contentHorizontalPadding = CGFloat(5)
-    /// Trailing pad between the TableGroupView and the window edge. The visible gap from the
-    /// right-most control to the window edge is `contentTrailingPadding + TableGroupView.padding`
-    /// (= 5 + 10 = 15pt), since `TableGroupView` adds ~10pt of internal padding on the right of
-    /// each row's content.
-    private static let contentTrailingPadding = CGFloat(5)
-    private static let contentTopPadding = CGFloat(0)
-    private static let topSectionTitlePadding = CGFloat(20)
-    private static let contentBottomPadding = CGFloat(20)
-    static let sectionTitleSpacing = CGFloat(10)
-    private static let sectionInterSectionSpacing = CGFloat(15)
-    private static let sectionBottomSpacing = CGFloat(30) - sectionInterSectionSpacing
-    private static let sectionScrollTopPadding = CGFloat(20)
-    private static let sectionSelectionTriggerRatioWhenScrollingDown = CGFloat(0.4)
-    private static let sectionSelectionTriggerRatioWhenScrollingUp = CGFloat(0.6)
-    private static let sectionSelectionDirectionDeltaThreshold = CGFloat(0.25)
+    static let contentWidth = CGFloat(600)
+    /// Gutter between a page's edges and its grouped tables.
+    static let sectionContentHorizontalMargin = CGFloat(20)
+    static let sidebarWidth = max(185, makeQuitButton().intrinsicContentSize.width.rounded(.up) + 2 * sidebarHorizontalPadding)
+    private static let pageTopPadding = CGFloat(0)
+    private static let pageBottomPadding = CGFloat(20)
     private static let minWindowHeight = CGFloat(400)
     private static let defaultWindowHeight = CGFloat(600)
-    private static let sidebarTopInset = CGFloat(40)
-    private static let logoIconSize = NSSize(width: 48, height: 48)
+    private static let logoIconSize = NSSize(width: 32, height: 32)
     static let sidebarHorizontalPadding = CGFloat(10)
+    static let sidebarIconSize = CGFloat(20)
     /// Padding inside the row's cell view between the cell's leading edge and the icon.
     /// `NSTableView.style = .sourceList` already inserts the cell content into its rounded
     /// highlight pill, so we only add a small visual breathing-room here.
@@ -149,28 +100,13 @@ class SettingsWindow: NSWindow {
     private let sidebarScrollView = NSScrollView()
     private let sidebarTableView = SidebarTableView()
     private let rightScrollView = NSScrollView()
-    private let sectionsDocumentView = SettingsFlippedView(frame: .zero)
-    private let sectionsStack = NSStackView()
     private let quitButton = SettingsWindow.makeQuitButton()
     private var sections = [SettingsSection]()
     private var selectedSectionId: String?
-    private var sectionsStackBottomConstraint: NSLayoutConstraint!
     private var liveResizeOriginX: CGFloat?
-    private var sectionSelectionTriggerRatio = SettingsWindow.sectionSelectionTriggerRatioWhenScrollingDown
-    private var lastContentScrollY: CGFloat?
-    private var isProgrammaticScrollInProgress = false
 
     convenience init() {
-        // Leading pad is the title-to-divider gap; trailing pad is the card-outer-edge-to-window
-        // gap. They're intentionally asymmetric because `TableGroupView`'s ~10pt internal padding
-        // already adds a visual gap on the right — so the visible content sits roughly the same
-        // distance from the window edge as the title sits from the divider.
-        // Window width = sidebar + content + outer paddings + section's horizontal margins on
-        // both sides. The section margins give TableGroupViews (gray-bg blocks) a visible gutter
-        // on each side; without that extra width, narrower content (e.g. a TGV using
-        // `contentWidth`) would leave dead space relative to wider content (e.g. the Controls
-        // tab's sidebar+editor layout, which already consumes the full `contentWidth`).
-        let windowWidth = Self.sidebarWidth + Self.contentWidth + Self.contentHorizontalPadding + Self.contentTrailingPadding + 2 * Self.sectionContentHorizontalMargin
+        let windowWidth = Self.sidebarWidth + Self.contentWidth + 2 * Self.sectionContentHorizontalMargin
         self.init(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: Self.defaultWindowHeight),
                   styleMask: [.titled, .miniaturizable, .closable, .resizable, .fullSizeContentView],
                   backing: .buffered, defer: false)
@@ -196,14 +132,12 @@ class SettingsWindow: NSWindow {
         delegate = self
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        isMovableByWindowBackground = true
+        // pages are swapped in and out, so Tab must follow whichever one is shown
+        autorecalculatesKeyViewLoop = true
         let toolbar = NSToolbar(identifier: "SettingsToolbar")
-        toolbar.showsBaselineSeparator = false
+        toolbar.delegate = self
         self.toolbar = toolbar
         toolbarStyle = .unified
-        titlebarSeparatorStyle = .none
     }
 
     private func setupView() {
@@ -211,9 +145,8 @@ class SettingsWindow: NSWindow {
         setupSidebar()
         setupContentPane()
         sectionDefinitions().forEach { addSection($0) }
-        updateSectionsSpacing()
         sidebarTableView.reloadData()
-        if let first = sections.first { selectSection(first, scroll: false) }
+        if let first = sections.first { selectSection(first) }
     }
 
     private func setupSplitView() {
@@ -237,69 +170,39 @@ class SettingsWindow: NSWindow {
         setupSidebarTable(sidebarContainer, below: logo)
     }
 
+    /// Automatic insets keep a page clear of the toolbar while it scrolls under it.
     private func setupContentPane() {
         rightScrollView.drawsBackground = false
         rightScrollView.hasVerticalScroller = true
         rightScrollView.hasHorizontalScroller = false
         rightScrollView.scrollerStyle = .overlay
-        rightScrollView.automaticallyAdjustsContentInsets = false
-        rightScrollView.contentInsets = NSEdgeInsetsZero
-        rightScrollView.scrollerInsets = NSEdgeInsetsZero
         rightScrollView.translatesAutoresizingMaskIntoConstraints = false
         contentContainer.addSubview(rightScrollView)
-        sectionsDocumentView.translatesAutoresizingMaskIntoConstraints = false
-        rightScrollView.documentView = sectionsDocumentView
-        sectionsStack.orientation = .vertical
-        sectionsStack.spacing = 0
-        sectionsStack.alignment = .leading
-        sectionsStack.translatesAutoresizingMaskIntoConstraints = false
-        sectionsDocumentView.addSubview(sectionsStack)
-        installContentScrollObserver()
-        // macOS positions the window controls (traffic lights) by the *system* language via
-        // `windowTitlebarLayoutDirection`; our content mirrors by the *app* language. When they
-        // disagree (e.g. an RTL app on an LTR system), the content pane lands on the traffic-light
-        // side. Apple's docs say to consult `windowTitlebarLayoutDirection` when using
-        // `titlebarAppearsTransparent` with controls under the title bar — so in that case inset the
-        // content's top enough to clear the traffic lights. We reuse the sidebar's top inset so the
-        // two panes line up; the lights then float over empty space, like over the sidebar (#5792).
-        let contentPaneIsOnTrafficLightSide = App.shared.userInterfaceLayoutDirection != windowTitlebarLayoutDirection
-        let rightScrollViewTopInset = contentPaneIsOnTrafficLightSide ? Self.sidebarTopInset : 0
-        let rightScrollViewTop = rightScrollView.topAnchor.constraint(equalTo: contentContainer.topAnchor, constant: rightScrollViewTopInset)
         NSLayoutConstraint.activate([
             rightScrollView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
             rightScrollView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            rightScrollViewTop,
+            rightScrollView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
             rightScrollView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
-            sectionsStack.topAnchor.constraint(equalTo: sectionsDocumentView.topAnchor, constant: Self.contentTopPadding),
-            sectionsStack.leadingAnchor.constraint(equalTo: sectionsDocumentView.leadingAnchor, constant: Self.contentHorizontalPadding),
-            sectionsStack.trailingAnchor.constraint(equalTo: sectionsDocumentView.trailingAnchor, constant: -Self.contentTrailingPadding),
-            sectionsDocumentView.widthAnchor.constraint(equalTo: rightScrollView.contentView.widthAnchor),
         ])
-        sectionsStackBottomConstraint = sectionsStack.bottomAnchor.constraint(equalTo: sectionsDocumentView.bottomAnchor, constant: -Self.contentBottomPadding)
-        sectionsStackBottomConstraint.isActive = true
     }
 
-    private func installContentScrollObserver() {
-        rightScrollView.contentView.postsBoundsChangedNotifications = true
-        lastContentScrollY = rightScrollView.contentView.bounds.minY
-        NotificationCenter.default.addObserver(self, selector: #selector(contentViewBoundsDidChange), name: NSView.boundsDidChangeNotification, object: rightScrollView.contentView)
-    }
-
-    /// The app icon and name atop the sidebar, so the window reads as AltTab's at a glance.
+    /// The app's icon, name and version atop the sidebar, like the account row atop System Settings.
     private func setupLogo(_ parent: NSView) -> NSView {
         let icon = NSImageView(image: NSImage(cgImage: App.appIcon, size: Self.logoIconSize))
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.fit(Self.logoIconSize.width, Self.logoIconSize.height)
-        let name = NSTextField(labelWithString: App.name)
-        name.font = .systemFont(ofSize: 15, weight: .semibold)
-        let logo = NSStackView(views: [icon, name])
+        let text = NSMutableAttributedString(string: App.name + "\n", attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        text.append(NSAttributedString(string: App.version, attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]))
+        let label = NSTextField(labelWithAttributedString: text)
+        let logo = NSStackView(views: [icon, label])
         logo.translatesAutoresizingMaskIntoConstraints = false
         logo.spacing = 8
         logo.alignment = .centerY
         parent.addSubview(logo)
         NSLayoutConstraint.activate([
-            logo.topAnchor.constraint(equalTo: parent.topAnchor, constant: Self.sidebarTopInset),
-            logo.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: Self.sidebarHorizontalPadding + 2),
+            logo.topAnchor.constraint(equalTo: parent.safeAreaLayoutGuide.topAnchor, constant: 8),
+            logo.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: Self.sidebarHorizontalPadding + Self.sidebarItemContentInset),
+            logo.trailingAnchor.constraint(lessThanOrEqualTo: parent.trailingAnchor, constant: -Self.sidebarHorizontalPadding),
         ])
         return logo
     }
@@ -311,7 +214,7 @@ class SettingsWindow: NSWindow {
         sidebarScrollView.scrollerStyle = .overlay
         sidebarTableView.headerView = nil
         sidebarTableView.intercellSpacing = NSSize(width: 0, height: 2)
-        sidebarTableView.rowHeight = 30
+        sidebarTableView.rowHeight = 28
         sidebarTableView.backgroundColor = .clear
         sidebarTableView.focusRingType = .none
         sidebarTableView.usesAlternatingRowBackgroundColors = false
@@ -325,7 +228,7 @@ class SettingsWindow: NSWindow {
         sidebarScrollView.translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(sidebarScrollView)
         NSLayoutConstraint.activate([
-            sidebarScrollView.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 24),
+            sidebarScrollView.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 14),
             // Flush to the sidebar edges: the `.sourceList` style already insets the row highlight
             // pill by ~10pt, so insetting the scroll view would push the highlight too far in.
             sidebarScrollView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
@@ -357,147 +260,80 @@ class SettingsWindow: NSWindow {
 
     private func sectionDefinitions() -> [SettingsSectionDefinition] {
         [
-            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbol: .paintpalette, builder: AppearanceTab.initTab),
-            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbol: .command, builder: ControlsTab.initTab),
-            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbol: .gearshape, builder: GeneralTab.initTab),
-            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbol: .handRaised, builder: ExceptionsTab.initTab),
+            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbolName: "paintpalette.fill", color: .systemBlue, builder: AppearanceTab.initTab),
+            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbolName: "command", color: .systemGray, builder: ControlsTab.initTab),
+            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbolName: "gearshape.fill", color: .systemGray, builder: GeneralTab.initTab),
+            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbolName: "hand.raised.fill", color: .systemOrange, builder: ExceptionsTab.initTab),
         ]
     }
 
-    private func sidebarImage(_ definition: SettingsSectionDefinition) -> NSImage {
-        return NSImage.fromSymbol(definition.symbol, pointSize: 18)
+    /// A white symbol on a coloured rounded square, like System Settings' sidebar.
+    private static func sidebarIcon(_ symbolName: String, _ color: NSColor) -> NSImage {
+        let size = NSSize(width: sidebarIconSize, height: sidebarIconSize)
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        return NSImage(size: size, flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+            guard let symbol else { return true }
+            let origin = NSPoint(x: ((rect.width - symbol.size.width) / 2).rounded(), y: ((rect.height - symbol.size.height) / 2).rounded())
+            symbol.draw(in: NSRect(origin: origin, size: symbol.size))
+            return true
+        }
     }
 
     private func addSection(_ definition: SettingsSectionDefinition) {
-        let sectionTitle = TableGroupView.makeText(definition.title, bold: true)
-        sectionTitle.font = NSFont.systemFont(ofSize: 15, weight: .medium)
-        sectionTitle.lineBreakMode = .byWordWrapping
-        sectionTitle.maximumNumberOfLines = 0
-        // `makeText` hardcodes `.left`, which parks this full-width title under the LTR traffic
-        // lights when the app is RTL but the system stays LTR (#5792). Follow the app direction.
-        sectionTitle.alignment = App.shared.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        let sectionView = definition.builder()
-        let container = NSView()
-        let spacer = NSView()
-        container.addSubview(sectionTitle)
-        container.addSubview(sectionView)
-        container.addSubview(spacer)
-        sectionTitle.translatesAutoresizingMaskIntoConstraints = false
-        sectionView.translatesAutoresizingMaskIntoConstraints = false
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        container.translatesAutoresizingMaskIntoConstraints = false
-        let titleTopConstraint = sectionTitle.topAnchor.constraint(equalTo: container.topAnchor)
-        let interSectionSpacingConstraint = spacer.topAnchor.constraint(equalTo: sectionView.bottomAnchor, constant: Self.sectionInterSectionSpacing)
-        let spacerHeightConstraint = spacer.heightAnchor.constraint(equalToConstant: Self.sectionBottomSpacing)
+        let content = definition.builder()
+        let page = SettingsFlippedView()
+        page.translatesAutoresizingMaskIntoConstraints = false
+        content.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(content)
         NSLayoutConstraint.activate([
-            titleTopConstraint,
-            // Section title sits at the section content's left margin + the TableGroupView's
-            // internal padding — i.e., the same x as the row content text inside the TGV below
-            // it. The TGV itself is inset by `sectionContentHorizontalMargin`; the title needs
-            // to also account for the TGV's internal `TableGroupView.padding` so they line up.
-            sectionTitle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.sectionContentHorizontalMargin + TableGroupView.padding),
-            sectionTitle.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            sectionView.topAnchor.constraint(equalTo: sectionTitle.bottomAnchor, constant: Self.sectionTitleSpacing),
-            // 15pt horizontal margin between the section's left/right and the TGV's rounded
-            // background, so the gray-bg block floats inside the section instead of touching
-            // the splitview divider / window edge.
-            sectionView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.sectionContentHorizontalMargin),
-            sectionView.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -Self.sectionContentHorizontalMargin),
-            interSectionSpacingConstraint,
-            spacer.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            spacer.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            spacer.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            spacerHeightConstraint,
+            content.topAnchor.constraint(equalTo: page.topAnchor, constant: Self.pageTopPadding),
+            content.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: Self.sectionContentHorizontalMargin),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: page.trailingAnchor, constant: -Self.sectionContentHorizontalMargin),
+            content.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -Self.pageBottomPadding),
         ])
-        sectionsStack.addArrangedSubview(container)
-        container.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
-        let section = SettingsSection(definition.id,
-                                      definition.title,
-                                      sidebarImage(definition),
-                                      container,
-                                      sectionTitle,
-                                      interSectionSpacingConstraint,
-                                      spacerHeightConstraint,
-                                      titleTopConstraint)
-        sections.append(section)
-    }
-
-    private func updateSectionsSpacing() {
-        sections.enumerated().forEach { index, section in
-            let isFirst = index == 0
-            let isLast = index == sections.count - 1
-            section.titleTopConstraint.constant = isFirst ? Self.topSectionTitlePadding : 0
-            section.interSectionSpacingConstraint.constant = isLast ? 0 : Self.sectionInterSectionSpacing
-            section.bottomSpacingConstraint.constant = isLast ? 0 : Self.sectionBottomSpacing
-        }
-    }
-
-    // periphery:ignore:parameters notification - NotificationCenter selector signature
-    @objc private func contentViewBoundsDidChange(_ notification: Notification) {
-        let currentY = rightScrollView.contentView.bounds.minY
-        if isProgrammaticScrollInProgress {
-            lastContentScrollY = currentY
-            return
-        }
-        updateSectionSelectionTriggerRatio(currentY)
-        guard let section = sectionAtCurrentScrollPosition(sectionSelectionTriggerRatio) else { return }
-        guard selectedSectionId != section.id else { return }
-        selectSection(section, scroll: false)
-    }
-
-    private func updateSectionSelectionTriggerRatio(_ currentY: CGFloat) {
-        defer { lastContentScrollY = currentY }
-        guard let lastContentScrollY else { return }
-        let deltaY = currentY - lastContentScrollY
-        if deltaY > Self.sectionSelectionDirectionDeltaThreshold {
-            sectionSelectionTriggerRatio = Self.sectionSelectionTriggerRatioWhenScrollingDown
-            return
-        }
-        if deltaY < -Self.sectionSelectionDirectionDeltaThreshold {
-            sectionSelectionTriggerRatio = Self.sectionSelectionTriggerRatioWhenScrollingUp
-        }
-    }
-
-    private func sectionAtCurrentScrollPosition(_ triggerRatio: CGFloat) -> SettingsSection? {
-        guard !sections.isEmpty else { return nil }
-        let visibleBounds = rightScrollView.contentView.bounds
-        let sectionTopY = visibleBounds.minY + visibleBounds.height * triggerRatio
-        return sections.last {
-            $0.anchor.convert($0.anchor.bounds, to: sectionsDocumentView).minY <= sectionTopY
-        } ?? sections[0]
+        sections.append(SettingsSection(definition.id, definition.title, Self.sidebarIcon(definition.symbolName, definition.color), page))
     }
 
     func navigateToSection(_ sectionId: String) {
         guard let section = sections.first(where: { $0.id == sectionId }) else { return }
-        selectSection(section, scroll: true)
+        selectSection(section)
     }
 
-    private func selectSection(_ section: SettingsSection, scroll: Bool, selectInSidebar: Bool = true) {
+    private func selectSection(_ section: SettingsSection, selectInSidebar: Bool = true) {
         selectedSectionId = section.id
         if selectInSidebar, let row = sections.firstIndex(where: { $0.id == section.id }), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
-        guard scroll else { return }
-        scrollToSection(section)
+        title = section.title
+        showPage(section.page)
     }
 
-    private func scrollToSection(_ section: SettingsSection) {
-        guard isVisible else { return }
-        sectionsDocumentView.layoutSubtreeIfNeeded()
-        let anchorFrame = section.anchor.convert(section.anchor.bounds, to: sectionsDocumentView)
-        let targetY = max(anchorFrame.minY - Self.sectionScrollTopPadding, 0)
-        isProgrammaticScrollInProgress = true
-        defer { isProgrammaticScrollInProgress = false }
-        rightScrollView.contentView.scroll(to: NSPoint(x: 0, y: targetY))
+    /// The top of a page sits below the toolbar, at minus the clip view's top inset.
+    private func showPage(_ page: NSView) {
+        guard rightScrollView.documentView !== page else { return }
+        rightScrollView.documentView = page
+        page.widthAnchor.constraint(equalTo: rightScrollView.contentView.widthAnchor).isActive = true
+        page.layoutSubtreeIfNeeded()
+        rightScrollView.contentView.scroll(to: NSPoint(x: 0, y: -rightScrollView.contentView.contentInsets.top))
         rightScrollView.reflectScrolledClipView(rightScrollView.contentView)
-        lastContentScrollY = targetY
     }
 
     override func close() {
         hideAppIfLastWindowIsClosed()
         super.close()
     }
+}
 
+/// Only the separator that keeps the title over the content pane, beside the sidebar.
+extension SettingsWindow: NSToolbarDelegate {
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.sidebarTrackingSeparator] }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.sidebarTrackingSeparator] }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
 }
 
 extension SettingsWindow: NSWindowDelegate {
@@ -535,10 +371,6 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
         sections.count
     }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        30
-    }
-
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let section = sections[row]
         let cell = tableView.makeView(withIdentifier: SettingsSidebarCellView.identifier, owner: self) as? SettingsSidebarCellView ?? {
@@ -555,6 +387,6 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
         guard row >= 0, row < sections.count else { return }
         let section = sections[row]
         if selectedSectionId == section.id { return }
-        selectSection(section, scroll: true, selectInSidebar: false)
+        selectSection(section, selectInSidebar: false)
     }
 }

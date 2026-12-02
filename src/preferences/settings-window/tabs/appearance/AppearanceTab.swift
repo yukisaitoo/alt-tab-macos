@@ -27,12 +27,7 @@ class AppearanceTab: NSObject {
     private static func makeView() -> NSStackView {
         let appearanceView = makeAppearanceView()
         let multipleScreensView = makeMultipleScreensView()
-        // `padding: 0` — `TableGroupSetView` adds 20pt of horizontal inset by default before its
-        // inner content stack. The enclosing section (from `SettingsWindow.addSection`) already
-        // provides the section's left margin via `contentHorizontalPadding`, so adding another
-        // 20pt here pushes the TGV content to `container.leading + 20`, while the section title
-        // sits at `container.leading + TableGroupView.padding(10)` — a 10pt visible misalignment
-        // between the title and the row content below it.
+        // `padding: 0`: the page (`SettingsWindow.addSection`) already provides the horizontal gutter.
         let view = TableGroupSetView(originalViews: [appearanceView, multipleScreensView, animationsButton], titleTableGroupSpacing: 15, padding: 0, bottomPadding: 0)
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: view.fittingSize.width).isActive = true

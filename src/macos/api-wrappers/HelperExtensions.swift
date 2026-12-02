@@ -42,12 +42,6 @@ extension NSColor {
         NSColor(name: nil) { $0.isDarkMode ? dark : light }
     }
 
-    class var tableSeparatorColor: NSColor {
-        dynamicAppearanceColor(
-            light: NSColor(srgbRed: 231 / 255, green: 231 / 255, blue: 231 / 255, alpha: 0.8),  // #e7e7e7
-            dark: NSColor(srgbRed: 53 / 255, green: 53 / 255, blue: 53 / 255, alpha: 0.8))       // #353535
-    }
-
     class var tableHoverColor: NSColor {
         dynamicAppearanceColor(
             light: NSColor(srgbRed: 235 / 255, green: 235 / 255, blue: 235 / 255, alpha: 0.8),  // #ebebeb

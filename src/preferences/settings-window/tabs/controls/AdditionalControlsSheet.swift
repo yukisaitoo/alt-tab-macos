@@ -17,8 +17,8 @@ class AdditionalControlsSheet: SheetWindow {
             rightViews: [LabelAndControl.makeSwitch("mouseHoverEnabled")])
         let enableCursorFollowFocus = TableGroupView.Row(leftTitle: Self.labelCursorFollow,
             rightViews: [LabelAndControl.makeDropdown("cursorFollowFocus", CursorFollowFocus.allCases)])
-        ControlsTab.arrowKeysCheckbox = enableArrows.rightViews[0] as? Switch
-        ControlsTab.vimKeysCheckbox = enableVimKeys.rightViews[0] as? Switch
+        ControlsTab.arrowKeysCheckbox = enableArrows.rightViews[0] as? NSSwitch
+        ControlsTab.vimKeysCheckbox = enableVimKeys.rightViews[0] as? NSSwitch
         ControlsTab.arrowKeysEnabledCallback(ControlsTab.arrowKeysCheckbox)
         ControlsTab.vimKeysEnabledCallback(ControlsTab.vimKeysCheckbox)
         let table1 = TableGroupView(title: Self.title, width: SheetWindow.width)

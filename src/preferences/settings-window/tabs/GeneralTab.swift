@@ -1,7 +1,7 @@
 import Cocoa
 
 class GeneralTab {
-    static var menuIconShownToggle: Switch?
+    static var menuIconShownToggle: NSSwitch?
 
     static func initTab() -> NSView {
         let startAtLogin = TableGroupView.Row(leftTitle: NSLocalizedString("Start at login", comment: ""),

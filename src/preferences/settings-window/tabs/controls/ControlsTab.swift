@@ -19,8 +19,8 @@ class ControlsTab {
     /// Populated by `LabelAndControl.makeLabelWithRecorder`.
     static var shortcutControls = [String: (CustomRecorderControl, String)]()
 
-    static var arrowKeysCheckbox: Switch!
-    static var vimKeysCheckbox: Switch!
+    static var arrowKeysCheckbox: NSSwitch!
+    static var vimKeysCheckbox: NSSwitch!
 
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
     static var additionalControlsSheet: AdditionalControlsSheet!
@@ -228,11 +228,11 @@ class ControlsTab {
     }
 
     @objc static func arrowKeysEnabledCallback(_ sender: NSControl) {
-        if (sender as! Switch).state == .on {
+        if (sender as! NSSwitch).state == .on {
             if isClearArrowKeysSuccessful() {
                 arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
             } else {
-                (sender as! Switch).state = .off
+                (sender as! NSSwitch).state = .off
                 Preferences.set("arrowKeysEnabled", "false", false)
             }
         } else {
@@ -259,11 +259,11 @@ class ControlsTab {
     }
 
     @objc static func vimKeysEnabledCallback(_ sender: NSControl) {
-        if (sender as! Switch).state == .on {
+        if (sender as! NSSwitch).state == .on {
             if isClearVimKeysSuccessful() {
                 vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1) }
             } else {
-                (sender as! Switch).state = .off
+                (sender as! NSSwitch).state = .off
                 Preferences.remove("vimKeysEnabled")
             }
         } else {

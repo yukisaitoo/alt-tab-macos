@@ -20,7 +20,24 @@ class CustomRecorderControl: RecorderControl {
         allowsModifierFlagsOnlyShortcut = true
         restrictModifiers([])
         objectValue = shortcut
+        // the accent stroke drawn in `drawBackground` marks recording instead
+        focusRingType = .none
         addOrUpdateConstraint(widthAnchor, 100)
+    }
+
+    /// A rounded field in system colours instead of ShortcutRecorder's Mojave-era bezel images; the accent
+    /// colour marks recording, as a focused text field would. Drawn in the alignment rect: the bezel images left
+    /// the margin outside it transparent, and the label is centred on it. The view is flipped.
+    override func drawBackground(_ aDirtyRect: NSRect) {
+        let i = alignmentRectInsets
+        let rect = NSRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
+        let field = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+        let fill: NSColor = isRecording ? .controlAccentColor.withAlphaComponent(0.15) : isMainButtonHighlighted ? .tertiaryLabelColor : .quaternaryLabelColor
+        fill.setFill()
+        field.fill()
+        (isRecording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+        field.lineWidth = isRecording ? 1 : 0.5
+        field.stroke()
     }
 
     override func drawClearButton(_ aDirtyRect: NSRect) {

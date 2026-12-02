@@ -6,11 +6,6 @@ import Cocoa
 enum Symbols: String {
     // Switcher badge overflow
     case filledCircledStar = "􀕭"     // star.circle.fill
-    // Preferences sidebar tab icons
-    case paintpalette = "􀝥"          // paintpalette
-    case command = "􀆔"               // command
-    case gearshape = "􀣋"             // gearshape
-    case handRaised = "􀉻"            // hand.raised
     // Permission window icons
     case accessibility = "􀕾"         // accessibility
     case display = "􀢹"               // display
