@@ -6,8 +6,8 @@ Laid out like System Settings:
 
 - **Sidebar.** At the top: the app's icon, name and version. Then one row per section: a white symbol on a coloured rounded square, and the section's name. Quitting is in the menubar menu, not here.
 - **Content pane.** Shows one section's page at a time. Choosing a sidebar row swaps the page and scrolls it to the top.
-- **Window title.** The section's name, shown in the unified toolbar over the content pane. A sidebar-tracking separator keeps it beside the sidebar.
-- **Scrolling.** A page scrolls under the toolbar, with automatic insets.
+- **Page heading.** Each page starts with the section's name. The window has no toolbar and shows no title: on macOS 26 a title in the toolbar lights up the toolbar's backdrop under the pointer, like a button.
+- **Scrolling.** A page taller than the window scrolls under the transparent title bar, with automatic insets.
 - **No search field.**
 
 ## Sizing

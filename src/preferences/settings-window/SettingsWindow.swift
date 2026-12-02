@@ -72,14 +72,15 @@ private final class SidebarTableView: NSTableView {
     }
 }
 
-/// Laid out like System Settings: a sidebar of sections, one page per section, the section's name as the window
-/// title in the toolbar (see `SettingsWindowSpecs.md`).
+/// Laid out like System Settings: a sidebar of sections and one page per section, headed by its name (see
+/// `SettingsWindowSpecs.md`).
 class SettingsWindow: NSWindow {
     static let contentWidth = CGFloat(600)
     /// Gutter between a page's edges and its grouped tables.
     static let sectionContentHorizontalMargin = CGFloat(20)
     static let sidebarWidth = CGFloat(185)
-    private static let pageTopPadding = CGFloat(0)
+    private static let pageTopPadding = CGFloat(8)
+    private static let headingSpacing = CGFloat(10)
     private static let pageBottomPadding = CGFloat(20)
     private static let minWindowHeight = CGFloat(400)
     private static let defaultWindowHeight = CGFloat(600)
@@ -118,9 +119,7 @@ class SettingsWindow: NSWindow {
         // launch OR when the saved frame was corrupt, both of which should fall through to the default.
         let hasSavedFrame = setFrameAutosaveNameSafely("SettingsWindow")
         if !hasSavedFrame {
-            // No saved frame → enforce the default size and center on the active screen. AppKit's
-            // `init(contentRect:)` isn't load-bearing here because the unified toolbar can shift
-            // the effective frame; setting `contentSize` explicitly is the safe path.
+            // No saved frame → enforce the default size and center on the active screen.
             setContentSize(NSSize(width: windowWidth, height: Self.defaultWindowHeight))
             center()
         }
@@ -133,10 +132,10 @@ class SettingsWindow: NSWindow {
         hidesOnDeactivate = false
         // pages are swapped in and out, so Tab must follow whichever one is shown
         autorecalculatesKeyViewLoop = true
-        let toolbar = NSToolbar(identifier: "SettingsToolbar")
-        toolbar.delegate = self
-        self.toolbar = toolbar
-        toolbarStyle = .unified
+        // No toolbar and no visible title: on macOS 26 a title shown in the toolbar highlights the toolbar's
+        // backdrop under the pointer, like a button. Each page carries its own heading instead.
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
     }
 
     private func setupView() {
@@ -168,7 +167,7 @@ class SettingsWindow: NSWindow {
         setupSidebarTable(sidebarContainer, below: logo)
     }
 
-    /// Automatic insets keep a page clear of the toolbar while it scrolls under it.
+    /// Automatic insets keep a page clear of the title bar (traffic lights) while it scrolls under it.
     private func setupContentPane() {
         rightScrollView.drawsBackground = false
         rightScrollView.hasVerticalScroller = true
@@ -262,11 +261,17 @@ class SettingsWindow: NSWindow {
     private func addSection(_ definition: SettingsSectionDefinition) {
         let content = definition.builder()
         let page = SettingsFlippedView()
+        let heading = NSTextField(labelWithString: definition.title)
+        heading.font = .systemFont(ofSize: 17, weight: .semibold)
         page.translatesAutoresizingMaskIntoConstraints = false
-        content.translatesAutoresizingMaskIntoConstraints = false
-        page.addSubview(content)
+        [heading, content].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview($0)
+        }
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: page.topAnchor, constant: Self.pageTopPadding),
+            heading.topAnchor.constraint(equalTo: page.topAnchor, constant: Self.pageTopPadding),
+            heading.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: Self.sectionContentHorizontalMargin + TableGroupView.padding),
+            content.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: Self.headingSpacing),
             content.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: Self.sectionContentHorizontalMargin),
             content.trailingAnchor.constraint(lessThanOrEqualTo: page.trailingAnchor, constant: -Self.sectionContentHorizontalMargin),
             content.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -Self.pageBottomPadding),
@@ -288,7 +293,7 @@ class SettingsWindow: NSWindow {
         showPage(section.page)
     }
 
-    /// The top of a page sits below the toolbar, at minus the clip view's top inset.
+    /// The top of a page sits below the title bar, at minus the clip view's top inset.
     private func showPage(_ page: NSView) {
         guard rightScrollView.documentView !== page else { return }
         rightScrollView.documentView = page
@@ -302,15 +307,6 @@ class SettingsWindow: NSWindow {
         hideAppIfLastWindowIsClosed()
         super.close()
     }
-}
-
-/// Only the separator that keeps the title over the content pane, beside the sidebar.
-extension SettingsWindow: NSToolbarDelegate {
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.sidebarTrackingSeparator] }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.sidebarTrackingSeparator] }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
 }
 
 extension SettingsWindow: NSWindowDelegate {
