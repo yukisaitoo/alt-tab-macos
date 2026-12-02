@@ -12,7 +12,8 @@ dimensions, so a tweak to the formula can't silently regress any class of screen
 - `comfortableWidth(physicalDimension)` → the fraction of the screen the switcher should occupy (smaller
   fraction on bigger/wider screens, separate expectations for horizontal vs vertical use).
 - `goodValuesForThumbnailsWidthMinMax(ratio, rowCount)` → the (min, max) thumbnail width for a given
-  screen aspect ratio and row count (3, 4, or 5 rows).
+  screen aspect ratio and row count. The Size preference picks 4, 3 or 2 rows on a horizontal screen
+  (7, 6 or 5 on a vertical one); the fixtures pin 3, 4 and 5.
 
 ## Behavior & edge cases
 

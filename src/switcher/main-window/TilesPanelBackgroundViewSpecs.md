@@ -16,7 +16,7 @@ macOS 26.
 - **Glass corners clip to the glass shape** — the backing layer clips to the same continuous corner
   radius as `NSGlassEffectView`, which bounds the rectangular corner artifacts of
   [#5757](https://github.com/lwouis/alt-tab-macos/issues/5757). Summon and dismiss the switcher repeatedly
-  (43pt corners on macOS 26+, 23pt before) under each Size. Inspect all four corners in light and dark
+  (36pt corners on macOS 26+, 20pt before) under each Size. Inspect all four corners in light and dark
   appearances, including against contrasting backgrounds. Selection and scrolling stay usable.
 - **Recheck on later macOS builds** — this works around a rendering bug rather than identifying it.
   Disabling the window shadow, allowing glass layout, and clipping to a rectangle all failed to fix it.

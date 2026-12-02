@@ -39,10 +39,10 @@ class DebugLogsWindow: NSPanel {
 
     private static func colorForLevel(_ level: LogLevel) -> NSColor {
         switch level {
-            case .debug: return NSColor(calibratedRed: 0.0, green: 0.7, blue: 0.0, alpha: 1.0)
-            case .info: return NSColor(calibratedRed: 0.0, green: 0.5, blue: 0.85, alpha: 1.0)
-            case .warning: return NSColor(calibratedRed: 0.82, green: 0.62, blue: 0.0, alpha: 1.0)
-            case .error: return NSColor(calibratedRed: 0.85, green: 0.15, blue: 0.3, alpha: 1.0)
+            case .debug: return .systemGreen
+            case .info: return .systemBlue
+            case .warning: return .systemOrange
+            case .error: return .systemRed
         }
     }
 

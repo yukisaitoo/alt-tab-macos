@@ -2,7 +2,6 @@
 # Builds Release (signed with "Local Self-Signed") and installs it as /Applications/AltTab.app.
 # Quit AltTab before running. Launch the installed copy once so the login item points at it.
 set -e
-python3 scripts/assets/compile_illustrations.py --check
 xcodebuild \
   -project alt-tab-macos.xcodeproj \
   -scheme Release \

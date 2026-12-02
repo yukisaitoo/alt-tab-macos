@@ -4,8 +4,8 @@ class Menubar {
     static var statusItem: NSStatusItem? { statusItemLifecycle.item }
     private(set) static var isInitialized = false
     static var menu: NSMenu!
-    static var permissionCalloutMenuItems: [NSMenuItem]?
-    private static var permissionCallout: PermissionCallout?
+    /// The Screen Recording warning atop the menu: a disabled line, the grant item, a separator.
+    private static var permissionCalloutMenuItems = [NSMenuItem]()
     private static let menuDelegate = MenubarMenuDelegate()
     private static let statusItemLifecycle = StatusItemLifecycle(
         create: makeStatusItem, update: loadPreferredIcon, observeRemoval: observeRemovalFromMenubar,
@@ -31,12 +31,7 @@ class Menubar {
         menu = NSMenu()
         menu.title = App.name // perf: prevent going through expensive code-path within appkit
         menu.delegate = menuDelegate
-        let permissionCalloutMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        let callout = PermissionCallout()
-        permissionCallout = callout
-        permissionCalloutMenuItem.view = callout
-        let calloutSeparator = NSMenuItem.separator()
-        permissionCalloutMenuItems = [permissionCalloutMenuItem, calloutSeparator]
+        addPermissionCallout()
         addMenuItem(NSLocalizedString("Settings", comment: "Menubar option"), #selector(App.showSettingsWindow), "", "gear", nil, App.self)
         addMenuItem(NSLocalizedString("About", comment: "Menubar option"), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
         menu.addItem(NSMenuItem.separator())
@@ -49,24 +44,24 @@ class Menubar {
         applyMenubarIconPreferences()
     }
 
+    /// The warning has no action, so the menu shows it disabled.
+    private static func addPermissionCallout() {
+        let warning = NSMenuItem(title: NSLocalizedString("Thumbnails need Screen Recording", comment: "Menubar warning"), action: nil, keyEquivalent: "")
+        if #available(macOS 26.0, *) {
+            warning.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(paletteColors: [.systemOrange]))
+        }
+        let grant = NSMenuItem(title: NSLocalizedString("Grant permission", comment: "Menubar callout button"), action: #selector(MenubarMenuDelegate.grantScreenRecording), keyEquivalent: "")
+        grant.target = menuDelegate
+        permissionCalloutMenuItems = [warning, grant, NSMenuItem.separator()]
+        permissionCalloutMenuItems.forEach { menu.addItem($0) }
+    }
+
     // Thumbnails need Screen Recording, so the callout shows whenever the permission is missing.
     // Re-evaluated on permission checks and on each menu open.
     static func refreshPermissionCallout() {
         let show = ScreenRecordingPermission.status != .granted
-        if show { permissionCallout?.update() }
-        togglePermissionCallout(show)
-    }
-
-    // NSMenuItem.isHidden isn't reliable with custom views. We add/remove to hide/show these items
-    static func togglePermissionCallout(_ show: Bool) {
-        permissionCalloutMenuItems?.enumerated().forEach { offset, element in
-            if show && !menu.items.contains(element) {
-                menu.insertItem(element, at: offset)
-            }
-            if !show && menu.items.contains(element) {
-                menu.removeItem(element)
-            }
-        }
+        permissionCalloutMenuItems.forEach { $0.isHidden = !show }
     }
 
     static func menubarIconCallback(_: NSControl?) {
@@ -124,54 +119,8 @@ private final class MenubarMenuDelegate: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         Menubar.refreshPermissionCallout()
     }
-}
 
-class PermissionCallout: StackView {
-    private var label: NSTextField!
-    private var button: NSButton!
-
-    convenience init() {
-        let label = NSTextField(wrappingLabelWithString: "")
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.textColor = .white
-        label.preferredMaxLayoutWidth = 250
-        label.isSelectable = false
-        label.addOrUpdateConstraint(label.widthAnchor, 250)
-        let button = NSButton()
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.attributedTitle = NSAttributedString(string: NSLocalizedString("Grant permission", comment: "Menubar callout button"), attributes: [NSAttributedString.Key.foregroundColor: NSColor.white])
-        self.init([label, button], .vertical, true, top: 8, right: 15, bottom: 10, left: 15)
-        self.label = label
-        self.button = button
-        wantsLayer = true
-        layer!.backgroundColor = NSColor.purple.cgColor
-    }
-
-    // NSControl target/action never fires inside an NSMenuItem custom view: the menu's modal
-    // tracking loop swallows the click before the button's own mouse-tracking can call sendAction.
-    // So we route the click through the container: `hitTest` keeps the button visual-only, and
-    // `mouseUp` runs the action and dismisses the menu. (#5771)
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) != nil ? self : nil
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let location = convert(event.locationInWindow, from: nil)
-        guard button.frame.contains(location) else { return }
-        enclosingMenuItem?.menu?.cancelTracking()
+    @objc func grantScreenRecording() {
         PermissionsWindow.grantScreenRecording()
-    }
-
-    // The wrapped label's height depends on the message, so re-fit after setting it.
-    func update() {
-        label.stringValue = NSLocalizedString("AltTab is running without Screen Recording permissions. Thumbnails won’t show.", comment: "Menubar callout")
-        // The earlier fit() pinned our height with a required constraint sized for the previous
-        // (initially empty) message. While it stays active, fittingSize keeps reporting that stale
-        // height, so re-fitting can't grow to fit the new text and the last line clips. Drop the
-        // self-imposed size constraints first so fit() measures the real content. (#5771)
-        constraints.filter {
-            ($0.firstAnchor == widthAnchor || $0.firstAnchor == heightAnchor) && $0.secondAnchor == nil
-        }.forEach { $0.isActive = false }
-        fit()
     }
 }

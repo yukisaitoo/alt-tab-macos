@@ -11,7 +11,6 @@ class App: ExceptionGuardApplication {
     static let bundleURL = Bundle.main.bundleURL
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
-    static let licence = Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as! String
     static let repository = "https://github.com/lwouis/alt-tab-macos"
     static let appIcon: CGImage = {
         let url = Bundle.main.url(forResource: "app", withExtension: "png")!
@@ -135,8 +134,9 @@ class App: ExceptionGuardApplication {
     }
 
     @objc static func showAboutWindow() {
-        initializeAboutWindowIfNeeded()
-        showSecondaryWindow(AboutWindow.shared!)
+        DismissalInput.cancel()
+        App.shared.activate(ignoringOtherApps: true)
+        AboutPanel.show()
     }
 
     static func showSecondaryWindow(_ window: NSWindow) {
@@ -158,10 +158,6 @@ class App: ExceptionGuardApplication {
 
     private static func initializeSettingsWindowIfNeeded() {
         if SettingsWindow.shared == nil { _ = SettingsWindow() }
-    }
-
-    private static func initializeAboutWindowIfNeeded() {
-        if AboutWindow.shared == nil { _ = AboutWindow() }
     }
 
     private static func initializeDebugLogsWindowIfNeeded() {

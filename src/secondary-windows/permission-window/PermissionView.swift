@@ -1,8 +1,8 @@
 import Cocoa
 
 /// One step of the first-run permissions window, drawn as a rounded card. The live step shows its
-/// justification and its before/after illustration; a finished or not-yet-reached step collapses to
-/// its title row, so the window always has exactly one thing to act on.
+/// justification; a finished or not-yet-reached step collapses to its title row, so the window always has
+/// exactly one thing to act on.
 /// `PermissionFlow` decides which is which.
 class PermissionView: NSView {
     private static let horizontalInset = CGFloat(15)
@@ -16,7 +16,6 @@ class PermissionView: NSView {
     private let title = BoldLabel("")
     private let status = NSTextField(labelWithString: "")
     private let justification = NSTextField(wrappingLabelWithString: "")
-    private let illustration: PermissionIllustrationView
     /// "Grant permission" next to "Skipped", for a user who changes their mind. Hidden otherwise.
     private let grantAfterSkip: NSButton
     private let trailingRow: NSStackView
@@ -24,9 +23,8 @@ class PermissionView: NSView {
     private var expandedHeightConstraint: NSLayoutConstraint!
     private var state = PermissionFlow.StepState.upcoming
 
-    init(_ stepNumber: Int, _ title: String, _ justification: String, _ illustration: PermissionIllustrationView.Kind, onGrantAfterSkip: @escaping () -> Void = {}) {
+    init(_ stepNumber: Int, _ title: String, _ justification: String, onGrantAfterSkip: @escaping () -> Void = {}) {
         badge = PermissionStepBadge(stepNumber)
-        self.illustration = PermissionIllustrationView(illustration)
         grantAfterSkip = Button(NSLocalizedString("Grant permission", comment: "Permissions window button")) { _ in onGrantAfterSkip() }
         trailingRow = NSStackView(views: [status, grantAfterSkip])
         super.init(frame: .zero)
@@ -39,6 +37,8 @@ class PermissionView: NSView {
         self.justification.font = .systemFont(ofSize: 12)
         self.justification.textColor = .secondaryLabelColor
         self.justification.isSelectable = false
+        // set up front, so the window's first `fittingSize` wraps it at its real width
+        self.justification.preferredMaxLayoutWidth = PermissionsWindow.contentWidth - 2 * PermissionsWindow.contentInset - 2 * Self.horizontalInset - Self.detailIndent
         status.font = .systemFont(ofSize: 11.5, weight: .medium)
         grantAfterSkip.isBordered = false
         grantAfterSkip.attributedTitle = NSAttributedString(string: grantAfterSkip.title, attributes: [
@@ -57,13 +57,13 @@ class PermissionView: NSView {
     }
 
     private func setupConstraints() {
-        [badge, title, trailingRow, justification, illustration].forEach {
+        [badge, title, trailingRow, justification].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
         let inset = Self.horizontalInset
         collapsedHeightConstraint = bottomAnchor.constraint(equalTo: badge.bottomAnchor, constant: Self.collapsedVerticalInset)
-        expandedHeightConstraint = bottomAnchor.constraint(equalTo: illustration.bottomAnchor, constant: Self.liveVerticalInset)
+        expandedHeightConstraint = bottomAnchor.constraint(equalTo: justification.bottomAnchor, constant: Self.liveVerticalInset)
         NSLayoutConstraint.activate([
             badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
             badge.topAnchor.constraint(equalTo: topAnchor, constant: Self.liveVerticalInset),
@@ -75,8 +75,6 @@ class PermissionView: NSView {
             justification.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             justification.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
             justification.topAnchor.constraint(equalTo: badge.bottomAnchor, constant: 6),
-            illustration.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            illustration.topAnchor.constraint(equalTo: justification.bottomAnchor, constant: 11),
         ])
         title.setContentCompressionResistancePriority(.required, for: .horizontal)
         status.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -87,7 +85,7 @@ class PermissionView: NSView {
         grantAfterSkip.isHidden = !offersGrantAfterSkip
         badge.update(state, skipped: permissionStatus == .skipped)
         let isLive = state == .live
-        [justification, illustration].forEach { $0.isHidden = !isLive }
+        justification.isHidden = !isLive
         // Deactivate before activating: for a moment both would be active, which AppKit reports as a conflict
         NSLayoutConstraint.deactivate([isLive ? collapsedHeightConstraint : expandedHeightConstraint])
         NSLayoutConstraint.activate([isLive ? expandedHeightConstraint : collapsedHeightConstraint])
@@ -129,29 +127,19 @@ class PermissionView: NSView {
     }
 }
 
-/// The circle at the head of a step: the step number while it is pending, a checkmark once done.
-private class PermissionStepBadge: NSView {
-    private let label = NSTextField(labelWithString: "")
+/// The symbol at the head of a step: its number while pending (filled once it's the live one), then a checkmark,
+/// or a minus for a skipped step.
+private class PermissionStepBadge: NSImageView {
     private let stepNumber: Int
-    private var skipped = false
-    private var state = PermissionFlow.StepState.upcoming
 
     init(_ stepNumber: Int) {
         self.stepNumber = stepNumber
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer!.cornerRadius = 10
-        label.stringValue = String(stepNumber)
-        label.font = .systemFont(ofSize: 11, weight: .bold)
-        label.textColor = .white
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        imageScaling = .scaleProportionallyUpOrDown
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 20),
             heightAnchor.constraint(equalToConstant: 20),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -160,26 +148,13 @@ private class PermissionStepBadge: NSView {
     }
 
     func update(_ state: PermissionFlow.StepState, skipped: Bool) {
-        self.state = state
-        self.skipped = skipped
-        label.stringValue = state == .done ? "✓" : String(stepNumber)
-        needsDisplay = true
-    }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
-    override func updateLayer() {
-        withDrawingAppearance {
-            switch state {
-                case .done: layer!.backgroundColor = (skipped ? NSColor.systemOrange : .systemGreen).cgColor
-                case .live: layer!.backgroundColor = NSColor.controlAccentColor.cgColor
-                case .upcoming: layer!.backgroundColor = NSColor.tertiaryLabelColor.cgColor
-            }
+        let symbol: (name: String, color: NSColor)
+        switch state {
+            case .done: symbol = skipped ? ("minus.circle.fill", .systemOrange) : ("checkmark.circle.fill", .systemGreen)
+            case .live: symbol = ("\(stepNumber).circle.fill", .controlAccentColor)
+            case .upcoming: symbol = ("\(stepNumber).circle", .tertiaryLabelColor)
         }
+        image = NSImage(systemSymbolName: symbol.name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+        contentTintColor = symbol.color
     }
 }

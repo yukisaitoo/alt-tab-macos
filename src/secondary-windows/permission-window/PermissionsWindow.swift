@@ -8,8 +8,8 @@ import Cocoa
 /// app silently — users took it for "I'll deal with this later" and then wondered why AltTab was
 /// gone. Losing the titlebar means losing the drag handle too, hence `isMovableByWindowBackground`.
 class PermissionsWindow: NSWindow {
-    static let contentWidth = CGFloat(482)
-    private static let contentInset = CGFloat(22)
+    static let contentWidth = CGFloat(440)
+    static let contentInset = CGFloat(22)
     static var shared: PermissionsWindow!
     /// Whether this launch displayed the permissions flow.
     static private(set) var wasWalkedThisLaunch = false
@@ -105,7 +105,7 @@ class PermissionsWindow: NSWindow {
         icon.fit(iconSize.width, iconSize.height)
         let text = NSTextField(wrappingLabelWithString: title)
         text.translatesAutoresizingMaskIntoConstraints = false
-        text.font = .systemFont(ofSize: 19.5, weight: .semibold)
+        text.font = .systemFont(ofSize: 17, weight: .semibold)
         text.isSelectable = false
         let header = NSStackView(views: [icon, text])
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -118,8 +118,7 @@ class PermissionsWindow: NSWindow {
         accessibilityView = PermissionView(
             1,
             Self.accessibilityPermissionName(),
-            NSLocalizedString("AltTab requires this permission to focus windows for you.", comment: "Permissions window"),
-            .accessibility)
+            NSLocalizedString("AltTab requires this permission to focus windows for you.", comment: "Permissions window"))
         return accessibilityView
     }
 
@@ -138,7 +137,6 @@ class PermissionsWindow: NSWindow {
             2,
             NSLocalizedString("Screen Recording", comment: ""),
             NSLocalizedString("AltTab requires this permission to show you pictures of each window.", comment: "Permissions window"),
-            .screenRecording,
             onGrantAfterSkip: { Self.grantScreenRecording() })
         return screenRecordingView
     }

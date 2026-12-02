@@ -49,9 +49,9 @@ enum UiSnapshots {
             App.showAboutWindow()
             return nil
         }))
-        steps.append(("about", { AboutWindow.shared?.contentView }))
+        steps.append(("about", { AboutPanel.window?.contentView }))
         steps.append(("", {
-            AboutWindow.shared?.close()
+            AboutPanel.window?.close()
             if let savedPointer { movePointer(toCG: savedPointer) }
             App.shared.terminate(nil)
             return nil

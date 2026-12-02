@@ -13,9 +13,8 @@ enum PermissionStatus {
 /// each step's card renders, and what the bottom bar offers. `PermissionFlow` is callable in tests
 /// with no AppKit / TCC dependencies, so the sequencing is pinned independently of the views.
 ///
-/// The window walks one step at a time. Only the live step shows its justification and its
-/// before/after illustration; a finished step collapses to its title row and an upcoming step is a
-/// greyed title row. That keeps exactly one thing on screen to act on.
+/// The window walks one step at a time. Only the live step shows its justification; a finished step
+/// collapses to its title row and an upcoming step is a greyed title row. That keeps exactly one thing on screen to act on.
 ///
 /// The two steps are not equal. Accessibility is mandatory — AltTab cannot focus a window without
 /// it, so the only alternative offered is quitting. Screen Recording is waivable: the user can
@@ -30,7 +29,7 @@ enum PermissionFlow {
     enum StepState: Equatable {
         /// Granted, or (Screen Recording only) waived. Collapsed to a title row.
         case done
-        /// The step the user is on: justification and illustration are shown.
+        /// The step the user is on: its justification is shown.
         case live
         /// Not reached yet. Collapsed to a greyed title row.
         case upcoming

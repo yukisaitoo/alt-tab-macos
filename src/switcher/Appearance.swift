@@ -44,26 +44,26 @@ class Appearance {
     }
 
     private static func thumbnailsSize(_ isHorizontalScreen: Bool, _ size: AppearanceSizePreference) {
-        windowPadding = 18
-        windowCornerRadius = 23
+        windowPadding = 14
+        windowCornerRadius = 20
         edgeInsetsSize = 12
         if #available(macOS 26.0, *) {
-            windowPadding = 28
-            windowCornerRadius = 43
+            windowPadding = 20
+            windowCornerRadius = 36
         }
         // concentric with the panel's corners
         cellCornerRadius = windowCornerRadius - windowPadding
         switch size {
             case .small:
-                rowsCount = isHorizontalScreen ? 5 : 8
+                rowsCount = isHorizontalScreen ? 4 : 7
                 iconSize = 16
                 fontHeight = 13
             case .medium:
-                rowsCount = isHorizontalScreen ? 4 : 7
+                rowsCount = isHorizontalScreen ? 3 : 6
                 iconSize = 26
                 fontHeight = 14
             case .large:
-                rowsCount = isHorizontalScreen ? 3 : 6
+                rowsCount = isHorizontalScreen ? 2 : 5
                 iconSize = 28
                 fontHeight = 16
         }

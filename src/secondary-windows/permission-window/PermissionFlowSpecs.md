@@ -12,8 +12,9 @@ cue, and the window's only exit was the red close button — which quit the app 
 
 - `liveStep(accessibility:screenRecording:)` — which step the user is on, or `nil` when the window
   is done and should close.
-- `state(of:accessibility:screenRecording:)` — how one step's card renders: `.live` (expanded, with
-  justification and illustration), `.done` or `.upcoming` (collapsed to a title row).
+- `state(of:accessibility:screenRecording:)` — how one step's card renders: `.live` (expanded, with its
+  justification), `.done` or `.upcoming` (collapsed to a title row). The head of each card is an SF Symbol:
+  its number (filled while live), then a green checkmark, or an orange minus once skipped.
 - `showsWaiveOption(accessibility:screenRecording:)` — whether the bottom bar offers "Continue
   without thumbnails".
 - `isComplete(accessibility:screenRecording:)` — nothing left to resolve.

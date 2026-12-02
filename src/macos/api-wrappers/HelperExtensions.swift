@@ -220,23 +220,6 @@ enum SecondaryWindows {
     static var canBecomeKey = true
 }
 
-extension NSTextView {
-    /// A read-only, selectable text view sized to one settings column, for the Markdown-rendered
-    /// panes. Text checking is off: these are static documents, so the checker would only ever
-    /// underline product names.
-    static func makeReadOnlyMarkdownView(_ columnWidth: CGFloat) -> NSTextView {
-        let textView = NSTextView()
-        textView.textContainer!.widthTracksTextView = true
-        textView.translatesAutoresizingMaskIntoConstraints = false
-        textView.drawsBackground = false
-        textView.isSelectable = true
-        textView.isEditable = false
-        textView.enabledTextCheckingTypes = 0
-        textView.frame.size.width = columnWidth
-        return textView
-    }
-}
-
 extension NSPanel {
     /// The chrome AltTab's two floating panels (the switcher and the per-app window panel) share.
     /// `.canJoinAllSpaces` matters because triggering AltTab before or during a Space transition
