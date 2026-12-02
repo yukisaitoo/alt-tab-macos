@@ -1,6 +1,8 @@
 import Cocoa
 import UniformTypeIdentifiers
 
+/// The Exceptions page: a standard table of apps beside the editor for the selected one. The table keeps one row
+/// selected while there are rows; arrow keys and clicks move the selection natively.
 class ExceptionsTab {
     private static let sidebarWidth = CGFloat(220)
     private static let rowHeight = CGFloat(38)
@@ -13,11 +15,12 @@ class ExceptionsTab {
 
     private static var items: [ExceptionEntry] = []
     private static var selectedIndex = -1
-    private static var rowsStack: NSStackView?
-    private static var rows: [SidebarListRow] = []
-    private static var rowsScrollView: NSScrollView?
-    private static var rowsScrollObserver: NSObjectProtocol?
-    private static var sidebarSection: SidebarListContainer?
+    private static var tableView: NSTableView?
+    private static let tableController = ExceptionsTableController()
+    /// Names and icons by bundle ID, resolved off the main thread once each, so redrawing a row never flashes
+    /// the placeholder again.
+    private static var displayInfo = [String: AppDisplayInfo]()
+    private static var resolving = Set<String>()
     private static var editorView: ExceptionEditorView!
     private static var countButtons: NSSegmentedControl?
 
@@ -33,13 +36,11 @@ class ExceptionsTab {
     }
 
     static func cleanup() {
-        NotificationCenter.default.removeObserver(&rowsScrollObserver)
+        // re-resolved on the next open, so an app installed meanwhile gets its name and icon
+        displayInfo.removeAll()
         items.removeAll()
-        rows.removeAll()
         selectedIndex = -1
-        rowsStack = nil
-        rowsScrollView = nil
-        sidebarSection = nil
+        tableView = nil
         editorView = nil
         countButtons = nil
     }
@@ -53,55 +54,47 @@ class ExceptionsTab {
         let sidebar = NSView()
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.widthAnchor.constraint(equalToConstant: sidebarWidth).isActive = true
-
-        let listContainer = NSView()
-        listContainer.translatesAutoresizingMaskIntoConstraints = false
-
         let section = SidebarListContainer()
-        sidebarSection = section
-        section.onArrowKey = { direction in
-            guard !items.isEmpty else { return }
-            let next: Int
-            switch direction {
-            case .up: next = max(0, selectedIndex - 1)
-            case .down: next = min(items.count - 1, selectedIndex + 1)
-            }
-            if next != selectedIndex {
-                selectIndex(next)
-            }
-        }
-        let list = makeSidebarRowsList()
-        let rows = list.rows
-        let scrollView = list.scrollView
-        rowsStack = rows
-        rowsScrollView = scrollView
-        rowsScrollObserver = observeSidebarListScroll(scrollView, replacing: rowsScrollObserver) { syncHoverState() }
-
+        let scrollView = makeTable()
         section.addSubview(scrollView)
-        listContainer.addSubview(section)
-
         let buttons = makeAddRemoveButtons()
-        listContainer.addSubview(buttons)
-
-        sidebar.addSubview(listContainer)
+        sidebar.addSubviews([section, buttons])
         NSLayoutConstraint.activate([
-            listContainer.topAnchor.constraint(equalTo: sidebar.topAnchor),
-            listContainer.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            listContainer.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            listContainer.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
-            section.topAnchor.constraint(equalTo: listContainer.topAnchor, constant: TableGroupView.padding),
-            section.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor, constant: sidebarHorizontalPadding),
-            section.trailingAnchor.constraint(equalTo: listContainer.trailingAnchor, constant: -sidebarHorizontalPadding),
+            section.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: TableGroupView.padding),
+            section.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: sidebarHorizontalPadding),
+            section.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -sidebarHorizontalPadding),
             section.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -TableGroupView.padding),
             scrollView.topAnchor.constraint(equalTo: section.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: section.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: section.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: section.bottomAnchor),
-            buttons.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor, constant: sidebarHorizontalPadding),
-            buttons.trailingAnchor.constraint(lessThanOrEqualTo: listContainer.trailingAnchor, constant: -sidebarHorizontalPadding),
-            buttons.bottomAnchor.constraint(equalTo: listContainer.bottomAnchor, constant: -TableGroupView.padding),
+            buttons.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: sidebarHorizontalPadding),
+            buttons.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -sidebarHorizontalPadding),
+            buttons.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -TableGroupView.padding),
         ])
         return sidebar
+    }
+
+    private static func makeTable() -> NSScrollView {
+        let table = NSTableView()
+        table.headerView = nil
+        table.style = .inset
+        table.backgroundColor = .clear
+        table.rowHeight = rowHeight
+        table.focusRingType = .none
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("exception"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.dataSource = tableController
+        table.delegate = tableController
+        tableView = table
+        let scrollView = PageScrollingListView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.documentView = table
+        return scrollView
     }
 
     private static func makeEditorPane() -> NSView {
@@ -137,6 +130,8 @@ class ExceptionsTab {
     }
 
     @objc private static func countButtonClicked(_ sender: NSSegmentedControl) {
+        // the segmented control doesn't take focus, so end a field edit here or rebinding the editor drops it
+        sender.window?.makeFirstResponder(nil)
         let segment = sender.selectedSegment
         sender.selectedSegment = -1
         if segment == 0 {
@@ -213,27 +208,20 @@ class ExceptionsTab {
 
     private static func addException(_ bundleId: String) {
         if let existing = items.firstIndex(where: { $0.bundleIdentifier == bundleId }) {
-            selectedIndex = existing
-            refreshSelection()
+            selectIndex(existing)
             return
         }
         items.append(ExceptionEntry(bundleIdentifier: bundleId, hide: .always, ignore: .none, windowTitleContains: nil))
         savePreferences()
-        selectedIndex = items.count - 1
         refreshSidebarRows()
-        refreshSelection()
-        refreshCountButtons()
+        selectIndex(items.count - 1)
     }
 
     private static func removeSelected() {
         guard selectedIndex >= 0, selectedIndex < items.count else { return }
         items.remove(at: selectedIndex)
         savePreferences()
-        if items.isEmpty {
-            selectedIndex = -1
-        } else {
-            selectedIndex = min(selectedIndex, items.count - 1)
-        }
+        selectedIndex = items.isEmpty ? -1 : min(selectedIndex, items.count - 1)
         refreshSidebarRows()
         refreshSelection()
         refreshCountButtons()
@@ -244,69 +232,8 @@ class ExceptionsTab {
     }
 
     private static func refreshSidebarRows() {
-        guard let rowsStack else { return }
-        setHoveredRow(nil)
-        rowsStack.arrangedSubviews.forEach {
-            rowsStack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        rows.removeAll(keepingCapacity: true)
-        for index in 0..<items.count {
-            let row = SidebarListRow()
-            applyContent(row, index: index)
-            row.setSelected(index == selectedIndex)
-            row.onClick = { [weak row] _, _ in
-                guard let row else { return }
-                if let i = ExceptionsTab.rows.firstIndex(where: { $0 === row }) {
-                    ExceptionsTab.selectIndex(i)
-                }
-                // Make the sidebar first responder so subsequent up/down arrows move selection.
-                if let section = ExceptionsTab.sidebarSection {
-                    section.window?.makeFirstResponder(section)
-                }
-            }
-            row.onMouseEntered = { [weak row] _, _ in setHoveredRow(row) }
-            row.onMouseExited = { _, _ in setHoveredRow(nil) }
-            rowsStack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
-            row.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
-            rows.append(row)
-            if index < items.count - 1 {
-                let separator = sidebarSeparatorView()
-                rowsStack.addArrangedSubview(separator)
-                separator.leadingAnchor.constraint(equalTo: rowsStack.leadingAnchor, constant: TableGroupView.padding).isActive = true
-                separator.trailingAnchor.constraint(equalTo: rowsStack.trailingAnchor, constant: -TableGroupView.padding).isActive = true
-                separator.heightAnchor.constraint(equalToConstant: TableGroupView.borderWidth).isActive = true
-            }
-        }
-        syncHoverState()
-    }
-
-    private static func applyContent(_ row: SidebarListRow, index: Int) {
-        let entry = items[index]
-        let bundleId = entry.bundleIdentifier
-        let summary = summaryString(for: entry)
-        // Already resolved for this bundle ID: just refresh the summary, leave icon/title alone.
-        // Avoids the placeholder-then-resolve flash on edits that don't change app identity.
-        if row.resolvedToken == bundleId {
-            row.setSummary(summary)
-            return
-        }
-        // BundleId changed (or first paint): show a synchronous placeholder, then resolve async.
-        row.setIcon(AppDisplayInfo.genericIcon, size: iconSize)
-        row.setContent(bundleId, summary)
-        DispatchQueue.global(qos: .userInitiated).async { [weak row] in
-            let info = AppDisplayInfo.resolve(bundleId: bundleId)
-            DispatchQueue.main.async {
-                guard let row else { return }
-                guard let currentIndex = rows.firstIndex(where: { $0 === row }),
-                      currentIndex < items.count,
-                      items[currentIndex].bundleIdentifier == bundleId else { return }
-                row.setIcon(info.icon, size: iconSize)
-                row.setContent(info.name, summaryString(for: items[currentIndex]))
-                row.markResolved(token: bundleId)
-            }
-        }
+        tableView?.reloadData()
+        syncTableSelection()
     }
 
     private static func selectIndex(_ index: Int) {
@@ -314,25 +241,29 @@ class ExceptionsTab {
         selectedIndex = index
         refreshSelection()
         refreshCountButtons()
-        if index < rows.count {
-            rows[index].scrollToVisible(rows[index].bounds)
+        tableView?.scrollRowToVisible(index)
+    }
+
+    private static func syncTableSelection() {
+        guard let tableView, selectedIndex != tableView.selectedRow else { return }
+        if selectedIndex >= 0 {
+            tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
+        } else {
+            tableView.deselectAll(nil)
         }
     }
 
     private static func refreshSelection() {
-        rows.enumerated().forEach { $1.setSelected($0 == selectedIndex) }
-        if selectedIndex >= 0, selectedIndex < items.count {
-            editorView.bind(to: items[selectedIndex]) { [weak rowsStack] updated in
-                _ = rowsStack
-                guard ExceptionsTab.selectedIndex >= 0, ExceptionsTab.selectedIndex < ExceptionsTab.items.count else { return }
-                ExceptionsTab.items[ExceptionsTab.selectedIndex] = updated
-                ExceptionsTab.savePreferences()
-                if ExceptionsTab.selectedIndex < ExceptionsTab.rows.count {
-                    ExceptionsTab.applyContent(ExceptionsTab.rows[ExceptionsTab.selectedIndex], index: ExceptionsTab.selectedIndex)
-                }
-            }
-        } else {
+        syncTableSelection()
+        guard selectedIndex >= 0, selectedIndex < items.count else {
             editorView.clear()
+            return
+        }
+        editorView.bind(to: items[selectedIndex]) { updated in
+            guard selectedIndex >= 0, selectedIndex < items.count else { return }
+            items[selectedIndex] = updated
+            savePreferences()
+            tableView?.reloadData(forRowIndexes: IndexSet(integer: selectedIndex), columnIndexes: IndexSet(integer: 0))
         }
     }
 
@@ -352,23 +283,120 @@ class ExceptionsTab {
         return parts.joined(separator: " • ")
     }
 
-    private static func setHoveredRow(_ row: SidebarListRow?) {
-        rows.forEach { $0.setHovered($0 === row) }
+    // MARK: - Table
+
+    fileprivate static var rowCount: Int { items.count }
+
+    fileprivate static func configure(_ cell: ExceptionCellView, row: Int) {
+        let entry = items[row]
+        let info = displayInfo[entry.bundleIdentifier]
+        if info == nil { resolveDisplayInfo(entry.bundleIdentifier) }
+        let summary = summaryString(for: entry)
+        cell.update(name: info?.name ?? entry.bundleIdentifier, summary: summary, icon: info?.icon ?? AppDisplayInfo.genericIcon)
     }
 
-    private static func syncHoverState() {
-        guard let rowsScrollView else { return }
-        setHoveredRow(sidebarListRowAtCursor(rowsScrollView))
+    private static func resolveDisplayInfo(_ bundleId: String) {
+        guard resolving.insert(bundleId).inserted else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let info = AppDisplayInfo.resolve(bundleId: bundleId)
+            DispatchQueue.main.async {
+                resolving.remove(bundleId)
+                displayInfo[bundleId] = info
+                let rows = IndexSet(items.indices.filter { items[$0].bundleIdentifier == bundleId })
+                guard !rows.isEmpty else { return }
+                tableView?.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0))
+            }
+        }
+    }
+
+    /// A click on empty space would deselect; the editor always shows one exception while there are any.
+    fileprivate static func tableSelectionDidChange(_ row: Int) {
+        guard row >= 0 else {
+            syncTableSelection()
+            return
+        }
+        guard row != selectedIndex else { return }
+        selectIndex(row)
+    }
+
+    fileprivate static let cellIconSize = iconSize
+}
+
+/// A list short enough not to scroll hands the scroll wheel to the Settings page around it.
+private final class PageScrollingListView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        guard let document = documentView, document.frame.height <= contentView.bounds.height else { return super.scrollWheel(with: event) }
+        nextResponder?.scrollWheel(with: event)
     }
 }
 
-#if DEBUG
-extension ExceptionsTab {
-    static func qaClearHover() {
-        setHoveredRow(nil)
+private final class ExceptionsTableController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    private static let cellId = NSUserInterfaceItemIdentifier("ExceptionCell")
+
+    func numberOfRows(in tableView: NSTableView) -> Int { ExceptionsTab.rowCount }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let cell = tableView.makeView(withIdentifier: Self.cellId, owner: nil) as? ExceptionCellView ?? {
+            let cell = ExceptionCellView()
+            cell.identifier = Self.cellId
+            return cell
+        }()
+        ExceptionsTab.configure(cell, row: row)
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard let tableView = notification.object as? NSTableView else { return }
+        ExceptionsTab.tableSelectionDidChange(tableView.selectedRow)
     }
 }
-#endif
+
+/// The app's icon, then its name over a one-line summary. AppKit adjusts both labels' colours for the
+/// selection through the cell's background style.
+private final class ExceptionCellView: NSTableCellView {
+    private let summary = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let icon = NSImageView()
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        let title = NSTextField(labelWithString: "")
+        title.lineBreakMode = .byTruncatingHead
+        summary.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        summary.textColor = .secondaryLabelColor
+        summary.lineBreakMode = .byTruncatingTail
+        [icon, title, summary].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
+        imageView = icon
+        textField = title
+        let size = ExceptionsTab.cellIconSize
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: size),
+            icon.heightAnchor.constraint(equalToConstant: size),
+            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
+            title.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+            summary.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            summary.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
+            summary.topAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Class only supports programmatic initialization")
+    }
+
+    func update(name: String, summary text: String, icon: NSImage) {
+        textField?.stringValue = name
+        summary.stringValue = text
+        imageView?.image = icon
+        toolTip = text.isEmpty ? name : "\(name)\n\(text)"
+    }
+}
 
 struct AppDisplayInfo {
     let name: String

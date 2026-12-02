@@ -1,6 +1,6 @@
 # CustomRecorderControl (shortcut acceptance) — Specs
 
-> **Line coverage:** `CustomRecorderControlTestable.swift` 78% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `CustomRecorderControlTestable.swift` 98% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

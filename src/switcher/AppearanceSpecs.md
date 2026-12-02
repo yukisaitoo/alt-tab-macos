@@ -1,6 +1,6 @@
 # Appearance (window sizing) — Specs
 
-> **Line coverage:** `AppearanceTestable.swift` 79% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `AppearanceTestable.swift` 100% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

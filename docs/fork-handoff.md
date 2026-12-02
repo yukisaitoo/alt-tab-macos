@@ -28,8 +28,9 @@ Nothing was uncommitted at the time of writing (2026-11-30); check `git status` 
 
 **Next steps:**
 1. **The owner's hands-on check:** the "Not verified" list above, now that the native-look pass is done.
-2. **Refresh `src/coverage.md`** with the `coverage-explore` skill (stale after the removals; no visible change).
-3. **Polish requests** whenever the owner has them. One open option: the planned `NSTableView` Exceptions list (Part 2 did the compact version).
+2. **Polish requests** whenever the owner has them.
+
+**Cleanup after the pass (2026-12-01, uncommitted at the time of writing, installed):** `src/coverage.md` and the 8 spec badges refreshed with `/coverage-explore` (65 files; lowest kernels: `FocusIntentPolicy` 44%, `KeyboardEventsTestable` 63%, `AnchoredPopover` 69%). The stale `assets-optimization` skill and the dead asset scripts (font/SVG to PNG, HEIC, brand PNGs, Figma PDF, `requirements.txt`) removed; `subset_font.sh` and the PDF diff helpers stay. The Exceptions list is now a plain `NSTableView` (`.inset`, a private `NSObject` data source/delegate, `ExceptionCellView`; names and icons cached by bundle ID per Settings session, resolved off main), replacing `SidebarListRow`, its hover and keyboard code, `kit/TableView.swift`, `DynamicColorTextField` and `observeWindowKeyChanges`; a list too short to scroll passes the scroll wheel to the page; + and − end a pending field edit first. Opus review: nothing serious, its small items fixed. Suggested message: "Use a standard table for the Exceptions list and remove unused asset tooling".
 
 **Snapshot comparisons:** to compare before and after a change without stopping the owner twice, build the unchanged tree, copy `DerivedData/Build/Products/Debug/AltTab.app` to the scratch directory (it is self-contained), make the change, then run both snapshots back to back with one quit of the installed copy: `open -n --stdout <dir>.log --stderr <dir>.log -a <copied app> --args --logs=debug --benchmark snapshot <dir>` for the old one, `bash ai/snapshot.sh <dir>` for the new. Diff the sorted `snapshot:` lines. Always ask before quitting the installed copy, and relaunch it after (`open /Applications/AltTab.app`).
 

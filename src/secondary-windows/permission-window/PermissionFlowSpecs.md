@@ -1,6 +1,6 @@
 # PermissionFlow — Specs
 
-> **Line coverage:** _pending — run `/coverage-explore` to populate_
+> **Line coverage:** `PermissionFlow.swift` 100% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # KeyboardEvents (sequencing) — Specs
 
-> **Line coverage:** `KeyboardEventsTestable.swift` 65% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `KeyboardEventsTestable.swift` 63% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # WindowFilterResolver — Specs
 
-> **Line coverage:** `WindowFilterResolver.swift` 100% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `WindowFilterResolver.swift` 99% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

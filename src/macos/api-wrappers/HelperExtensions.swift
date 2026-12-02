@@ -90,17 +90,6 @@ extension NSView {
         subviews = subviews + views
     }
 
-    /// Observe key / resign-key on this view's CURRENT window. Call from `viewDidMoveToWindow` and store
-    /// the returned tokens: that override fires again on every window change, so the previous window's
-    /// observers have to be dropped first (hence `replacing:`) or they outlive the window they watch.
-    func observeWindowKeyChanges(replacing previous: [NSObjectProtocol], _ onChange: @escaping () -> Void) -> [NSObjectProtocol] {
-        previous.forEach { NotificationCenter.default.removeObserver($0) }
-        guard let window else { return [] }
-        return [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { _ in onChange() }
-        }
-    }
-
     func setSubviewAbove(_ view: NSView) {
         addSubview(view, positioned: .above, relativeTo: nil)
     }

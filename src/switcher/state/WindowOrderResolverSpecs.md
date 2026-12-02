@@ -1,6 +1,6 @@
 # WindowOrderResolver — Specs
 
-> **Line coverage:** `WindowOrderResolver.swift` 96% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `WindowOrderResolver.swift` 96% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Summary
 

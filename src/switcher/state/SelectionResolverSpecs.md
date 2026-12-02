@@ -1,6 +1,6 @@
 # SelectionResolver — Specs
 
-> **Line coverage:** `SelectionResolver.swift` 93% · _refreshed 2026-05-27 by `/coverage-explore`_
+> **Line coverage:** `SelectionResolver.swift` 97% · _refreshed 2026-12-01 by `/coverage-explore`_
 
 ## Where the hover highlight goes when the list changes (`reanchorHover`)
 
