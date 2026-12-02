@@ -4,15 +4,8 @@ import Cocoa
 // its character, paste the rawValue below, then add the same character to the --text=
 // argument of scripts/assets/subset_font.sh so it ships in the bundled font subset.
 enum Symbols: String {
-    // Switcher status icons
-    case circledPlusSign = "􀁌"       // plus.circle
-    case circledMinusSign = "􀁎"      // minus.circle
-    case circledSlashSign = "􀕧"      // circle.slash
-    case circledNumber0 = "􀀸"        // 0.circle
-    case circledNumber10 = "􀓵"       // 10.circle
-    case circledStar = "􀕬"           // star.circle
+    // Switcher badge overflow
     case filledCircledStar = "􀕭"     // star.circle.fill
-    case circledInfo = "􀅴"           // info.circle
     // Preferences sidebar tab icons
     case paintpalette = "􀝥"          // paintpalette
     case command = "􀆔"               // command
@@ -37,10 +30,6 @@ enum Symbols: String {
     case moonphaseLastQuarterInverse = "􁐏"     // moonphase.last.quarter.inverse
     case moonphaseWaningCrescentInverse = "􁐐"  // moonphase.waning.crescent.inverse
     case sparkles = "􀆿"              // sparkles
-    // AppearanceThemePreference
-    case sunMax = "􀆭"                // sun.max
-    case moonFill = "􀆺"              // moon.fill
-    case laptopcomputer = "􀟛"        // laptopcomputer
     // Pro badge dot on the menubar status icon
     case starFill = "􀋃"              // star.fill
 }
@@ -103,12 +92,6 @@ class TileFontIconView: NSView {
     private var cachedBadgeAttributedString: NSAttributedString?
     private var cachedBadgeTextSize = NSSize.zero
 
-    convenience init(symbol: Symbols, tooltip: String? = nil, size: CGFloat = Appearance.fontHeight, color: NSColor = Appearance.fontColor) {
-        self.init(rendering: .symbol, initialText: symbol.rawValue, size: size, symbolColor: color, badgeFillColor: .clear, badgeTextColor: .clear)
-        toolTip = tooltip
-        frame.size = symbolSizeForCurrentText()
-    }
-
     convenience init(badgeSize: CGFloat,
                      fillColor: NSColor = NSColor(srgbRed: 1, green: 0.25, blue: 0.2, alpha: 0.9),
                      textColor: NSColor = .white) {
@@ -147,19 +130,6 @@ class TileFontIconView: NSView {
 
     override var isOpaque: Bool { false }
     override var intrinsicContentSize: NSSize { frame.size }
-
-    static func warmCaches(symbols: [Symbols], extraStrings: [String] = [], size: CGFloat, color: NSColor) {
-        let font = NSFont(name: "SF Pro Text", size: (size * 0.85).rounded())!
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraphStyle]
-        let colorKey = symbolColorKey(color)
-        let strings = symbols.map { $0.rawValue } + extraStrings
-        for s in strings {
-            let key = SymbolCacheKey(symbol: s, size: size, colorKey: colorKey)
-            if symbolCache[key] == nil {
-                symbolCache[key] = NSAttributedString(string: s, attributes: attributes)
-            }
-        }
-    }
 
     func setText(_ text: String) {
         guard text.count <= 4 && rendering == .badge else { setFilledStar(); return }

@@ -3,7 +3,7 @@ import Cocoa
 /// The per-app window panel's content: a header with the app's icon, name, hide and quit buttons, then one
 /// tile per window placed by `TileGridLayout`.
 final class AppWindowsView: NSView {
-    private static let iconSize = CGFloat(22)
+    private static let iconSize = AppWindowsPanelLayout.headerIconSize
     private let effectView = makeEffectView(for: requiredEffectViewKind())
     private let content = FlippedView(frame: .zero)
     private let icon = LightImageView()
@@ -16,7 +16,7 @@ final class AppWindowsView: NSView {
     init() {
         super.init(frame: .zero)
         effectView.updateAppearance(cornerRadius: AppWindowsPanelLayout.cornerRadius)
-        // `updateAppearance` applies the switcher's theme material; this panel follows the system appearance
+        // below macOS 26, where this is an `NSVisualEffectView`: `updateAppearance` applies the switcher's material
         (effectView as? NSVisualEffectView)?.material = .popover
         effectView.autoresizingMask = [.width, .height]
         addSubview(effectView)
@@ -24,6 +24,7 @@ final class AppWindowsView: NSView {
         effectView.hostView.addSubview(content)
         name.font = .systemFont(ofSize: 13, weight: .semibold)
         name.lineBreakMode = .byTruncatingTail
+        [hideButton, quitButton].forEach { $0.tracksHoverItself = true }
         [icon, name, hideButton, quitButton].forEach { content.addSubview($0) }
     }
 
@@ -48,6 +49,11 @@ final class AppWindowsView: NSView {
 
     func releaseImages() {
         tiles.forEach { $0.releaseImage() }
+    }
+
+    func resetHover() {
+        tiles.forEach { $0.resetHover() }
+        [hideButton, quitButton].forEach { $0.setMouseOver(false) }
     }
 
     private func updateTiles(_ windows: [Window], _ application: Application, _ widths: [CGFloat], _ thumbnailSizes: [CGSize], _ grid: TileGridLayout.Result) {

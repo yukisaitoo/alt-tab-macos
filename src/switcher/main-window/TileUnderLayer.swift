@@ -34,13 +34,8 @@ class TileUnderLayer: CALayer {
         )
         highlightLayer.frame = rect
         highlightLayer.cornerRadius = Appearance.cellCornerRadius
-        highlightLayer.backgroundColor = (isFocused
-            ? Appearance.highlightFocusedBackgroundColor
-            : Appearance.highlightHoveredBackgroundColor).cgColor
-        highlightLayer.borderColor = (isFocused
-            ? Appearance.highlightFocusedBorderColor
-            : Appearance.highlightHoveredBorderColor).cgColor
-        highlightLayer.borderWidth = Appearance.highlightBorderWidth
+        highlightLayer.cornerCurve = NativeLook.cornerCurve
+        highlightLayer.backgroundColor = isFocused ? NativeLook.selectionFill(isDark: Appearance.isDark) : NativeLook.hoverFill(isDark: Appearance.isDark)
         highlightLayer.isHidden = false
     }
 }

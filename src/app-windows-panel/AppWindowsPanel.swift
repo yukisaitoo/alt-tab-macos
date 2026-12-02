@@ -12,6 +12,10 @@ final class AppWindowsPanel: NSPanel {
     private var anchor = AppWindowsPanelAnchor.centered(screen: .zero)
     private var listedWindowIds = Set<CGWindowID>()
     private var clickMonitor: Any?
+    /// Bumped on every show and hide, so a fade that finishes late can't act on a panel shown again since.
+    private var fadeGeneration = 0
+    private static let fadeInDuration = 0.12
+    private static let fadeOutDuration = 0.15
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -70,7 +74,7 @@ final class AppWindowsPanel: NSPanel {
         self.anchor = anchor
         let windows = refresh()
         guard self.pid != nil else { return }
-        orderFrontRegardless()
+        fadeIn()
         installClickMonitor()
         WindowThumbnails.refreshAsync(windows, .refreshUiAfterExternalEvent, force: true)
     }
@@ -80,9 +84,47 @@ final class AppWindowsPanel: NSPanel {
         pid = nil
         listedWindowIds = []
         removeClickMonitor()
-        orderOut(nil)
-        windowsView.releaseImages()
+        fadeOut()
         DockPreviews.panelDidHide()
+    }
+
+    /// Only a panel coming on screen fades in; moving from one Dock icon to the next keeps it up. A panel still
+    /// fading out counts as coming on screen again.
+    private func fadeIn() {
+        fadeGeneration &+= 1
+        ignoresMouseEvents = false
+        guard !isVisible || alphaValue < 1 else { return }
+        if !isVisible {
+            alphaValue = 0
+            windowsView.resetHover()
+        }
+        orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeInDuration
+            animator().alphaValue = 1
+        }
+    }
+
+    /// The images are released once the panel is gone, so tiles don't go blank while it fades.
+    private func fadeOut() {
+        fadeGeneration &+= 1
+        guard Preferences.fadeOutAnimation else {
+            orderOut(nil)
+            windowsView.releaseImages()
+            windowsView.resetHover()
+            return
+        }
+        let generation = fadeGeneration
+        ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.fadeOutDuration
+            animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, self.fadeGeneration == generation else { return }
+            self.orderOut(nil)
+            self.windowsView.releaseImages()
+            self.windowsView.resetHover()
+        })
     }
 
     private func requestRefresh() {

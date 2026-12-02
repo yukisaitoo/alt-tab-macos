@@ -36,8 +36,8 @@ class TilesPanel: NSPanel {
     }
 
     func updateAppearance() {
-        hasShadow = Appearance.enablePanelShadow
-        appearance = NSAppearance(named: Appearance.currentTheme == .dark ? .vibrantDark : .vibrantLight)
+        hasShadow = true
+        appearance = NSAppearance(named: Appearance.isDark ? .vibrantDark : .vibrantLight)
     }
 
     func updateContents(_ preservedScrollOrigin: CGPoint?) {
@@ -161,13 +161,13 @@ class TilesPanel: NSPanel {
         maxPossibleThumbnailSize = NSSize(width: w.rounded(), height: h.rounded())
     }
 
+    /// App icons stand in for thumbnails: in the switcher at up to about half a tile's height
+    /// (`TileView.thumbnailSize`), and in the per-app window panel filling its thumbnail box's height.
     static func updateMaxPossibleAppIconSize() {
-        let (w, h) = NSScreen.screens.reduce((CGFloat.zero, CGFloat.zero)) { acc, screen in
-            // app icons stand in for windowless apps' thumbnails, so they can be as big as a thumbnail
-            (max(acc.0, TileView.maxThumbnailWidth(screen) * screen.backingScaleFactor),
-                max(acc.1, TileView.maxThumbnailHeight(screen) * screen.backingScaleFactor))
+        let side = NSScreen.screens.reduce(CGFloat.zero) { acc, screen in
+            max(acc, max(TileView.maxThumbnailHeight(screen) * 0.55, AppWindowsPanelLayout.thumbnailBox.height) * screen.backingScaleFactor)
         }
-        maxPossibleAppIconSize = NSSize(width: w.rounded(), height: h.rounded())
+        maxPossibleAppIconSize = NSSize(width: side.rounded(), height: side.rounded())
     }
 }
 

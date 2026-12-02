@@ -53,14 +53,8 @@ class TilesView {
     }
 
     static func updateCachedSizes() {
-        guard let firstView = TilesView.recycledViews.first else { return }
         layoutCache.labelHeight = labelLineHeight()
-        let iconCellSize = firstView.statusIcons.iconCellSize
-        layoutCache.iconWidth = iconCellSize.width
-        layoutCache.iconHeight = iconCellSize.height
         TileFontIconView.symbolCache.removeAll()
-        let spaceNumberStrings = (0...19).map { StatusIconsView.symbolForSpace($0) }
-        TileFontIconView.warmCaches(symbols: [.circledPlusSign, .circledMinusSign, .circledSlashSign, .circledStar], extraStrings: spaceNumberStrings, size: Appearance.fontHeight, color: Appearance.fontColor)
     }
 
     static func updateBackgroundView() {
@@ -383,8 +377,6 @@ class TilesView {
 
     struct LayoutCache {
         var labelHeight = CGFloat(0)
-        var iconWidth = CGFloat(0)
-        var iconHeight = CGFloat(0)
     }
 
     

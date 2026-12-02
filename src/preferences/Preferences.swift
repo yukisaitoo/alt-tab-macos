@@ -19,20 +19,15 @@ class Preferences {
             "cursorFollowFocus": CursorFollowFocus.never.indexAsString,
             "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
             "dockPreviews": "true",
-            "hideColoredCircles": "false",
             "windowDisplayDelay": "100",
             "appearanceSize": AppearanceSizePreference.medium.indexAsString,
-            "appearanceTheme": AppearanceThemePreference.system.indexAsString,
             "showOnScreen": ShowOnScreenPreference.active.indexAsString,
-            "titleTruncation": TitleTruncationPreference.end.indexAsString,
             "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
             "shortcutStyle": ShortcutStylePreference.focusOnRelease.indexAsString,
             "fadeOutAnimation": "false",
             "startAtLogin": "true",
             "menubarIconShown": "true",
             "exceptions": defaultExceptions(),
-            "hideSpaceNumberLabels": "true",
-            "hideStatusIcons": "false",
             "captureWindowsInBackground": "true",
             "screenRecordingPermissionSkipped": "false",
             "settingsWindowShownOnFirstLaunch": "false",
@@ -78,12 +73,9 @@ class Preferences {
     static var cursorFollowFocus: CursorFollowFocus { CachedUserDefaults.macroPref("cursorFollowFocus", CursorFollowFocus.allCases) }
     static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
     static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
-    static var hideColoredCircles: Bool { CachedUserDefaults.bool("hideColoredCircles") }
     static var windowDisplayDelayInMs: Int { CachedUserDefaults.int("windowDisplayDelay") }
     static var windowDisplayDelay: DispatchTimeInterval { DispatchTimeInterval.milliseconds(windowDisplayDelayInMs) }
     static var fadeOutAnimation: Bool { CachedUserDefaults.bool("fadeOutAnimation") }
-    static var hideSpaceNumberLabels: Bool { CachedUserDefaults.bool("hideSpaceNumberLabels") }
-    static var hideStatusIcons: Bool { CachedUserDefaults.bool("hideStatusIcons") }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
     static var exceptions: [ExceptionEntry] { CachedUserDefaults.json("exceptions", [ExceptionEntry].self) }
     static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
@@ -92,9 +84,7 @@ class Preferences {
 
     // macro values
     static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.macroPref("appearanceSize", AppearanceSizePreference.allCases) }
-    static var appearanceTheme: AppearanceThemePreference { CachedUserDefaults.macroPref("appearanceTheme", AppearanceThemePreference.allCases) }
     static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.macroPref("showOnScreen", ShowOnScreenPreference.allCases) }
-    static var titleTruncation: TitleTruncationPreference { CachedUserDefaults.macroPref("titleTruncation", TitleTruncationPreference.allCases) }
     static var showTitles: ShowTitlesPreference { CachedUserDefaults.macroPref("showTitles", ShowTitlesPreference.allCases) }
     static var appsToShow: AppsToShowPreference { CachedUserDefaults.macroPref("appsToShow", AppsToShowPreference.allCases) }
     static var spacesToShow: SpacesToShowPreference { CachedUserDefaults.macroPref("spacesToShow", SpacesToShowPreference.allCases) }

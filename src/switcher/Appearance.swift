@@ -20,25 +20,12 @@ class Appearance {
     static let intraCellPadding = CGFloat(5)
     static let appIconLabelSpacing = CGFloat(2)
 
-    // theme
+    // theme: the system's light or dark mode, read on every summon
+    static var isDark = true
     static var fontColor = NSColor.red
-    static var imagesShadowColor = NSColor.red // for icon, thumbnail and windowless images
-    static var material = LegacyMaterial.ultraDark
-    static let highlightBorderWidth = CGFloat(3)
-
-    // theme: constants
-    static let enablePanelShadow = true
-    static var highlightFocusedBackgroundColor: NSColor { get { NSColor.systemAccentColor.withAlphaComponent(0.2) } }
-    static var highlightHoveredBackgroundColor: NSColor { get { NSColor.systemAccentColor.withAlphaComponent(0.1) } }
-    static var highlightFocusedBorderColor: NSColor { get { NSColor.systemAccentColor } }
-    static var highlightHoveredBorderColor: NSColor { get { NSColor.systemAccentColor.withAlphaComponent(0.7) } }
-    // Settings search highlights
+    static let imagesShadowColor = NSColor.gray.withAlphaComponent(0.8) // for the app icon and the badge
 
     private static var currentSize: AppearanceSizePreference { Preferences.appearanceSize }
-    static var currentTheme: AppearanceThemePreference {
-        let theme = Preferences.appearanceTheme
-        return theme == .system ? NSAppearance.currentDrawing().getThemeName() : theme
-    }
 
     static func update() {
         updateSize()
@@ -52,23 +39,20 @@ class Appearance {
     }
 
     private static func updateTheme() {
-        if currentTheme == .dark {
-            darkTheme()
-        } else {
-            lightTheme()
-        }
+        isDark = NSApp.effectiveAppearance.isDarkMode
+        fontColor = isDark ? .white.withAlphaComponent(0.85) : .black.withAlphaComponent(0.8)
     }
 
     private static func thumbnailsSize(_ isHorizontalScreen: Bool, _ size: AppearanceSizePreference) {
         windowPadding = 18
         windowCornerRadius = 23
-        cellCornerRadius = 10
         edgeInsetsSize = 12
         if #available(macOS 26.0, *) {
             windowPadding = 28
             windowCornerRadius = 43
-            cellCornerRadius = 18
         }
+        // concentric with the panel's corners
+        cellCornerRadius = windowCornerRadius - windowPadding
         switch size {
             case .small:
                 rowsCount = isHorizontalScreen ? 5 : 8
@@ -94,26 +78,4 @@ class Appearance {
             font = NSFont.systemFont(ofSize: fontHeight)
         }
     }
-
-    private static func lightTheme() {
-        fontColor = .black.withAlphaComponent(0.8)
-        imagesShadowColor = .gray.withAlphaComponent(0.8)
-        material = LegacyMaterial.mediumLight
-    }
-
-    private static func darkTheme() {
-        fontColor = .white.withAlphaComponent(0.85)
-        imagesShadowColor = .gray.withAlphaComponent(0.8)
-        material = LegacyMaterial.dark
-    }
-}
-
-/// The only `NSVisualEffectView.Material` values that pin light or dark explicitly. Deprecated in
-/// 10.14 in favour of semantic materials, which we can't use: those follow the view's
-/// `NSAppearance`, whereas our theme comes from the user's own preference (see `updateTheme`).
-/// Referenced by rawValue because naming the cases trips `SWIFT_TREAT_WARNINGS_AS_ERRORS`.
-enum LegacyMaterial {
-    static let dark = NSVisualEffectView.Material(rawValue: 2)!
-    static let mediumLight = NSVisualEffectView.Material(rawValue: 8)!
-    static let ultraDark = NSVisualEffectView.Material(rawValue: 9)!
 }

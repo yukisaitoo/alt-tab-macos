@@ -34,7 +34,6 @@ enum UiSnapshots {
         for id in ["appearance", "controls", "general", "exceptions"] {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
         }
-        addSheet("customize", { AppearanceTab.showCustomizeStyleSheet() }, { AppearanceTab.customizeStyleSheet })
         addSheet("animations", { AppearanceTab.showAnimationsSheet() }, { AppearanceTab.animationsSheet })
         addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
         addSheet("additional-controls", { ControlsTab.showAdditionalControlsSettings() }, { ControlsTab.additionalControlsSheet })

@@ -4,15 +4,16 @@
 
 The per-app window panel shows one tile per window: a title, then a thumbnail that fits a fixed box
 (280×180pt). `AppWindowsPanelLayout` holds those sizes and the arithmetic for a thumbnail's size and the
-panel's position. The tiles themselves are placed by `TileGridLayout`, like the switcher's.
+panel's position. The tiles themselves are placed by `TileGridLayout`, like the switcher's. Corners are
+concentric: the thumbnail's radius (`NativeLook`), the tile's (thumbnail plus the tile inset), then the panel's
+(tile plus the grid padding).
 
 ## Behavior & edge cases
 
 - A thumbnail fills the box's height and keeps the window's aspect ratio. A window wider than the box's ratio
   is limited by the box's width instead, so its thumbnail is shorter.
 - A window with no known size (a windowless app, or a window whose size hasn't been read) gets the whole box.
-- A tile is never narrower than the minimum tile width, so the title and the three buttons fit over a
-  portrait window's thumbnail.
+- A tile is never narrower than the minimum tile width, so a portrait window's title stays readable.
 - Centered: the panel is centered in the screen's visible frame, on any display.
 - Dock: the panel is centered on the Dock icon along the Dock's edge and opens away from it, `gap` points from
   the icon (above a bottom Dock, to the right of a left Dock, to the left of a right Dock).

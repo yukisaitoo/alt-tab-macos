@@ -35,7 +35,7 @@ class FrostedGlassEffectView: NSVisualEffectView, EffectView {
     }
 
     func updateAppearance(cornerRadius: CGFloat) {
-        material = Appearance.material
+        material = .hudWindow
         updateRoundedCorners(cornerRadius)
     }
 

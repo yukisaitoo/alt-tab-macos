@@ -21,13 +21,7 @@ func caTransaction(_ body: () -> Void) {
 }
 
 extension NSAppearance {
-    func getThemeName() -> AppearanceThemePreference {
-        let appearance = NSApp.effectiveAppearance.name
-        return appearance == .darkAqua || appearance == .vibrantDark ? .dark : .light
-    }
-
-    /// Whether *this* appearance is a dark one (unlike `getThemeName()`, which always reads
-    /// `NSApp.effectiveAppearance`). Used by the dynamic-color provider so AppKit can resolve a
+    /// Whether *this* appearance is a dark one. Used by the dynamic-color provider so AppKit can resolve a
     /// color for whatever appearance a view is drawing in.
     var isDarkMode: Bool {
         bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

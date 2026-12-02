@@ -1,16 +1,18 @@
 import Cocoa
 
+/// Above the tiles: the live window buttons over the hovered tile, laid out exactly over the ones every tile
+/// draws at rest (`TileView`), so hovering only adds the symbols.
 class TileOverView: FlippedView {
-    var quitButton = TrafficLightButton(.quit, NSLocalizedString("Quit app", comment: ""))
-    var closeButton = TrafficLightButton(.close, NSLocalizedString("Close window", comment: ""))
-    var minimizeButton = TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: ""))
-    var maximizeButton = TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))
+    static let buttonTypes: [TrafficLightButtonType] = [.close, .miniaturize, .fullscreen, .quit]
+    private static let buttonInset = CGFloat(6)
+    let windowControlButtons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
+                                TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
+                                TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: "")),
+                                TrafficLightButton(.quit, NSLocalizedString("Quit app", comment: ""))]
     var isShowingWindowControls = false
     weak var scrollView: ScrollView?
     var previousTarget: TileView?
     private var previousHoveredButton: TrafficLightButton?
-
-    var windowControlButtons: [TrafficLightButton] { [quitButton, closeButton, minimizeButton, maximizeButton] }
 
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _windowChangedKeyState() {}
@@ -45,12 +47,6 @@ class TileOverView: FlippedView {
         let location = convert(TilesPanel.shared.mouseLocationOutsideOfEventStream, from: nil)
         updateButtonHover(location)
         let newTarget = findTarget(location)
-        if let target = newTarget ?? previousTarget {
-            let statusFrame = target.convert(target.statusIcons.frame, to: superview)
-            if statusFrame.contains(location) {
-                target.statusIcons.ensureTooltipsInstalled()
-            }
-        }
         guard newTarget !== previousTarget else { return }
         caTransaction {
             if let newTarget {
@@ -124,31 +120,41 @@ class TileOverView: FlippedView {
     // MARK: - Window controls
 
     func showWindowControls(for view: TileView) {
-        guard !Preferences.hideColoredCircles, let window = view.window_ else { hideWindowControls(); return }
+        guard let window = view.window_ else { hideWindowControls(); return }
         isShowingWindowControls = true
-        for button in windowControlButtons { button.window_ = window }
-        let thumbnailOrigin = NSPoint(
-            x: view.frame.origin.x + view.thumbnail.frame.origin.x,
-            y: view.frame.origin.y + view.thumbnail.frame.origin.y
-        )
-        let thumbnailWidth = view.thumbnail.frame.width
-        var xOffset = CGFloat(3)
-        var yOffset = CGFloat(2)
-        for button in windowControlButtons {
-            let shouldHide =
-                (button.type == .quit && !window.application.canBeQuit()) ||
-                (button.type == .close && !window.canBeClosed()) ||
-                ((button.type == .miniaturize || button.type == .fullscreen) && !window.canBeMinDeminOrFullscreened())
-            if button.isHidden != shouldHide {
-                button.isHidden = shouldHide
+        let origins = Self.buttonOrigins(window, thumbnailFrame: view.thumbnail.frame.offsetBy(dx: view.frame.minX, dy: view.frame.minY))
+        for (button, origin) in zip(windowControlButtons, origins) {
+            button.window_ = window
+            if button.isHidden != (origin == nil) {
+                button.isHidden = origin == nil
                 button.needsDisplay = true
             }
-            assignIfDifferent(&button.frame.origin, NSPoint(x: thumbnailOrigin.x + xOffset, y: thumbnailOrigin.y + yOffset))
-            xOffset += TrafficLightButton.size + TrafficLightButton.spacing
-            if xOffset + TrafficLightButton.size > thumbnailWidth {
-                xOffset = 3
-                yOffset += TrafficLightButton.size + TrafficLightButton.spacing
+            if let origin { assignIfDifferent(&button.frame.origin, origin) }
+        }
+    }
+
+    /// Where each of `buttonTypes` goes over a thumbnail, or nil when the window or app can't take that action.
+    /// A thumbnail too narrow for one row wraps the rest onto further rows.
+    static func buttonOrigins(_ window: Window, thumbnailFrame: CGRect) -> [CGPoint?] {
+        var x = buttonInset
+        var y = buttonInset
+        return buttonTypes.map { type in
+            let origin = CGPoint(x: thumbnailFrame.minX + x, y: thumbnailFrame.minY + y)
+            x += TrafficLightButton.size + TrafficLightButton.spacing
+            if x + TrafficLightButton.size > thumbnailFrame.width {
+                x = buttonInset
+                y += TrafficLightButton.size + TrafficLightButton.spacing
             }
+            return isAvailable(type, window) ? origin : nil
+        }
+    }
+
+    private static func isAvailable(_ type: TrafficLightButtonType, _ window: Window) -> Bool {
+        switch type {
+            case .quit: return window.application.canBeQuit()
+            case .close: return window.canBeClosed()
+            case .miniaturize, .fullscreen: return window.canBeMinDeminOrFullscreened()
+            case .hide: return false
         }
     }
 

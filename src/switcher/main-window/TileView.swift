@@ -1,15 +1,17 @@
 import Cocoa
 
+/// One switcher tile: the title on top, the thumbnail, and the app icon centred under it. The window buttons are
+/// drawn at rest over the thumbnail's top-left corner; `TileOverView` puts live buttons over them on hover.
 class TileView: FlippedView {
-    static let noOpenWindowToolTip = NSLocalizedString("App is running but has no open window", comment: "")
-
     var window_: Window?
     var thumbnail = LightImageLayer()
+    private let thumbnailShadow = noAnimation { CALayer() }
     var appIcon = LightImageLayer()
+    private let restingButtons = TileOverView.buttonTypes.map { _ in noAnimation { CALayer() } }
     var label = TileTitleView(font: Appearance.font)
-    var statusIcons = StatusIconsView()
     var dockLabelIcon = TileFontIconView(badgeSize: TileFontIconView.badgeBaseSize(forIconSize: TileView.iconSize().width))
-    var windowlessAppIndicator = WindowlessAppIndicator(tooltip: TileView.noOpenWindowToolTip)
+    /// The thumbnail area shows the app's icon: a windowless app, or a window not captured yet.
+    private var showsIcon = false
     private var fullTitle = ""
     private var fullTitleWidth = CGFloat(0)
 
@@ -81,11 +83,12 @@ class TileView: FlippedView {
     }
 
     private func setupSharedSubviews() {
-        thumbnail.masksToBounds = false // let thumbnail shadows show
+        NativeLook.roundThumbnail(thumbnail)
         layer!.addSublayer(appIcon)
+        layer!.addSublayer(thumbnailShadow)
         layer!.addSublayer(thumbnail)
-        addSubviews([label, statusIcons])
-        setSubviewAbove(windowlessAppIndicator)
+        restingButtons.forEach { layer!.addSublayer($0) }
+        addSubview(label)
         addSubview(dockLabelIcon)
         label.fixHeight()
         // Disable implicit CALayer animations on the subviews. The `caTransaction { setDisableActions(true) }`
@@ -93,30 +96,24 @@ class TileView: FlippedView {
         // triggers a follow-up layout pass that adjusts subview frames *outside* that transaction, and the
         // layer's default action dictionary would animate it. No animations are ever desired here.
         TileView.disableImplicitLayerAnimations(on: label)
-        TileView.disableImplicitLayerAnimations(on: statusIcons)
-        TileView.disableImplicitLayerAnimations(on: windowlessAppIndicator)
         TileView.disableImplicitLayerAnimations(on: dockLabelIcon)
         applyShadows()
     }
 
     /// Re-apply every appearance-baked value on the long-lived subviews so a recycled tile can be
     /// reused across an appearance/screen/size change instead of being reallocated. Reallocating used
-    /// to be how `TilesView.reset()` picked up these changes, but it freed the tooltip-owning subviews
-    /// (label, statusIcons, windowlessAppIndicator) out from under NSToolTipManager, which crashed when
-    /// an in-flight tooltip timer later fired. Reusing the objects retires that whole class of bug.
-    /// Per-show layout (`updateRecycledCellWithNewContent`) already refreshes frames and content; this
-    /// only covers the state baked at construction time.
+    /// to be how `TilesView.reset()` picked up these changes, but it freed the tooltip-owning label out from
+    /// under NSToolTipManager, which crashed when an in-flight tooltip timer later fired. Reusing the objects
+    /// retires that whole class of bug. Per-show layout (`updateRecycledCellWithNewContent`) already refreshes
+    /// frames and content; this only covers the state baked at construction time.
     func reapplyAppearance() {
         label.reapplyAppearance()
-        statusIcons.reapplyAppearance()
-        windowlessAppIndicator.reapplyAppearance()
         rebuildDockLabelIcon()
         applyShadows()
         applyCurrentStyle()
     }
 
     private func applyShadows() {
-        thumbnail.applyShadow(TileView.makeThumbnailShadow(Appearance.imagesShadowColor))
         appIcon.applyShadow(TileView.makeAppIconShadow(Appearance.imagesShadowColor))
         dockLabelIcon.shadow = TileView.makeShadow(Appearance.imagesShadowColor)
     }
@@ -176,24 +173,19 @@ class TileView: FlippedView {
     }
 
     private func updateValues(_ element: Window, _ index: Int) {
-        assignIfDifferent(&windowlessAppIndicator.isHidden, !element.isWindowlessApp)
-        statusIcons.update(
-            isHidden: element.isHidden && !Preferences.hideStatusIcons,
-            isFullscreen: element.isFullscreen && !Preferences.hideStatusIcons,
-            isMinimized: element.isMinimized && !Preferences.hideStatusIcons,
-            showSpace: !(element.isWindowlessApp || Spaces.isSingleSpace() || Preferences.hideSpaceNumberLabels || {
-                return Preferences.spacesToShow == .visible && (
-                    NSScreen.screens.count < 2 || Preferences.screensToShow == .showingAltTab
-                )
-            }())
-        )
+        assignIfDifferent(&thumbnailShadow.isHidden, element.thumbnail == nil)
+        assignIfDifferent(&thumbnail.opacity, element.isMinimized || element.isHidden ? NativeLook.dimmedOpacity : 1)
+        assignIfDifferent(&thumbnailShadow.opacity, thumbnail.opacity)
+        assignIfDifferent(&appIcon.isHidden, element.isWindowlessApp)
         if let screenshot = element.thumbnail {
+            showsIcon = false
             thumbnail.contentsGravity = .resize
             let thumbnailSize = TileView.thumbnailSize(element.thumbnailArea?.size, false)
             thumbnail.updateContents(screenshot, thumbnailSize)
         } else {
             let reservesWindowGeometry = ThumbnailPlaceholderLayout.reservesWindowGeometry(
                 element.size, screenRecordingGranted: ScreenRecordingPermission.status == .granted)
+            showsIcon = !reservesWindowGeometry
             thumbnail.contentsGravity = reservesWindowGeometry ? .resizeAspect : .resize
             let sourceSize = reservesWindowGeometry ? element.size : element.icon?.size()
             let thumbnailSize = TileView.thumbnailSize(sourceSize, !reservesWindowGeometry)
@@ -208,15 +200,6 @@ class TileView: FlippedView {
         }
         fullTitle = title
         fullTitleWidth = label.cell!.cellSize.width
-        label.updateTruncationModeIfNeeded()
-        if statusIcons.spaceVisible {
-            let spaceIndex = element.spaceIndexes.first
-            if element.isOnAllSpaces || (spaceIndex != nil && spaceIndex! > 30) {
-                statusIcons.setSpaceStar()
-            } else if let spaceIndex {
-                statusIcons.setSpaceNumber(spaceIndex)
-            }
-        }
         updateAppIcon(element)
         updateDockLabelIcon(element.dockLabel)
         setAccessibilityHelp(getAccessibilityHelp(element.application.localizedName, element.dockLabel))
@@ -238,57 +221,50 @@ class TileView: FlippedView {
 
     private func updateSizes(_ newHeight: CGFloat) {
         setFrameWidthHeight(newHeight)
-        let hWidth = frame.width - Appearance.edgeInsetsSize * 2
-        let labelWidth = hWidth - appIcon.frame.width - Appearance.appIconLabelSpacing - statusIcons.totalWidth
-        label.setWidth(labelWidth)
+        label.setWidth(frame.width - Appearance.edgeInsetsSize * 2)
     }
 
+    /// The title on top, the thumbnail under it, and the app icon on a fixed line at the bottom, so icons line up
+    /// across a row whose thumbnails differ in height. An icon standing in for a thumbnail sits centred in the
+    /// thumbnail's area instead.
     private func updatePositions() {
         let edgeInsets = Appearance.edgeInsetsSize
-        assignIfDifferent(&appIcon.frame.origin, NSPoint(x: edgeInsets, y: edgeInsets))
-        let hWidth = frame.width - edgeInsets * 2
-        let hHeight = max(appIcon.frame.height, TilesView.layoutCache.labelHeight)
-        if App.shared.userInterfaceLayoutDirection == .rightToLeft {
-            assignIfDifferent(&appIcon.frame.origin.x, edgeInsets + hWidth - appIcon.frame.width)
+        let labelHeight = TilesView.layoutCache.labelHeight
+        assignIfDifferent(&label.frame.origin, NSPoint(x: edgeInsets, y: edgeInsets))
+        let iconY = frame.height - edgeInsets - appIcon.frame.height
+        assignIfDifferent(&appIcon.frame.origin, NSPoint(x: ((frame.width - appIcon.frame.width) / 2).rounded(), y: iconY))
+        let areaTop = edgeInsets + labelHeight + Appearance.intraCellPadding
+        let areaHeight = iconY - Appearance.intraCellPadding - areaTop
+        let thumbnailY = showsIcon ? areaTop + ((areaHeight - thumbnail.frame.height) / 2).rounded() : areaTop
+        assignIfDifferent(&thumbnail.frame.origin, NSPoint(x: ((frame.width - thumbnail.frame.width) / 2).rounded(), y: thumbnailY))
+        if !thumbnailShadow.isHidden {
+            thumbnailShadow.frame = thumbnail.frame
+            NativeLook.applyThumbnailShadow(thumbnailShadow, size: thumbnail.frame.size)
         }
-        statusIcons.layoutIcons(hWidth: hWidth, hHeight: hHeight, edgeInsets: edgeInsets)
-        let labelWidth = hWidth - appIcon.frame.width - Appearance.appIconLabelSpacing - statusIcons.totalWidth
-        let labelX: CGFloat
-        if App.shared.userInterfaceLayoutDirection == .leftToRight {
-            labelX = appIcon.frame.maxX + Appearance.appIconLabelSpacing
-        } else {
-            labelX = edgeInsets + hWidth - appIcon.frame.width - Appearance.appIconLabelSpacing - labelWidth
-        }
-        assignIfDifferent(&label.frame.origin.x, labelX)
-        assignIfDifferent(&label.frame.origin.y, edgeInsets + ((hHeight - TilesView.layoutCache.labelHeight) / 2).rounded())
-        assignIfDifferent(&thumbnail.frame.origin, NSPoint(x: edgeInsets, y: edgeInsets + hHeight + Appearance.intraCellPadding))
-        thumbnail.centerInSuperlayer(x: true)
-        updateWindowlessAppIndicatorPosition()
+        updateRestingButtons()
         updateDockLabelIconPosition()
     }
 
+    /// A windowless app's tile only offers quit, and only on hover: a resting button would sit on its icon.
+    private func updateRestingButtons() {
+        let origins = window_.flatMap { $0.isWindowlessApp ? nil : TileOverView.buttonOrigins($0, thumbnailFrame: thumbnail.frame) } ?? []
+        let scale = NSScreen.preferred.backingScaleFactor
+        for (i, button) in restingButtons.enumerated() {
+            let origin = i < origins.count ? origins[i] : nil
+            assignIfDifferent(&button.isHidden, origin == nil)
+            guard let origin else { continue }
+            button.frame = CGRect(origin: origin, size: CGSize(width: TrafficLightButton.size, height: TrafficLightButton.size))
+            button.contents = TrafficLightButton.restingImage(TileOverView.buttonTypes[i], scale: scale)
+        }
+    }
+
+    /// At the top-right of the icon, or of the enlarged icon on a windowless app's tile.
     private func updateDockLabelIconPosition() {
-        let iconSize = max(appIcon.frame.width, appIcon.frame.height)
+        let icon = window_?.isWindowlessApp == true ? thumbnail.frame : appIcon.frame
+        let iconSize = max(icon.width, icon.height)
         let offset = (iconSize * 0.05).rounded()
-        let badgeTopRightX = appIcon.frame.maxX + offset
-        let badgeTopRightY = appIcon.frame.minY - offset
-        assignIfDifferent(&dockLabelIcon.frame.origin.x, badgeTopRightX - dockLabelIcon.frame.width)
-        assignIfDifferent(&dockLabelIcon.frame.origin.y, badgeTopRightY)
-    }
-
-    private func updateWindowlessAppIndicatorPosition() {
-        guard !windowlessAppIndicator.isHidden else { return }
-        assignIfDifferent(&windowlessAppIndicator.frame.origin.x, windowlessIndicatorXPosition())
-        assignIfDifferent(&windowlessAppIndicator.frame.origin.y, windowlessIndicatorYPosition())
-        windowlessAppIndicator.needsDisplay = true
-    }
-
-    private func windowlessIndicatorXPosition() -> CGFloat {
-        thumbnail.frame.origin.x + ((thumbnail.frame.width - windowlessAppIndicator.frame.width) / 2).rounded()
-    }
-
-    private func windowlessIndicatorYPosition() -> CGFloat {
-        (thumbnail.frame.maxY - windowlessAppIndicator.frame.height + 10).rounded()
+        assignIfDifferent(&dockLabelIcon.frame.origin.x, icon.maxX + offset - dockLabelIcon.frame.width)
+        assignIfDifferent(&dockLabelIcon.frame.origin.y, icon.minY - offset)
     }
 
     private func getAppOrAndWindowTitle() -> String {
@@ -344,15 +320,6 @@ class TileView: FlippedView {
         return shadow
     }
 
-    static func makeThumbnailShadow(_ color: NSColor?) -> NSShadow? {
-        guard let color else { return nil }
-        let shadow = NSShadow()
-        shadow.shadowColor = color.withAlphaComponent(0.4)
-        shadow.shadowOffset = NSSize(width: 0.8, height: 2.2)
-        shadow.shadowBlurRadius = 3
-        return shadow
-    }
-
     static func maxThumbnailWidth(_ screen: NSScreen = NSScreen.preferred) -> CGFloat {
         return TilesPanel.maxThumbnailsWidth(screen) * Appearance.windowMaxWidthInRow - Appearance.interCellPadding * 2
     }
@@ -372,12 +339,16 @@ class TileView: FlippedView {
         guard let imageSize else { return NSSize(width: 0, height: 0) }
         let imageWidth = imageSize.width
         let imageHeight = imageSize.height
-        let thumbnailHeightMax = TileView.maxThumbnailHeight()
+        let boxHeight = TileView.maxThumbnailHeight()
             - Appearance.edgeInsetsSize * 2
-            - Appearance.intraCellPadding
+            - TilesView.layoutCache.labelHeight
+            - Appearance.intraCellPadding * 2
             - Appearance.iconSize
-        let thumbnailWidthMax = TileView.maxThumbnailWidth()
+        let boxWidth = TileView.maxThumbnailWidth()
             - Appearance.edgeInsetsSize * 2
+        // an app icon standing in for a window stays an icon-sized picture, like system Cmd+Tab's
+        let thumbnailHeightMax = isWindowlessApp ? (boxHeight * 0.55).rounded() : boxHeight
+        let thumbnailWidthMax = isWindowlessApp ? min(boxWidth, thumbnailHeightMax) : boxWidth
         // don't stretch very small windows; keep them 1:1 in the switcher
         if !isWindowlessApp && imageWidth < thumbnailWidthMax && imageHeight < thumbnailHeightMax {
             return imageSize

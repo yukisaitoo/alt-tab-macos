@@ -117,20 +117,6 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum TitleTruncationPreference: CaseIterable, MacroPreference {
-    case start
-    case middle
-    case end
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .start: return NSLocalizedString("Start", comment: "")
-            case .middle: return NSLocalizedString("Middle", comment: "")
-            case .end: return NSLocalizedString("End", comment: "")
-        }
-    }
-}
-
 enum GroupAppsPreference: CaseIterable, MacroPreference {
     case mainWindow
     case allWindows
@@ -185,14 +171,6 @@ enum ShowTitlesPreference: CaseIterable, MacroPreference {
             case .appNameAndWindowTitle: return NSLocalizedString("Application Name - Window Title", comment: "")
         }
     }
-
-    var image: WidthHeightImage {
-        switch self {
-            case .windowTitle: return WidthHeightImage(name: "show_running_windows")
-            case .appName: return WidthHeightImage(name: "show_running_applications")
-            case .appNameAndWindowTitle: return WidthHeightImage(name: "show_running_applications_windows")
-        }
-    }
 }
 
 enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
@@ -213,28 +191,6 @@ enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
             case .small: return .moonphaseWaningGibbousInverse
             case .medium: return .moonphaseLastQuarterInverse
             case .large: return .moonphaseWaningCrescentInverse
-        }
-    }
-}
-
-enum AppearanceThemePreference: CaseIterable, SfSymbolMacroPreference {
-    case light
-    case dark
-    case system
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .light: return NSLocalizedString("Light", comment: "")
-            case .dark: return NSLocalizedString("Dark", comment: "")
-            case .system: return NSLocalizedString("System", comment: "")
-        }
-    }
-
-    var symbol: Symbols {
-        switch self {
-            case .light: return .sunMax
-            case .dark: return .moonFill
-            case .system: return .laptopcomputer
         }
     }
 }
@@ -277,18 +233,6 @@ protocol MacroPreference {
 
 protocol SfSymbolMacroPreference: MacroPreference {
     var symbol: Symbols { get }
-}
-
-struct WidthHeightImage {
-    var width: CGFloat
-    var height: CGFloat
-    var name: String
-
-    init(width: CGFloat = 80, height: CGFloat = 50, name: String) {
-        self.width = width
-        self.height = height
-        self.name = name
-    }
 }
 
 typealias LocalizedString = String

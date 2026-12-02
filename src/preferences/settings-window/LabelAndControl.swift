@@ -8,56 +8,6 @@ enum LabelPosition {
 
 typealias EventClosure = (NSEvent, NSView) -> Void
 
-class MouseHoverView: NSView {
-    var onMouseEntered: EventClosure?
-    var onMouseExited: EventClosure?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for trackingArea in trackingAreas {
-            removeTrackingArea(trackingArea)
-        }
-        let newTrackingArea = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
-        addTrackingArea(newTrackingArea)
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onMouseEntered?(event, self)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        onMouseExited?(event, self)
-    }
-}
-
-class ClickHoverImageView: MouseHoverView {
-    var infoCircle: NSView!
-    var onClick: EventClosure?
-
-    init(infoCircle: NSView) {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        self.infoCircle = infoCircle
-        addSubview(infoCircle)
-        let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleClick(_:)))
-        addGestureRecognizer(clickGesture)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Class only supports programmatic initialization")
-    }
-
-    @objc private func handleClick(_ sender: NSClickGestureRecognizer) {
-        if let event = sender.view?.window?.currentEvent {
-            onClick?(event, self)
-        }
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        return true
-    }
-}
-
 class LabelAndControl: NSObject {
     static func makeLabelWithRecorder(_ labelText: String, _ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true, labelPosition: LabelPosition = .leftWithSeparator) -> [NSView] {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
@@ -67,37 +17,10 @@ class LabelAndControl: NSObject {
         return views
     }
 
-    static func makeLabelWithCheckbox(_ labelText: String, _ rawName: String, extraAction: ActionClosure? = nil, labelPosition: LabelPosition = .leftWithSeparator) -> [NSView] {
-        let checkbox = NSButton(checkboxWithTitle: labelPosition == .right ? labelText : " ", target: nil, action: nil)
-        checkbox.translatesAutoresizingMaskIntoConstraints = false
-        checkbox.state = CachedUserDefaults.bool(rawName) ? .on : .off
-        let views = makeLabelWithProvidedControl(labelText, rawName, checkbox, labelPosition: labelPosition, extraAction: extraAction)
-        return views
-    }
-
     static func makeSwitch(_ rawName: String, extraAction: ActionClosure? = nil) -> Switch {
         let button = Switch(CachedUserDefaults.bool(rawName))
         _ = setupControl(button, rawName, extraAction: extraAction)
         return button
-    }
-
-    static func makeInfoButton(size: CGFloat = 16,
-                               onClick: EventClosure? = nil,
-                               onMouseEntered: EventClosure? = nil,
-                               onMouseExited: EventClosure? = nil) -> ClickHoverImageView {
-        let imageView = TileFontIconView(symbol: .circledInfo, size: size, color: .labelColor)
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        let view = ClickHoverImageView(infoCircle: imageView)
-        view.onClick = onClick
-        view.onMouseEntered = onMouseEntered
-        view.onMouseExited = onMouseExited
-        NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: view.topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
-        return view
     }
 
     static func dropdown_(_ rawName: String, _ macroPreferences: [MacroPreference]) -> NSPopUpButton {
@@ -112,18 +35,6 @@ class LabelAndControl: NSObject {
     static func makeDropdown(_ rawName: String, _ macroPreferences: [MacroPreference], extraAction: ActionClosure? = nil) -> NSPopUpButton {
         let dropdown = dropdown_(rawName, macroPreferences)
         return setupControl(dropdown, rawName, extraAction: extraAction) as! NSPopUpButton
-    }
-
-    static func makeRadioButtons(_ rawName: String, _ macroPreferences: [MacroPreference], extraAction: ActionClosure? = nil) -> [NSButton] {
-        var i = 0
-        return macroPreferences.map {
-            let button = NSButton(radioButtonWithTitle: $0.localizedString, target: nil, action: nil)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.state = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences) == i ? .on : .off
-            _ = setupControl(button, rawName, String(i), extraAction: extraAction)
-            i += 1
-            return button
-        }
     }
 
     static func makeSegmentedControl(_ rawName: String, _ macroPreferences: [MacroPreference], segmentWidth: CGFloat = -1, extraAction: ActionClosure? = nil) -> NSSegmentedControl {

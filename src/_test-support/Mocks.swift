@@ -23,14 +23,11 @@ enum CALayerContents {
     case pixelBuffer(CVPixelBuffer?)
 }
 
-// Minimal stubs so `TableGroupView.swift` / `SidebarList.swift` compile in the test target without
-// dragging in `AppearanceTab` (which `IllustratedImageThemeView` lives in) or the full
-// `SettingsWindow`. Tests never instantiate these — they only need the symbols to resolve.
+// Minimal stub so `TableGroupView.swift` / `SidebarList.swift` compile in the test target without
+// dragging in the full `SettingsWindow`. Tests never instantiate it; they only need the symbol to resolve.
 class SettingsWindow: NSWindow {
     static let contentWidth = CGFloat(700)
 }
-
-class IllustratedImageThemeView: NSView {}
 
 // `EventClosure` is declared in `LabelAndControl.swift` (app target only). `TableGroupView`
 // uses it in its row-builder signatures, so mirror the typealias here.

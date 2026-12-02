@@ -60,21 +60,4 @@ class TileTitleView: NSTextField {
         currentWidth = width
         frame.size.width = width
     }
-
-    func updateTruncationModeIfNeeded() {
-        let newLineBreakMode = getTruncationMode()
-        if lineBreakMode != newLineBreakMode {
-            lineBreakMode = newLineBreakMode
-        }
-    }
-
-    private func getTruncationMode() -> NSLineBreakMode {
-        if Preferences.titleTruncation == .end {
-            return .byTruncatingTail
-        }
-        if Preferences.titleTruncation == .middle {
-            return .byTruncatingMiddle
-        }
-        return .byTruncatingHead
-    }
 }

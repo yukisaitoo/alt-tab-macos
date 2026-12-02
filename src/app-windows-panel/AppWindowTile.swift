@@ -1,29 +1,35 @@
 import Cocoa
 
-/// One window in the per-app window panel: its title, then its thumbnail, with close / minimize / fullscreen
-/// buttons over the title row while the mouse is over the tile. A click anywhere else focuses the window.
+/// One window in the per-app window panel: its title, then its thumbnail with close / minimize / fullscreen
+/// buttons over its top-left corner. A click anywhere else focuses the window.
 final class AppWindowTile: NSView {
-    private static let dimmedOpacity = Float(0.45)
+    private let thumbnailShadow = NSView()
     private let thumbnail = LightImageView()
     private let title = NSTextField(labelWithString: "")
     private let buttons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
                            TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
                            TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))]
     private var trackingArea: NSTrackingArea?
+    private var isMouseInside = false
+    private var showsCapture = false
     private(set) var window_: Window?
     var onFocus: (() -> Void)?
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer!.cornerRadius = 10
+        layer!.cornerRadius = AppWindowsPanelLayout.tileCornerRadius
+        layer!.cornerCurve = NativeLook.cornerCurve
         title.lineBreakMode = .byTruncatingTail
         title.font = .systemFont(ofSize: 12)
+        thumbnailShadow.wantsLayer = true
         thumbnail.wantsLayer = true
-        thumbnail.layer!.cornerRadius = 6
-        thumbnail.layer!.masksToBounds = true
-        [title, thumbnail].forEach { addSubview($0) }
-        buttons.forEach { addSubview($0) }
+        NativeLook.roundThumbnail(thumbnail.layer!)
+        [title, thumbnailShadow, thumbnail].forEach { addSubview($0) }
+        buttons.forEach {
+            $0.tracksHoverItself = true
+            addSubview($0)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -39,74 +45,50 @@ final class AppWindowTile: NSView {
         title.stringValue = window.title.isEmpty ? (application.localizedName ?? "") : window.title
         updateThumbnail(window, application, thumbnailSize)
         buttons.forEach { $0.window_ = window }
-        thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? Self.dimmedOpacity : 1
+        thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? NativeLook.dimmedOpacity : 1
+        thumbnailShadow.layer!.opacity = thumbnail.layer!.opacity
         layoutContent(width, thumbnailSize)
         refreshButtons()
+        refreshColors()
     }
 
     func releaseImage() {
         thumbnail.releaseImage()
     }
 
-    /// The app's icon stands in until the window's first capture arrives.
+    /// No mouse-exit arrives once the panel is ordered out or ignores the mouse, and tiles are reused.
+    func resetHover() {
+        isMouseInside = false
+        refreshColors()
+        buttons.forEach { $0.setMouseOver(false) }
+    }
+
+    /// The app's icon stands in until the window's first capture arrives; it gets no shadow or hairline, which
+    /// would draw a box around its transparent corners.
     private func updateThumbnail(_ window: Window, _ application: Application, _ size: CGSize) {
-        thumbnail.imageLayer.contentsGravity = window.thumbnail != nil ? .resize : .resizeAspect
+        showsCapture = window.thumbnail != nil
+        thumbnail.imageLayer.contentsGravity = showsCapture ? .resize : .resizeAspect
         if let image = window.thumbnail {
             thumbnail.updateContents(image, size)
         } else if let icon = application.icon {
             thumbnail.updateContents(.cgImage(icon), size)
         }
+        thumbnailShadow.isHidden = !showsCapture
+        thumbnail.layer!.borderWidth = showsCapture ? 0.5 : 0
     }
 
     private func layoutContent(_ width: CGFloat, _ thumbnailSize: CGSize) {
         let inset = AppWindowsPanelLayout.tileInset
         frame.size = NSSize(width: width, height: AppWindowsPanelLayout.tileHeight)
-        let buttonsWidth = CGFloat(buttons.count) * (TrafficLightButton.size + TrafficLightButton.spacing)
-        for (i, button) in buttons.enumerated() {
-            button.frame.origin = NSPoint(x: inset + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: inset + 1)
-        }
-        let titleX = isMouseInside ? inset + buttonsWidth : inset
-        title.frame = NSRect(x: titleX, y: inset, width: width - titleX - inset, height: AppWindowsPanelLayout.titleHeight)
+        title.frame = NSRect(x: inset, y: inset, width: width - 2 * inset, height: AppWindowsPanelLayout.titleHeight)
         let thumbnailY = inset + AppWindowsPanelLayout.titleHeight + AppWindowsPanelLayout.titleSpacing
         thumbnail.frame = NSRect(x: ((width - thumbnailSize.width) / 2).rounded(), y: thumbnailY, width: thumbnailSize.width, height: thumbnailSize.height)
-    }
-
-    // MARK: - Hover
-
-    private var isMouseInside = false
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        setMouseInside(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        setMouseInside(false)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        buttons.forEach { button in
-            let isOver = button.frame.contains(point)
-            guard button.isMouseOver != isOver else { return }
-            button.isMouseOver = isOver
-            button.needsDisplay = true
+        thumbnailShadow.frame = thumbnail.frame
+        NativeLook.applyThumbnailShadow(thumbnailShadow.layer!, size: thumbnailSize)
+        for (i, button) in buttons.enumerated() {
+            button.frame.origin = NSPoint(x: thumbnail.frame.minX + AppWindowsPanelLayout.buttonInset + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing),
+                                          y: thumbnail.frame.minY + AppWindowsPanelLayout.buttonInset)
         }
-    }
-
-    private func setMouseInside(_ inside: Bool) {
-        isMouseInside = inside
-        layer!.backgroundColor = inside ? NSColor.labelColor.withAlphaComponent(0.1).cgColor : nil
-        if !inside { buttons.forEach { $0.isMouseOver = false } }
-        layoutContent(frame.width, thumbnail.frame.size)
-        refreshButtons()
     }
 
     private func refreshButtons() {
@@ -114,10 +96,42 @@ final class AppWindowTile: NSView {
             buttons.forEach { $0.isHidden = true }
             return
         }
-        buttons[0].isHidden = !isMouseInside || !window.canBeClosed()
-        buttons[1].isHidden = !isMouseInside || !window.canBeMinDeminOrFullscreened()
-        buttons[2].isHidden = !isMouseInside || !window.canBeMinDeminOrFullscreened()
+        buttons[0].isHidden = !window.canBeClosed()
+        buttons[1].isHidden = !window.canBeMinDeminOrFullscreened()
+        buttons[2].isHidden = !window.canBeMinDeminOrFullscreened()
         buttons.forEach { $0.needsDisplay = true }
+    }
+
+    /// Layer colours don't follow a Dark/Light switch on their own, so they are resolved again on each update
+    /// and appearance change.
+    private func refreshColors() {
+        layer!.backgroundColor = isMouseInside ? NativeLook.hoverFill(isDark: effectiveAppearance.isDarkMode) : nil
+        withDrawingAppearance { thumbnail.layer!.borderColor = NSColor.separatorColor.cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshColors()
+    }
+
+    // MARK: - Hover
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isMouseInside = true
+        refreshColors()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isMouseInside = false
+        refreshColors()
     }
 
     // MARK: - Click
