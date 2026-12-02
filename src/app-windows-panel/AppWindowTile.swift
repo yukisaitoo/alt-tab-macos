@@ -1,10 +1,11 @@
 import Cocoa
 
-/// One window in the per-app window panel: its title, then its thumbnail with close / minimize / fullscreen
-/// buttons over its top-left corner. A click anywhere else focuses the window.
+/// One window in the per-app window panel, laid out like a switcher tile: a row with close / minimize / fullscreen,
+/// the app icon and the window's title, then the thumbnail. A click anywhere else focuses the window.
 final class AppWindowTile: NSView {
     private let thumbnailShadow = NSView()
     private let thumbnail = LightImageView()
+    private let appIcon = LightImageView()
     private let title = NSTextField(labelWithString: "")
     private let buttons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
                            TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
@@ -25,7 +26,7 @@ final class AppWindowTile: NSView {
         thumbnailShadow.wantsLayer = true
         thumbnail.wantsLayer = true
         NativeLook.roundThumbnail(thumbnail.layer!)
-        [title, thumbnailShadow, thumbnail].forEach { addSubview($0) }
+        [appIcon, title, thumbnailShadow, thumbnail].forEach { addSubview($0) }
         buttons.forEach {
             $0.tracksHoverItself = true
             addSubview($0)
@@ -43,6 +44,10 @@ final class AppWindowTile: NSView {
     func update(_ window: Window, _ application: Application, width: CGFloat, thumbnailSize: CGSize) {
         window_ = window
         title.stringValue = window.title.isEmpty ? (application.localizedName ?? "") : window.title
+        // filled asynchronously and nobody is told, so it is re-read on every update
+        if let icon = application.icon {
+            appIcon.updateContents(.cgImage(icon), NSSize(width: AppWindowsPanelLayout.iconSize, height: AppWindowsPanelLayout.iconSize))
+        }
         updateThumbnail(window, application, thumbnailSize)
         buttons.forEach { $0.window_ = window }
         thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? NativeLook.dimmedOpacity : 1
@@ -78,17 +83,22 @@ final class AppWindowTile: NSView {
     }
 
     private func layoutContent(_ width: CGFloat, _ thumbnailSize: CGSize) {
-        let inset = AppWindowsPanelLayout.tileInset
-        frame.size = NSSize(width: width, height: AppWindowsPanelLayout.tileHeight)
-        title.frame = NSRect(x: inset, y: inset, width: width - 2 * inset, height: AppWindowsPanelLayout.titleHeight)
-        let thumbnailY = inset + AppWindowsPanelLayout.titleHeight + AppWindowsPanelLayout.titleSpacing
+        typealias L = AppWindowsPanelLayout
+        let inset = L.tileInset
+        frame.size = NSSize(width: width, height: L.tileHeight)
+        let buttonY = inset + ((L.titleHeight - TrafficLightButton.size) / 2).rounded()
+        for (i, button) in buttons.enumerated() {
+            button.frame.origin = NSPoint(x: inset + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: buttonY)
+        }
+        let rowY = inset
+        let iconX = inset + NativeLook.windowButtonsWidth + NativeLook.windowButtonsGap
+        appIcon.frame = NSRect(x: iconX, y: rowY + ((L.titleHeight - L.iconSize) / 2).rounded(), width: L.iconSize, height: L.iconSize)
+        let titleX = appIcon.frame.maxX + L.iconTitleSpacing
+        title.frame = NSRect(x: titleX, y: rowY, width: width - titleX - inset, height: L.titleHeight)
+        let thumbnailY = rowY + L.titleHeight + L.rowSpacing
         thumbnail.frame = NSRect(x: ((width - thumbnailSize.width) / 2).rounded(), y: thumbnailY, width: thumbnailSize.width, height: thumbnailSize.height)
         thumbnailShadow.frame = thumbnail.frame
         NativeLook.applyThumbnailShadow(thumbnailShadow.layer!, size: thumbnailSize)
-        for (i, button) in buttons.enumerated() {
-            button.frame.origin = NSPoint(x: thumbnail.frame.minX + AppWindowsPanelLayout.buttonInset + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing),
-                                          y: thumbnail.frame.minY + AppWindowsPanelLayout.buttonInset)
-        }
     }
 
     private func refreshButtons() {
@@ -106,6 +116,11 @@ final class AppWindowTile: NSView {
     /// and appearance change.
     private func refreshColors() {
         layer!.backgroundColor = isMouseInside ? NativeLook.hoverFill(isDark: effectiveAppearance.isDarkMode) : nil
+        // gray until the tile is hovered, like the buttons of a window that isn't in front
+        buttons.forEach {
+            $0.isActive = isMouseInside
+            $0.needsDisplay = true
+        }
         withDrawingAppearance { thumbnail.layer!.borderColor = NSColor.separatorColor.cgColor }
     }
 

@@ -31,7 +31,7 @@ class ControlsTab {
     private static let selectNextLabel = NSLocalizedString("Select next window", comment: "")
     private static let staticManagedShortcutPreferences = [
         "focusWindowShortcut", "previousWindowShortcut", "cancelShortcut",
-        "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "quitAppShortcut", "hideShowAppShortcut",
+        "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "hideShowAppShortcut",
     ]
     /// Canonical id → localized label for the always-active ("when active") shortcuts. Single source
     /// of truth: `ShortcutsWhenActiveSheet` reads its row titles from here, and `conflictLabel(_:)`
@@ -43,7 +43,6 @@ class ControlsTab {
         "closeWindowShortcut": NSLocalizedString("Close window", comment: ""),
         "minDeminWindowShortcut": NSLocalizedString("Minimize/Deminimize window", comment: ""),
         "toggleFullscreenWindowShortcut": NSLocalizedString("Fullscreen/Defullscreen window", comment: ""),
-        "quitAppShortcut": NSLocalizedString("Quit app", comment: ""),
         "hideShowAppShortcut": NSLocalizedString("Hide/Show app", comment: ""),
     ]
     private static let arrowKeys = ["←", "→", "↑", "↓"]

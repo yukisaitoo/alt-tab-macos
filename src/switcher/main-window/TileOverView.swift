@@ -3,12 +3,10 @@ import Cocoa
 /// Above the tiles: the live window buttons over the hovered tile, laid out exactly over the ones every tile
 /// draws at rest (`TileView`), so hovering only adds the symbols.
 class TileOverView: FlippedView {
-    static let buttonTypes: [TrafficLightButtonType] = [.close, .miniaturize, .fullscreen, .quit]
-    private static let buttonInset = CGFloat(6)
+    static let buttonTypes: [TrafficLightButtonType] = [.close, .miniaturize, .fullscreen]
     let windowControlButtons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
                                 TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
-                                TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: "")),
-                                TrafficLightButton(.quit, NSLocalizedString("Quit app", comment: ""))]
+                                TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))]
     var isShowingWindowControls = false
     weak var scrollView: ScrollView?
     var previousTarget: TileView?
@@ -122,7 +120,7 @@ class TileOverView: FlippedView {
     func showWindowControls(for view: TileView) {
         guard let window = view.window_ else { hideWindowControls(); return }
         isShowingWindowControls = true
-        let origins = Self.buttonOrigins(window, thumbnailFrame: view.thumbnail.frame.offsetBy(dx: view.frame.minX, dy: view.frame.minY))
+        let origins = Self.buttonOrigins(window, anchor: CGPoint(x: view.buttonsOrigin.x + view.frame.minX, y: view.buttonsOrigin.y + view.frame.minY))
         for (button, origin) in zip(windowControlButtons, origins) {
             button.window_ = window
             if button.isHidden != (origin == nil) {
@@ -133,28 +131,18 @@ class TileOverView: FlippedView {
         }
     }
 
-    /// Where each of `buttonTypes` goes over a thumbnail, or nil when the window or app can't take that action.
-    /// A thumbnail too narrow for one row wraps the rest onto further rows.
-    static func buttonOrigins(_ window: Window, thumbnailFrame: CGRect) -> [CGPoint?] {
-        var x = buttonInset
-        var y = buttonInset
-        return buttonTypes.map { type in
-            let origin = CGPoint(x: thumbnailFrame.minX + x, y: thumbnailFrame.minY + y)
-            x += TrafficLightButton.size + TrafficLightButton.spacing
-            if x + TrafficLightButton.size > thumbnailFrame.width {
-                x = buttonInset
-                y += TrafficLightButton.size + TrafficLightButton.spacing
-            }
-            return isAvailable(type, window) ? origin : nil
+    /// Where each of `buttonTypes` goes, in a row from `anchor`'s top-left, or nil when the window can't take that
+    /// action. Slots stay fixed, so a missing button leaves a gap rather than moving the others.
+    static func buttonOrigins(_ window: Window, anchor: CGPoint) -> [CGPoint?] {
+        buttonTypes.enumerated().map { i, type in
+            isAvailable(type, window) ? CGPoint(x: anchor.x + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: anchor.y) : nil
         }
     }
 
     private static func isAvailable(_ type: TrafficLightButtonType, _ window: Window) -> Bool {
         switch type {
-            case .quit: return window.application.canBeQuit()
             case .close: return window.canBeClosed()
             case .miniaturize, .fullscreen: return window.canBeMinDeminOrFullscreened()
-            case .hide: return false
         }
     }
 

@@ -2,9 +2,9 @@
 
 ## Summary
 
-A floating panel that lists one app's windows as live thumbnails: a header with the app's icon, name, hide
-and quit buttons, then one tile per window (title, then the thumbnail with close / minimize / fullscreen over
-its top-left corner). Its trigger is Dock hover previews (`DockPreviewsRulesSpecs.md`). It shares the switcher's
+A floating panel that lists one app's windows as live thumbnails, one tile per window, laid out like a switcher
+tile: a row with close / minimize / fullscreen, the app icon and the window's title, then the thumbnail. There is
+no header. Its trigger is Dock hover previews (`DockPreviewsRulesSpecs.md`). It shares the switcher's
 look (`NativeLookSpecs.md`).
 
 Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes and placement:
@@ -21,11 +21,9 @@ Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes
   symbols while hovered.
 - **Nothing to list.** An app with no window to list shows no panel, and the panel hides once its list
   becomes empty.
-- **Header.** Hide toggles the app's hidden state; quit is shown only for apps that can be quit. Both are
-  gray; quit turns red while hovered.
+- **Buttons.** Close, minimize and fullscreen only; there is no hide or quit button.
 - **Fading.** The panel fades in when it comes on screen, not when it moves from one Dock icon to the next.
-  It fades out when "Fade out animation" is on; meanwhile it ignores the mouse, and its images are released
-  once it is gone. A show during a fade-out brings it back.
+  It hides at once, and releases its images then.
 - **Thumbnails.** On show, cached thumbnails are drawn at once, then the listed windows are captured. Every
   new thumbnail of the panel's app repaints it (`Window.thumbnail` `didSet`). Captures are sized for the
   larger of the switcher's thumbnails and the panel's box, so panel thumbnails stay sharp.

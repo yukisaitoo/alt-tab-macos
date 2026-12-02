@@ -78,7 +78,7 @@ class SettingsWindow: NSWindow {
     static let contentWidth = CGFloat(600)
     /// Gutter between a page's edges and its grouped tables.
     static let sectionContentHorizontalMargin = CGFloat(20)
-    static let sidebarWidth = max(185, makeQuitButton().intrinsicContentSize.width.rounded(.up) + 2 * sidebarHorizontalPadding)
+    static let sidebarWidth = CGFloat(185)
     private static let pageTopPadding = CGFloat(0)
     private static let pageBottomPadding = CGFloat(20)
     private static let minWindowHeight = CGFloat(400)
@@ -100,7 +100,6 @@ class SettingsWindow: NSWindow {
     private let sidebarScrollView = NSScrollView()
     private let sidebarTableView = SidebarTableView()
     private let rightScrollView = NSScrollView()
-    private let quitButton = SettingsWindow.makeQuitButton()
     private var sections = [SettingsSection]()
     private var selectedSectionId: String?
     private var liveResizeOriginX: CGFloat?
@@ -166,7 +165,6 @@ class SettingsWindow: NSWindow {
 
     private func setupSidebar() {
         let logo = setupLogo(sidebarContainer)
-        setupQuitButton(sidebarContainer)
         setupSidebarTable(sidebarContainer, below: logo)
     }
 
@@ -233,29 +231,8 @@ class SettingsWindow: NSWindow {
             // pill by ~10pt, so insetting the scroll view would push the highlight too far in.
             sidebarScrollView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             sidebarScrollView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
-            sidebarScrollView.bottomAnchor.constraint(equalTo: quitButton.topAnchor, constant: -20),
+            sidebarScrollView.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -10),
         ])
-    }
-
-    private func setupQuitButton(_ parent: NSView) {
-        quitButton.toolTip = quitButton.title
-        quitButton.translatesAutoresizingMaskIntoConstraints = false
-        parent.addSubview(quitButton)
-        NSLayoutConstraint.activate([
-            quitButton.centerXAnchor.constraint(equalTo: parent.centerXAnchor),
-            quitButton.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -10),
-            quitButton.widthAnchor.constraint(lessThanOrEqualTo: parent.widthAnchor, constant: -Self.sidebarHorizontalPadding * 2),
-        ])
-    }
-
-    private static func makeQuitButton() -> NSButton {
-        let button = NSButton(title: String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), target: nil, action: #selector(NSApplication.terminate(_:)))
-        button.bezelStyle = .rounded
-        button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-            .foregroundColor: NSColor.systemRed,
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-        ])
-        return button
     }
 
     private func sectionDefinitions() -> [SettingsSectionDefinition] {
@@ -357,7 +334,6 @@ extension SettingsWindow: NSWindowDelegate {
         // close machinery causes objc_release crashes on re-entry.
         DispatchQueue.main.async { [weak self] in
             guard let self, SettingsWindow.shared === self else { return }
-            AppearanceTab.cleanup()
             ControlsTab.cleanup()
             GeneralTab.cleanup()
             ExceptionsTab.cleanup()

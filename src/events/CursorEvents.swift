@@ -124,8 +124,8 @@ class CursorEvents {
         if isPointerInsideUi(),
            cgEvent.getIntegerValueField(.mouseEventButtonNumber) == 2,
            let target = findTileViewUnderPointer(),
-           let window = target.window_ {
-            window.isWindowlessApp ? window.application.quit() : window.close()
+           let window = target.window_, !window.isWindowlessApp {
+            window.close()
         }
         return nil
     }

@@ -56,29 +56,16 @@ class TilesPanel: NSPanel {
 
     override func orderOut(_ sender: Any?) {
         beginOrderOut()
-        if Preferences.fadeOutAnimation {
-            let generation = showGeneration
-            NSAnimationContext.runAnimationGroup(
-                { _ in animator().alphaValue = 0 },
-                completionHandler: {
-                    // A re-summon during the fade must not have its fresh panel ordered out by the stale fade.
-                    guard self.showGeneration == generation else { return }
-                    super.orderOut(sender)
-                    self.runAfterOrderOut()
-                }
-            )
-        } else {
-            // Not a hedge against a slow `orderOut`: both land in the same CoreAnimation transaction, which
-            // only commits when this runloop turn ends, so nothing here reaches the screen any earlier.
-            // It leaves the panel at alpha 0 for the NEXT summon, which is what lets
-            // `showUiOrCycleSelection` mask the rebuild and `show()` reveal it atomically.
-            alphaValue = 0
-            super.orderOut(sender)
-            runAfterOrderOut()
-        }
+        // Not a hedge against a slow `orderOut`: both land in the same CoreAnimation transaction, which
+        // only commits when this runloop turn ends, so nothing here reaches the screen any earlier.
+        // It leaves the panel at alpha 0 for the NEXT summon, which is what lets
+        // `showUiOrCycleSelection` mask the rebuild and `show()` reveal it atomically.
+        alphaValue = 0
+        super.orderOut(sender)
+        runAfterOrderOut()
     }
 
-    /// Dismissal bookkeeping must wait for the keyboard release, including an unfinished focus or fade.
+    /// Dismissal bookkeeping must wait for the keyboard release, including an unfinished focus.
     /// Its AppKit calls can pump incoming keys while blocking the main queue that releases the panel (S-21).
     func whenOrderedOut(_ work: @escaping () -> Void) {
         afterOrderOut = work
@@ -99,12 +86,8 @@ class TilesPanel: NSPanel {
     /// Ordering it out gives the keyboard back to the app being left, and CapCut answers that by making itself
     /// front again, over the front switch the focus requests a moment later (#6097). So the focus releases the
     /// panel once it has fronted the target; the limit covers a focus that never does (refused, superseded,
-    /// queued behind older ones). The fade-out already keeps the panel ordered in longer than that.
+    /// queued behind older ones).
     func orderOutOnceFronted() -> () -> Void {
-        guard !Preferences.fadeOutAnimation else {
-            App.hideTilesPanelWithoutChangingKeyWindow()
-            return {}
-        }
         beginOrderOut()
         alphaValue = 0
         let generation = showGeneration
@@ -161,11 +144,11 @@ class TilesPanel: NSPanel {
         maxPossibleThumbnailSize = NSSize(width: w.rounded(), height: h.rounded())
     }
 
-    /// App icons stand in for thumbnails: in the switcher at up to about half a tile's height
-    /// (`TileView.thumbnailSize`), and in the per-app window panel filling its thumbnail box's height.
+    /// App icons stand in for thumbnails: in the switcher at `TileView.windowlessIconRatio` of a tile's height,
+    /// and in the per-app window panel filling its thumbnail box's height.
     static func updateMaxPossibleAppIconSize() {
         let side = NSScreen.screens.reduce(CGFloat.zero) { acc, screen in
-            max(acc, max(TileView.maxThumbnailHeight(screen) * 0.55, AppWindowsPanelLayout.thumbnailBox.height) * screen.backingScaleFactor)
+            max(acc, max(TileView.maxThumbnailHeight(screen) * TileView.windowlessIconRatio, AppWindowsPanelLayout.thumbnailBox.height) * screen.backingScaleFactor)
         }
         maxPossibleAppIconSize = NSSize(width: side.rounded(), height: side.rounded())
     }

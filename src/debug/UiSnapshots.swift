@@ -26,6 +26,8 @@ enum UiSnapshots {
         parkPointer()
         steps.append(("", { App.showUi(); return nil }))
         steps.append(("switcher", { TilesPanel.shared.contentView }))
+        // apps without windows sit at the end, so this shows how such a tile looks selected
+        steps.append(("switcher-last-selected", { Windows.updateSelectedAndHoveredWindowIndex(Windows.list.count - 1); return TilesPanel.shared.contentView }))
         steps.append(("", { App.hideUi(); return nil }))
         addAppWindowsPanelSteps()
         addLightModeSteps()
@@ -34,7 +36,6 @@ enum UiSnapshots {
         for id in ["appearance", "controls", "general", "exceptions"] {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
         }
-        addSheet("animations", { AppearanceTab.showAnimationsSheet() }, { AppearanceTab.animationsSheet })
         addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
         addSheet("additional-controls", { ControlsTab.showAdditionalControlsSettings() }, { ControlsTab.additionalControlsSheet })
         steps.append(("", { clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))

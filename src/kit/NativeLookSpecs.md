@@ -14,11 +14,16 @@ they read as one family and close to macOS's own Cmd+Tab and Mission Control:
   with a `shadowPath`, so CoreAnimation never renders the shadow offscreen from the image's alpha. An app icon
   standing in for a thumbnail gets neither shadow nor hairline.
 - **Minimized windows and hidden apps' windows** are dimmed rather than badged.
-- **Window buttons** (`TrafficLightButton`) are flat discs in the titlebar colours, always shown over a
-  thumbnail's top-left corner, with their symbols shown on hover. Quit and hide are neutral gray with their
-  symbol always shown; quit turns red on hover. In the switcher every tile draws them at rest from cached
-  images, and the hovered tile gets the live buttons on top in the same places (`TileOverView.buttonOrigins`).
-  A windowless app's tile offers quit on hover only.
+- **Tile layout:** one row at the top, like a window's title bar — close, minimize and fullscreen
+  (`TrafficLightButton`, flat discs in the titlebar colours, symbols shown on hover), then the app icon, then the
+  title, which truncates to fit — and the thumbnail under it. Like the buttons of a window that isn't in front,
+  they are gray, and in colour only on the selected tile (`TilesView.highlight`) or under the pointer (the hovered
+  switcher tile's live buttons, a hovered Dock-panel tile). The buttons keep fixed slots, so a missing one
+  leaves a gap. In the switcher every tile draws them at rest from cached images, and the hovered tile gets the
+  live buttons on top in the same places (`TileOverView.buttonOrigins`). There is no quit button.
+- **Windowless apps** have no window buttons. They show their icon enlarged (about half the thumbnail box) and
+  centred, with its badge scaled to it. Unless titles show app names, they have no title row; the name is the tile's tooltip and VoiceOver label.
+  Their selection and hover highlight is a square as wide as the tile, centred vertically (`TileView.highlightFrame`).
 
 ## Test scenarios
 

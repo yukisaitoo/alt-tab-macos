@@ -11,7 +11,6 @@ class Preferences {
             "closeWindowShortcut": defaultShortcut("W"),
             "minDeminWindowShortcut": defaultShortcut("M"),
             "toggleFullscreenWindowShortcut": defaultShortcut("F"),
-            "quitAppShortcut": defaultShortcut("Q"),
             "hideShowAppShortcut": defaultShortcut("H"),
             "arrowKeysEnabled": "true",
             "vimKeysEnabled": "false",
@@ -24,7 +23,6 @@ class Preferences {
             "showOnScreen": ShowOnScreenPreference.active.indexAsString,
             "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
             "shortcutStyle": ShortcutStylePreference.focusOnRelease.indexAsString,
-            "fadeOutAnimation": "false",
             "startAtLogin": "true",
             "menubarIconShown": "true",
             "exceptions": defaultExceptions(),
@@ -48,10 +46,6 @@ class Preferences {
         return values
     }()
 
-    // system preferences
-    static var finderShowsQuitMenuItem: Bool {
-        UserDefaults(suiteName: "com.apple.Finder")?.bool(forKey: "QuitMenuItem") ?? false
-    }
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
     private static let shortcutStorageStringField = "string"
     private static let shortcutStorageDataField = "secureData"
@@ -65,7 +59,6 @@ class Preferences {
     static var closeWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("closeWindowShortcut") }
     static var minDeminWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("minDeminWindowShortcut") }
     static var toggleFullscreenWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("toggleFullscreenWindowShortcut") }
-    static var quitAppShortcut: Shortcut? { CachedUserDefaults.shortcut("quitAppShortcut") }
     static var hideShowAppShortcut: Shortcut? { CachedUserDefaults.shortcut("hideShowAppShortcut") }
     static var arrowKeysEnabled: Bool { CachedUserDefaults.bool("arrowKeysEnabled") }
     static var vimKeysEnabled: Bool { CachedUserDefaults.bool("vimKeysEnabled") }
@@ -75,7 +68,6 @@ class Preferences {
     static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
     static var windowDisplayDelayInMs: Int { CachedUserDefaults.int("windowDisplayDelay") }
     static var windowDisplayDelay: DispatchTimeInterval { DispatchTimeInterval.milliseconds(windowDisplayDelayInMs) }
-    static var fadeOutAnimation: Bool { CachedUserDefaults.bool("fadeOutAnimation") }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
     static var exceptions: [ExceptionEntry] { CachedUserDefaults.json("exceptions", [ExceptionEntry].self) }
     static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
@@ -172,6 +164,7 @@ class Preferences {
     static func defaultExceptions() -> String {
         return jsonEncode([
             ExceptionEntry(bundleIdentifier: "com.apple.finder", hide: .whenNoOpenWindow, ignore: .none),
+            ExceptionEntry(bundleIdentifier: "com.apple.FaceTime", hide: .whenNoOpenWindow, ignore: .none),
             ExceptionEntry(bundleIdentifier: "com.apple.ScreenSharing", hide: .none, ignore: .whenFullscreen),
             ExceptionEntry(bundleIdentifier: "com.microsoft.rdc.macos", hide: .none, ignore: .whenFullscreen),
             ExceptionEntry(bundleIdentifier: "com.teamviewer.TeamViewer", hide: .none, ignore: .whenFullscreen),

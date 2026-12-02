@@ -132,7 +132,15 @@ class TilesView {
             focusedView: focusedView.frame != .zero ? focusedView : nil,
             hoveredView: hoveredView != focusedView && hoveredView?.frame != .zero ? hoveredView : nil
         )
+        if activeButtonsView !== focusedView {
+            activeButtonsView?.setButtonsActive(false)
+            focusedView.setButtonsActive(true)
+            activeButtonsView = focusedView
+        }
     }
+
+    /// The tile whose window buttons are drawn in colour: the selected one.
+    private static weak var activeButtonsView: TileView?
 
     static func nextRow(_ direction: Direction, allowWrap: Bool = true) -> [TileView]? {
         let step = direction == .down ? 1 : -1

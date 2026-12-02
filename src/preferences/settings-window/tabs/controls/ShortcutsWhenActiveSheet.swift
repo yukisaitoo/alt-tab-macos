@@ -10,7 +10,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
     private static let labelClose = ControlsTab.staticShortcutLabels["closeWindowShortcut"]!
     private static let labelMinDemin = ControlsTab.staticShortcutLabels["minDeminWindowShortcut"]!
     private static let labelFullscreen = ControlsTab.staticShortcutLabels["toggleFullscreenWindowShortcut"]!
-    private static let labelQuit = ControlsTab.staticShortcutLabels["quitAppShortcut"]!
     private static let labelHideShow = ControlsTab.staticShortcutLabels["hideShowAppShortcut"]!
 
     override func makeContentView() -> NSView {
@@ -26,8 +25,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelMinDemin, "minDeminWindowShortcut", Preferences.minDeminWindowShortcut, labelPosition: .right)[0]])
         let toggleFullscreenWindowShortcut = TableGroupView.Row(leftTitle: Self.labelFullscreen,
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelFullscreen, "toggleFullscreenWindowShortcut", Preferences.toggleFullscreenWindowShortcut, labelPosition: .right)[0]])
-        let quitAppShortcut = TableGroupView.Row(leftTitle: Self.labelQuit,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelQuit, "quitAppShortcut", Preferences.quitAppShortcut, labelPosition: .right)[0]])
         let hideShowAppShortcut = TableGroupView.Row(leftTitle: Self.labelHideShow,
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelHideShow, "hideShowAppShortcut", Preferences.hideShowAppShortcut, labelPosition: .right)[0]])
         let table = TableGroupView(title: Self.title, width: SheetWindow.width)
@@ -37,7 +34,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
         _ = table.addRow(closeWindowShortcut)
         _ = table.addRow(minDeminWindowShortcut)
         _ = table.addRow(toggleFullscreenWindowShortcut)
-        _ = table.addRow(quitAppShortcut)
         _ = table.addRow(hideShowAppShortcut)
         return table
     }

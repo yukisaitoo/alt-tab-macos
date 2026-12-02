@@ -24,7 +24,7 @@ the resulting actions.
 - **Escape**: while the switcher is active (e.g. Option held), Escape fires the cancel shortcut; when the
   switcher is closed, Escape does nothing (AltTab doesn't swallow it).
 - Dismissal ends logical session state immediately, but postpones AppKit and event-tap cleanup until
-  the panel has released the keyboard, including when focus or a fade is still pending. A new summon
+  the panel has released the keyboard, including when focus is still pending. A new summon
   cancels stale cleanup; its preference refresh uses the new session's state. Golden Gate scenarios
   S-20 through S-23 check that typing resumes after the selected window has focus.
 - Once dismissal starts, AltTab silently discards keys still delivered to its panel, including a key that

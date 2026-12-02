@@ -1,15 +1,10 @@
 import Cocoa
 
-/// The per-app window panel's content: a header with the app's icon, name, hide and quit buttons, then one
-/// tile per window placed by `TileGridLayout`.
+/// The per-app window panel's content: one tile per window placed by `TileGridLayout`. Each tile names the app
+/// the way a switcher tile does, so there is no header.
 final class AppWindowsView: NSView {
-    private static let iconSize = AppWindowsPanelLayout.headerIconSize
     private let effectView = makeEffectView(for: requiredEffectViewKind())
     private let content = FlippedView(frame: .zero)
-    private let icon = LightImageView()
-    private let name = NSTextField(labelWithString: "")
-    private let hideButton = TrafficLightButton(.hide, NSLocalizedString("Hide/Show app", comment: ""))
-    private let quitButton = TrafficLightButton(.quit, NSLocalizedString("Quit app", comment: ""))
     private var tiles = [AppWindowTile]()
     var onFocus: (() -> Void)?
 
@@ -22,10 +17,6 @@ final class AppWindowsView: NSView {
         addSubview(effectView)
         content.autoresizingMask = [.width, .height]
         effectView.hostView.addSubview(content)
-        name.font = .systemFont(ofSize: 13, weight: .semibold)
-        name.lineBreakMode = .byTruncatingTail
-        [hideButton, quitButton].forEach { $0.tracksHoverItself = true }
-        [icon, name, hideButton, quitButton].forEach { content.addSubview($0) }
     }
 
     required init?(coder: NSCoder) {
@@ -39,8 +30,7 @@ final class AppWindowsView: NSView {
         let grid = TileGridLayout.compute(TileGridLayout.Input(widths: widths, tileHeight: AppWindowsPanelLayout.tileHeight,
             widthMax: widthMax, padding: AppWindowsPanelLayout.gridPadding))
         updateTiles(windows, application, widths, thumbnailSizes, grid)
-        let size = NSSize(width: max(grid.maxX, AppWindowsPanelLayout.minPanelWidth), height: AppWindowsPanelLayout.headerHeight + grid.maxY)
-        updateHeader(application, size.width)
+        let size = NSSize(width: max(grid.maxX, AppWindowsPanelLayout.minPanelWidth), height: grid.maxY)
         frame.size = size
         effectView.frame = bounds
         content.frame = NSRect(origin: .zero, size: size)
@@ -53,7 +43,6 @@ final class AppWindowsView: NSView {
 
     func resetHover() {
         tiles.forEach { $0.resetHover() }
-        [hideButton, quitButton].forEach { $0.setMouseOver(false) }
     }
 
     private func updateTiles(_ windows: [Window], _ application: Application, _ widths: [CGFloat], _ thumbnailSizes: [CGSize], _ grid: TileGridLayout.Result) {
@@ -61,7 +50,7 @@ final class AppWindowsView: NSView {
         while tiles.count < windows.count { addTile() }
         for (i, tile) in tiles.enumerated() {
             tile.update(windows[i], application, width: widths[i], thumbnailSize: thumbnailSizes[i])
-            tile.frame.origin = NSPoint(x: grid.origins[i].x, y: AppWindowsPanelLayout.headerHeight + grid.origins[i].y)
+            tile.frame.origin = NSPoint(x: grid.origins[i].x, y: grid.origins[i].y)
         }
     }
 
@@ -72,18 +61,4 @@ final class AppWindowsView: NSView {
         tiles.append(tile)
     }
 
-    private func updateHeader(_ application: Application, _ width: CGFloat) {
-        let padding = AppWindowsPanelLayout.gridPadding + AppWindowsPanelLayout.tileInset
-        let midY = (AppWindowsPanelLayout.headerHeight + AppWindowsPanelLayout.gridPadding) / 2
-        if let appIcon = application.icon { icon.updateContents(.cgImage(appIcon), NSSize(width: Self.iconSize, height: Self.iconSize)) }
-        icon.frame = NSRect(x: padding, y: midY - Self.iconSize / 2, width: Self.iconSize, height: Self.iconSize)
-        let buttonStep = TrafficLightButton.size + TrafficLightButton.spacing
-        quitButton.frame.origin = NSPoint(x: width - padding - TrafficLightButton.size, y: midY - TrafficLightButton.size / 2)
-        hideButton.frame.origin = NSPoint(x: quitButton.frame.minX - buttonStep, y: quitButton.frame.minY)
-        [hideButton, quitButton].forEach { $0.application_ = application }
-        quitButton.isHidden = !application.canBeQuit()
-        name.stringValue = application.localizedName ?? ""
-        let nameX = icon.frame.maxX + 8
-        name.frame = NSRect(x: nameX, y: midY - 9, width: hideButton.frame.minX - 8 - nameX, height: 18)
-    }
 }

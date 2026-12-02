@@ -19,16 +19,16 @@ enum AppWindowsPanelLayout {
     static let thumbnailBox = CGSize(width: 280, height: 180)
     /// Narrow windows still get a tile wide enough to read a title.
     static let minTileWidth = CGFloat(160)
+    /// A tile, top to bottom: one row with the window buttons, the app icon and the title, then the thumbnail — as in
+    /// the switcher.
     static let titleHeight = CGFloat(18)
-    static let titleSpacing = CGFloat(4)
+    static let iconSize = CGFloat(16)
+    static let iconTitleSpacing = CGFloat(6)
+    static let rowSpacing = CGFloat(4)
     static let tileInset = CGFloat(6)
-    static let tileHeight = tileInset + titleHeight + titleSpacing + thumbnailBox.height + tileInset
+    static let tileHeight = tileInset + titleHeight + rowSpacing + thumbnailBox.height + tileInset
     static let gridPadding = CGFloat(8)
-    static let headerHeight = CGFloat(30)
-    static let headerIconSize = CGFloat(18)
     static let minPanelWidth = CGFloat(240)
-    /// The window buttons' distance from the thumbnail's top-left corner, as in the switcher.
-    static let buttonInset = CGFloat(6)
     /// Concentric corners: thumbnail, then the tile around it, then the panel around the tiles.
     static let tileCornerRadius = NativeLook.thumbnailCornerRadius + tileInset
     static let cornerRadius = tileCornerRadius + gridPadding

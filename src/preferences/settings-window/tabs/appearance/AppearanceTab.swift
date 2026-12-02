@@ -7,28 +7,15 @@ class AppearanceTab: NSObject {
     static let sizes = AppearanceSizePreference.allCases
     static let shortcutStyles = ShortcutStylePreference.allCases
 
-    static var animationsButton: NSButton!
-    static var animationsSheet: AnimationsSheet!
-
     static func initTab() -> NSView {
-        animationsButton = NSButton(title: NSLocalizedString("Animations", comment: ""), target: self, action: #selector(showAnimationsSheet))
-        // The sheet is constructed lazily on first show — see `showAnimationsSheet`.
-        return makeView()
-    }
-
-    static func cleanup() {
-        // Don't call .close() — NSWindow's default `isReleasedWhenClosed = true` interacts
-        // badly with our manual nil-out and causes double-release. ARC reclaims the sheet
-        // when the static ref is nilled.
-        animationsButton = nil
-        animationsSheet = nil
+        makeView()
     }
 
     private static func makeView() -> NSStackView {
         let appearanceView = makeAppearanceView()
         let multipleScreensView = makeMultipleScreensView()
         // `padding: 0`: the page (`SettingsWindow.addSection`) already provides the horizontal gutter.
-        let view = TableGroupSetView(originalViews: [appearanceView, multipleScreensView, animationsButton], titleTableGroupSpacing: 15, padding: 0, bottomPadding: 0)
+        let view = TableGroupSetView(originalViews: [appearanceView, multipleScreensView], titleTableGroupSpacing: 15, padding: 0, bottomPadding: 0)
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: view.fittingSize.width).isActive = true
         return view
@@ -56,8 +43,4 @@ class AppearanceTab: NSObject {
         return table
     }
 
-    @objc static func showAnimationsSheet() {
-        if animationsSheet == nil { animationsSheet = AnimationsSheet() }
-        SettingsWindow.shared.beginSheet(animationsSheet)
-    }
 }

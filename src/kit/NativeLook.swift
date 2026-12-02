@@ -10,6 +10,13 @@ enum NativeLook {
     /// How far the shadow falls below the thumbnail.
     static let thumbnailShadowDrop = CGFloat(3)
     static let dimmedOpacity = Float(0.45)
+    /// The window buttons (`TrafficLightButton`): their diameter and the gap between them.
+    static let windowButtonSize = CGFloat(14)
+    static let windowButtonSpacing = CGFloat(7)
+    /// Close, minimize and fullscreen in a row, as they start a tile's title row.
+    static let windowButtonsWidth = 3 * windowButtonSize + 2 * windowButtonSpacing
+    /// Between the window buttons and the app icon after them.
+    static let windowButtonsGap = CGFloat(8)
 
     /// Fixed sRGB values: a dynamic `NSColor`'s `cgColor` resolves against `NSAppearance.current`, not the
     /// view it is drawn in.

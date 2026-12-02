@@ -18,7 +18,7 @@ class Appearance {
     static let maxHeightOnScreen = CGFloat(0.8)
     static let interCellPadding = CGFloat(1)
     static let intraCellPadding = CGFloat(5)
-    static let appIconLabelSpacing = CGFloat(2)
+    static let appIconLabelSpacing = CGFloat(6)
 
     // theme: the system's light or dark mode, read on every summon
     static var isDark = true
@@ -60,11 +60,11 @@ class Appearance {
                 fontHeight = 13
             case .medium:
                 rowsCount = isHorizontalScreen ? 3 : 6
-                iconSize = 26
+                iconSize = 20
                 fontHeight = 14
             case .large:
                 rowsCount = isHorizontalScreen ? 2 : 5
-                iconSize = 28
+                iconSize = 22
                 fontHeight = 16
         }
         let tilesPanelRatio = (NSScreen.preferred.frame.width * maxWidthOnScreen) / (NSScreen.preferred.frame.height * maxHeightOnScreen)
