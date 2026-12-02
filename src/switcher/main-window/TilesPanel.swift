@@ -51,6 +51,7 @@ class TilesPanel: NSPanel {
         }
         // prevent further AppKit work
         TilesView.clearNeedsLayout()
+        if isVisible { TilesView.redisplayTitles(force: false) }
     }
 
     override func orderOut(_ sender: Any?) {
@@ -131,6 +132,7 @@ class TilesPanel: NSPanel {
         // now that contents and Appearance are in their final state.
         alphaValue = 1
         makeKeyAndOrderFront(nil)
+        TilesView.redisplayTitles(force: true)
         // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN, and this
         // is the only anchor for that which is guaranteed to exist — see `SwitcherSession.panelShownAt`. Set
         // once per summon (a re-show within one session must not restart the grace under the user's fingers).

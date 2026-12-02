@@ -1,12 +1,21 @@
 #if DEBUG
 import Cocoa
+import ScreenCaptureKit
 
-/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About window, saves a PNG of each into `<dir>`, logs layout problems, then quits. Lets an agent
-/// check UI changes without anyone clicking. Pictures are drawn by the app (`cacheDisplay`), so layer
-/// contents such as window thumbnails and blur may come out blank. Dock previews are checked end to end by
-/// moving the real pointer over the Dock (posted mouse moves, never clicks); it is parked mid-screen meanwhile.
+/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About window, logs layout problems, then quits. Lets an agent
+/// check UI changes without anyone clicking. Each step saves two pictures into `<dir>`: `<name>.png`, drawn by
+/// the app (`cacheDisplay`, in light mode; glass, blur, shadows and some layer contents come out blank), and
+/// `<name>-screen.png`, what is really on screen around the window. The switcher and the panel are also shown
+/// once in light mode (`-light`) without touching the system setting. Dock previews are checked end to end by
+/// moving the real pointer over the Dock (posted mouse moves, never clicks); otherwise the pointer is parked
+/// near the top of the screen, clear of the centred windows, so it causes no hover effects.
 enum UiSnapshots {
     private static let settleDelay = 0.8
+    /// Lets the step's last runloop turn commit and the window server composite it before the screen capture.
+    private static let screenDelay = 0.25
+    private static let screenTimeout = 5.0
+    /// Room around the window for its shadow.
+    private static let shadowMargin: CGFloat = 30
     private static var steps = [(name: String, run: () -> NSView?)]()
     private static var directory: URL!
 
@@ -14,11 +23,12 @@ enum UiSnapshots {
         directory = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         savedPointer = CGEvent(source: nil)?.location
-        movePointer(toCG: CGPoint(x: NSScreen.screens[0].frame.midX, y: NSScreen.screens[0].frame.midY))
+        parkPointer()
         steps.append(("", { App.showUi(); return nil }))
         steps.append(("switcher", { TilesPanel.shared.contentView }))
         steps.append(("", { App.hideUi(); return nil }))
         addAppWindowsPanelSteps()
+        addLightModeSteps()
         addDockPreviewSteps()
         steps.append(("", { App.showSettingsWindow(); return nil }))
         for id in ["appearance", "controls", "general", "exceptions"] {
@@ -41,7 +51,12 @@ enum UiSnapshots {
             return nil
         }))
         steps.append(("about", { AboutWindow.shared?.contentView }))
-        steps.append(("", { AboutWindow.shared?.close(); App.shared.terminate(nil); return nil }))
+        steps.append(("", {
+            AboutWindow.shared?.close()
+            if let savedPointer { movePointer(toCG: savedPointer) }
+            App.shared.terminate(nil)
+            return nil
+        }))
         runNext()
     }
 
@@ -55,6 +70,21 @@ enum UiSnapshots {
         steps.append(("app-windows-panel-current-space", { AppWindowsPanel.shared?.contentView }))
         steps.append(("", { setAppWindowsPanelScope(originalScope); App.showUi(); return nil }))
         steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
+    }
+
+
+    private static func addLightModeSteps() {
+        steps.append(("", { setAppAppearance(.aqua); App.showUi(); return nil }))
+        steps.append(("switcher-light", { TilesPanel.shared.contentView }))
+        steps.append(("", { App.hideUi(); showAppWindowsPanelForBusiestApp(); return nil }))
+        steps.append(("app-windows-panel-light", { AppWindowsPanel.shared?.contentView }))
+        steps.append(("", { setAppAppearance(nil); return nil }))
+    }
+
+    /// Setting `NSApp.appearance` posts no theme notification, so rebuild what depends on the theme here.
+    private static func setAppAppearance(_ name: NSAppearance.Name?) {
+        NSApp.appearance = name.flatMap { NSAppearance(named: $0) }
+        App.resetPreferencesDependentComponents()
     }
 
     private static func showAppWindowsPanelForBusiestApp() {
@@ -211,7 +241,7 @@ enum UiSnapshots {
         if let list = dockList, let selected = (try? list.attributes([kAXSelectedChildrenAttribute]))?.selectedChildren, !selected.isEmpty {
             Logger.warning { "snapshot: the Dock still reports a hovered icon after the pointer left" }
         }
-        if let savedPointer { movePointer(toCG: savedPointer) }
+        parkPointer()
     }
 
     private static var expectedDockEdge: DockEdge {
@@ -230,6 +260,10 @@ enum UiSnapshots {
 
     private static func cgPoint(_ cocoa: CGPoint) -> CGPoint {
         CGPoint(x: cocoa.x, y: NSScreen.screens[0].frame.height - cocoa.y)
+    }
+
+    private static func parkPointer() {
+        movePointer(toCG: CGPoint(x: NSScreen.screens[0].frame.midX, y: 60))
     }
 
     private static func movePointer(toCG point: CGPoint) {
@@ -257,8 +291,9 @@ enum UiSnapshots {
         guard !steps.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) {
             let step = steps.removeFirst()
-            if let view = step.run(), !step.name.isEmpty { save(view, step.name) }
-            runNext()
+            guard let view = step.run(), !step.name.isEmpty else { runNext(); return }
+            save(view, step.name)
+            captureScreen(view.window, step.name) { runNext() }
         }
     }
 
@@ -299,6 +334,48 @@ enum UiSnapshots {
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name + ".png"))
         Logger.info { "snapshot: saved \(name)" }
+    }
+
+    /// AltTab's own windows are included: a display filter only leaves out what `excludingWindows` names.
+    private static func captureScreen(_ window: NSWindow?, _ name: String, _ done: @escaping () -> Void) {
+        guard #available(macOS 14.0, *), let window, let screen = window.screen, let displayId = screen.number() else { done(); return }
+        var finished = false
+        let finish = { (error: String?) in
+            DispatchQueue.main.async {
+                guard !finished else { return }
+                finished = true
+                if let error { Logger.error { "snapshot: screen capture of \(name) failed: \(error)" } }
+                done()
+            }
+        }
+        let config = screenCaptureConfiguration(window.frame, screen)
+        DispatchQueue.main.asyncAfter(deadline: .now() + screenDelay) {
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+                guard let display = content?.displays.first(where: { $0.displayID == displayId }) else {
+                    finish(error?.localizedDescription ?? "display not found")
+                    return
+                }
+                SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: config) { image, error in
+                    guard let image else { finish(error?.localizedDescription ?? "no image"); return }
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                        .write(to: directory.appendingPathComponent(name + "-screen.png"))
+                    finish(nil)
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + screenDelay + screenTimeout) { finish("timed out") }
+    }
+
+    /// `sourceRect` is in the display's points, with a top-left origin; `width`/`height` are output pixels.
+    @available(macOS 14.0, *)
+    private static func screenCaptureConfiguration(_ windowFrame: CGRect, _ screen: NSScreen) -> SCStreamConfiguration {
+        let area = windowFrame.insetBy(dx: -shadowMargin, dy: -shadowMargin).intersection(screen.frame)
+        let config = SCStreamConfiguration()
+        config.sourceRect = CGRect(x: area.minX - screen.frame.minX, y: screen.frame.maxY - area.maxY, width: area.width, height: area.height)
+        config.width = Int(area.width * screen.backingScaleFactor)
+        config.height = Int(area.height * screen.backingScaleFactor)
+        config.showsCursor = false
+        return config
     }
 
     private static func reportLayoutProblems(_ view: NSView, _ name: String) {

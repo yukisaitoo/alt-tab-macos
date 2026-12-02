@@ -355,6 +355,16 @@ class TilesView {
         return ids
     }
 
+    /// On macOS 27.2 the title fields stayed blank on screen unless they were drawn directly while the panel was
+    /// ordered in; marking them `needsDisplay` after `makeKeyAndOrderFront` was not enough (measured with the
+    /// snapshot mode, 2026-11-30). `force` redraws every title, for the panel's first frame.
+    static func redisplayTitles(force: Bool) {
+        for view in recycledViews.prefix(Windows.list.count) {
+            if force { view.label.needsDisplay = true }
+            view.label.displayIfNeeded()
+        }
+    }
+
     static func clearNeedsLayout() {
         var views = [NSView]()
         if let contentView { views.append(contentView as NSView) }
