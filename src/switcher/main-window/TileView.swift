@@ -1,8 +1,9 @@
 import Cocoa
 
-/// One switcher tile: the app icon and the title on top, then the thumbnail. The window buttons are drawn at rest
-/// over the thumbnail's top-left corner; `TileOverView` puts live buttons over them on hover. A windowless app's
-/// tile shows its enlarged icon instead, with no title row unless titles show app names.
+/// One switcher tile: the window buttons, the app icon and the title on top, then the thumbnail. The buttons are
+/// drawn at rest; `TileOverView` puts live buttons over them on hover. With titles set to None the row keeps its
+/// height and shows only the buttons and the icon. A windowless app's tile shows its enlarged icon instead, with
+/// no title row unless titles show app names.
 class TileView: FlippedView {
     var window_: Window?
     var thumbnail = LightImageLayer()
@@ -186,8 +187,11 @@ class TileView: FlippedView {
     }
 
     /// In window-title modes a windowless app has no title to show; its big icon identifies it, and its name stays
-    /// as the tooltip and the VoiceOver label.
-    private var showsTitle: Bool { !isWindowless || Preferences.showTitles == .appName }
+    /// as the tooltip and the VoiceOver label. With titles set to None no tile shows text, and the full
+    /// "App - Window title" text moves to the tooltip instead.
+    private var showsTitle: Bool {
+        Preferences.showTitles != .noTitle && (!isWindowless || Preferences.showTitles == .appName)
+    }
 
     private func updateAppIcon(_ element: Window) {
         let appIconSize = TileView.iconSize()
@@ -202,7 +206,8 @@ class TileView: FlippedView {
         assignIfDifferent(&thumbnailShadow.opacity, thumbnail.opacity)
         assignIfDifferent(&appIcon.isHidden, element.isWindowlessApp)
         assignIfDifferent(&label.isHidden, !showsTitle)
-        let tileToolTip = showsTitle ? nil : element.application.localizedName
+        let title = getAppOrAndWindowTitle()
+        let tileToolTip = showsTitle ? nil : (element.isWindowlessApp ? element.application.localizedName : title)
         if toolTip != tileToolTip { toolTip = tileToolTip }
         if let screenshot = element.thumbnail {
             showsIcon = false
@@ -219,7 +224,6 @@ class TileView: FlippedView {
             if element.icon == nil { thumbnail.releaseImage() }
             thumbnail.updateContents(.cgImage(element.icon), thumbnailSize)
         }
-        let title = getAppOrAndWindowTitle()
         let labelChanged = label.stringValue != title
         if labelChanged {
             label.stringValue = title
@@ -331,7 +335,7 @@ class TileView: FlippedView {
         let windowTitle = window_?.title
         if Preferences.showTitles == .appName {
             return appName ?? ""
-        } else if Preferences.showTitles == .appNameAndWindowTitle {
+        } else if Preferences.showTitles == .appNameAndWindowTitle || Preferences.showTitles == .noTitle {
             if appName == windowTitle {
                 return appName ?? ""
             }

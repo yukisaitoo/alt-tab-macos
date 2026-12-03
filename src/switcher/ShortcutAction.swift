@@ -8,15 +8,10 @@ struct ShortcutAction {
 enum ShortcutActions {
     static let all: [ShortcutAction] = [
         ShortcutAction(id: "focusWindowShortcut", perform: { App.focusTarget() }),
-        ShortcutAction(id: "previousWindowShortcut", perform: { App.previousWindowShortcutWithRepeatingKey() }),
         ShortcutAction(id: "→", perform: { App.cycleSelection(.right) }),
         ShortcutAction(id: "←", perform: { App.cycleSelection(.left) }),
         ShortcutAction(id: "↑", perform: { App.cycleSelection(.up) }),
         ShortcutAction(id: "↓", perform: { App.cycleSelection(.down) }),
-        ShortcutAction(id: "vimCycleRight", perform: { App.cycleSelection(.right) }),
-        ShortcutAction(id: "vimCycleLeft", perform: { App.cycleSelection(.left) }),
-        ShortcutAction(id: "vimCycleUp", perform: { App.cycleSelection(.up) }),
-        ShortcutAction(id: "vimCycleDown", perform: { App.cycleSelection(.down) }),
         ShortcutAction(id: "cancelShortcut", perform: {
             guard SwitcherSession.isActive else { return }
             App.hideUi()
@@ -29,7 +24,7 @@ enum ShortcutActions {
 
     /// Acting on a tile is a commitment to THAT window, so from here the selection follows it by id rather
     /// than being re-derived as the default pick. Every one of these actions reorders the list under the
-    /// open switcher — fullscreen moves the window to its own Space, minimize/hide/quit move the MRU — and
+    /// open switcher — fullscreen moves the window to its own Space, minimize/hide move the MRU — and
     /// the default pick means "the second visible window", so it stayed on the SLOT while the window the
     /// user aimed at slid out of it. Live: F fullscreened the selected window, the list reordered, and a
     /// second F to undo fullscreened a different app's window instead (measured live).

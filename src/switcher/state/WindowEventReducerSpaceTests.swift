@@ -14,7 +14,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         TrackedWindow(id: "wid-\(wid)", wid: wid, pid: Self.pid, title: "w\(wid)",
             size: CGSize(width: 1200, height: 800), position: CGPoint(x: 0, y: 40),
             spaceIds: [spaceId], spaceIndexes: [Int(spaceId)], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
             creationOrder: order, hasThumbnail: true)
     }

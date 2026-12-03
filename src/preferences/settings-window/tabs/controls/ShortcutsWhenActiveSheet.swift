@@ -5,7 +5,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
     // Row titles come from `ControlsTab.staticShortcutLabels` (single source of truth, also used by
     // the conflict dialog to name these actions).
     private static let labelFocus = ControlsTab.staticShortcutLabels["focusWindowShortcut"]!
-    private static let labelPrevious = ControlsTab.staticShortcutLabels["previousWindowShortcut"]!
     private static let labelCancel = ControlsTab.staticShortcutLabels["cancelShortcut"]!
     private static let labelClose = ControlsTab.staticShortcutLabels["closeWindowShortcut"]!
     private static let labelMinDemin = ControlsTab.staticShortcutLabels["minDeminWindowShortcut"]!
@@ -15,8 +14,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
     override func makeContentView() -> NSView {
         let focusWindowShortcut = TableGroupView.Row(leftTitle: Self.labelFocus,
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelFocus, "focusWindowShortcut", Preferences.focusWindowShortcut, labelPosition: .right)[0]])
-        let previousWindowShortcut = TableGroupView.Row(leftTitle: Self.labelPrevious,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelPrevious, "previousWindowShortcut", Preferences.previousWindowShortcut, labelPosition: .right)[0]])
         let cancelShortcut = TableGroupView.Row(leftTitle: Self.labelCancel,
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelCancel, "cancelShortcut", Preferences.cancelShortcut, labelPosition: .right)[0]])
         let closeWindowShortcut = TableGroupView.Row(leftTitle: Self.labelClose,
@@ -29,7 +26,6 @@ class ShortcutsWhenActiveSheet: SheetWindow {
             rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelHideShow, "hideShowAppShortcut", Preferences.hideShowAppShortcut, labelPosition: .right)[0]])
         let table = TableGroupView(title: Self.title, width: SheetWindow.width)
         _ = table.addRow(focusWindowShortcut)
-        _ = table.addRow(previousWindowShortcut)
         _ = table.addRow(cancelShortcut)
         _ = table.addRow(closeWindowShortcut)
         _ = table.addRow(minDeminWindowShortcut)

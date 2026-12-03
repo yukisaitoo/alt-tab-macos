@@ -16,7 +16,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
         TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: title,
             size: CGSize(width: 800, height: 600), position: CGPoint(x: 10, y: 10),
             spaceIds: [4], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: isMinimized, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: isMinimized,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
             creationOrder: Int(wid), hasThumbnail: true)
     }

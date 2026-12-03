@@ -14,21 +14,11 @@ class KeyRepeatTimer {
     static var currentInitialDelay: TimeInterval = 0
     static var currentRepeatRate: TimeInterval = 0
 
-    static func startRepeatingKeyPreviousWindow() {
-        if let shortcut = ControlsTab.shortcuts["previousWindowShortcut"],
-           // events already repeat when using a shortcut with a keycode; no need for artificial repeat
-           shortcut.shortcut.keyCode == .none {
-            startTimerForRepeatingKey(shortcut) {
-                App.previousWindowShortcutWithRepeatingKey()
-            }
-        }
-    }
-
     static func startRepeatingKeyNextWindow() {
         if let shortcut = ControlsTab.shortcuts["nextWindowShortcut"],
            // Esc is delivered via the cghid event tap (#5585), which emits real OS key-repeats; an artificial
            // timer would never stop, because the absorbed keyDown gives Carbon no release event to pair with,
-           // so it cycles selection to the very end (#5742). Same rationale as startRepeatingKeyPreviousWindow().
+           // so it cycles selection to the very end (#5742).
            shortcut.shortcut.carbonKeyCode != kVK_Escape {
             startTimerForRepeatingKey(shortcut) {
                 ShortcutActions.execute("nextWindowShortcut")

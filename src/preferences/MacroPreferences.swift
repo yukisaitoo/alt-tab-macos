@@ -98,7 +98,7 @@ enum ScreensToShowPreference: CaseIterable, MacroPreference {
     var localizedString: LocalizedString {
         switch self {
             case .all: return NSLocalizedString("All screens", comment: "")
-            case .showingAltTab: return NSLocalizedString("Screen showing AltTab", comment: "")
+            case .showingAltTab: return NSLocalizedString("Current screen only", comment: "")
         }
     }
 }
@@ -113,18 +113,6 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
             case .active: return NSLocalizedString("Active screen", comment: "")
             case .includingMouse: return NSLocalizedString("Screen including mouse", comment: "")
             case .includingMenubar: return NSLocalizedString("Screen including menu bar", comment: "")
-        }
-    }
-}
-
-enum GroupAppsPreference: CaseIterable, MacroPreference {
-    case mainWindow
-    case allWindows
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .mainWindow: return NSLocalizedString("Show one window per app", comment: "")
-            case .allWindows: return NSLocalizedString("Show all windows", comment: "")
         }
     }
 }
@@ -145,30 +133,19 @@ enum GroupTabsPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum CursorFollowFocus: CaseIterable, MacroPreference {
-    case never
-    case always
-    case differentScreen
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .never: return NSLocalizedString("Never", comment: "")
-            case .always: return NSLocalizedString("Always", comment: "")
-            case .differentScreen: return NSLocalizedString("Only on different screen", comment: "")
-        }
-    }
-}
-
+/// Stored by index: add new cases at the end.
 enum ShowTitlesPreference: CaseIterable, MacroPreference {
     case windowTitle
     case appName
     case appNameAndWindowTitle
+    case noTitle
 
     var localizedString: LocalizedString {
         switch self {
             case .windowTitle: return NSLocalizedString("Window Title", comment: "")
             case .appName: return NSLocalizedString("Application Name", comment: "")
             case .appNameAndWindowTitle: return NSLocalizedString("Application Name - Window Title", comment: "")
+            case .noTitle: return NSLocalizedString("None", comment: "")
         }
     }
 }

@@ -72,7 +72,7 @@ final class WindowEventReducerDiscoveryTests: XCTestCase {
         state.windows = [TrackedWindow(id: "wid-7", wid: 7, pid: 42, title: "Document",
             size: CGSize(width: 300, height: 200), position: .zero,
             spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: true,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: 0,
             creationOrder: 0, hasThumbnail: true)]
         state.carried.moveDiscoveryAt[7] = 4

@@ -76,24 +76,11 @@ class CustomRecorderControl: RecorderControl {
         set(allowedModifierFlags: CustomRecorderControl.allowedModifiers.subtracting(restrictedModifiers), requiredModifierFlags: [], allowsEmptyModifierFlags: true)
     }
 
-    /// How to clear the conflicting shortcut when the user picks "Unassign and continue". Resolved
-    /// from the id alone — arrow/vim are toggled off via their checkboxes; everything else is cleared
-    /// through `Preferences` by id (so a shortcut that isn't on screen is handled correctly). The
-    /// human-readable label shown in the dialog comes separately from `ControlsTab.conflictLabel`.
-    private enum ShortcutConflict {
-        case arrow
-        case vim
-        case regular(id: String)
-
-        static func classify(_ id: String) -> ShortcutConflict {
-            if ["←", "→", "↑", "↓"].contains(id) { return .arrow }
-            if id.starts(with: "vimCycle") { return .vim }
-            return .regular(id: id)
-        }
-    }
-
+    /// The arrow keys always move the selection, so a recording that collides with one is refused.
+    /// Any other conflicting shortcut can be unassigned by id through `Preferences` (so one that isn't
+    /// on screen is handled correctly).
     func alertIfSameShortcutAlreadyAssigned(_ candidateShortcut: Shortcut, _ shortcutAlreadyAssigned: String) -> Bool {
-        let conflict = ShortcutConflict.classify(shortcutAlreadyAssigned)
+        guard !["←", "→", "↑", "↓"].contains(shortcutAlreadyAssigned) else { return alertArrowKeysAreReserved() }
         // `conflictLabel` returns nil only for an id with no known action, which can't happen for a
         // real detected conflict.
         let label = ControlsTab.conflictLabel(shortcutAlreadyAssigned) ?? "an unknown action"
@@ -102,24 +89,19 @@ class CustomRecorderControl: RecorderControl {
         let informativeText = String(format: NSLocalizedString("Shortcut already assigned to: %@", comment: ""),
                                      ControlsTab.nonBreaking(label))
         guard ControlsTab.confirmUnassigningConflict(informativeText, in: window) else { return false }
-        switch conflict {
-        case .arrow:
-            if let cb = ControlsTab.arrowKeysCheckbox {
-                cb.state = .off
-                ControlsTab.arrowKeysEnabledCallback(cb)
-                LabelAndControl.controlWasChanged(cb, nil)
-            }
-        case .vim:
-            if let cb = ControlsTab.vimKeysCheckbox {
-                cb.state = .off
-                ControlsTab.vimKeysEnabledCallback(cb)
-                LabelAndControl.controlWasChanged(cb, nil)
-            }
-        case .regular(let conflictingId):
-            ControlsTab.unassignShortcut(conflictingId)
-        }
+        ControlsTab.unassignShortcut(shortcutAlreadyAssigned)
         updateShortcut(self, candidateShortcut, self, id)
         return true
+    }
+
+    private func alertArrowKeysAreReserved() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = NSLocalizedString("Conflicting shortcut", comment: "")
+        alert.informativeText = NSLocalizedString("Arrow keys always move the selection in the switcher.", comment: "")
+        alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
+        _ = alert.runAttached(to: window)
+        return false
     }
 
     func updateShortcut(_ control: CustomRecorderControl, _ objectValue: Shortcut?, _ senderControl: NSControl, _ id: String) {

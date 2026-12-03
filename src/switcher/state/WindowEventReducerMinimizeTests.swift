@@ -16,7 +16,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: "w\(wid)",
             size: size, position: position,
             spaceIds: spaceIds, spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: isMinimized, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: isMinimized,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
             creationOrder: Int(wid), hasThumbnail: true)
     }

@@ -418,7 +418,6 @@ class Applications {
                     : (pending?.tabGroup ?? tabObservation)
                 // not logged here: the reducer's `.discoveryLanded` line names this window with the facts
                 // that actually matter (tab titles, group, Spaces, whether it was adopted as a tab)
-                findOrCreate.0?.isMainWindow = a.isMain ?? false
                 TrackedWindowStateBridge.dispatch(.discoveryLanded(wid: wid, accepted: findOrCreate.0 != nil,
                     newlyTracked: findOrCreate.1, adoptedAsInactiveTab: adoptedAsInactiveTab,
                     spaceMembership: spaceMembership, isOrderedIn: WsWindowState.isVisible(raw),
@@ -1113,7 +1112,6 @@ class Applications {
                 let changed = window.title != newTitle
                 if changed { window.title = newTitle }
                 window.axTitleIsEmpty = a.title?.isEmpty ?? true
-                window.isMainWindow = a.isMain ?? false
                 TrackedWindowStateBridge.dispatch(.titleAndTabsRead(wid: wid, tabGroup: tabObservation,
                     reconcileTabs: reconcileTabs, changedSoFar: changed))
             }

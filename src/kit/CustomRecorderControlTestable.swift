@@ -64,10 +64,9 @@ class CustomRecorderControlTestable {
     /// so it must be left out of the "old" combos. For the candidate's same-index trigger pair:
     /// the `nextWindowShortcut` always (its chord is what's being recomputed, whether the candidate
     /// is the hold or the press), but the `holdShortcut` only when the candidate replaces it. A
-    /// press edit keeps its hold, and that hold still combines with the local shortcuts (arrows /
-    /// vim / statics) — excluding it meant e.g. press=→ with arrow-keys selection enabled was only
-    /// flagged when ANOTHER shortcut shared the same hold modifiers (the default double-⌥ holds
-    /// caught ⌥+→ by luck while ⌃+→ recorded with no conflict dialog).
+    /// press edit keeps its hold, and that hold still combines with the local shortcuts (arrows,
+    /// statics), so press=→ conflicts under its own hold
+    /// (`testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold`).
     static func isRecomputedInNewCombinations(_ candidateId: String, _ existingId: String) -> Bool {
         guard (candidateId.starts(with: "holdShortcut") || candidateId.starts(with: "nextWindowShortcut"))
                   && (existingId.starts(with: "holdShortcut") || existingId.starts(with: "nextWindowShortcut"))

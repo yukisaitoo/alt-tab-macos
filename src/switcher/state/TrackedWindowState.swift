@@ -57,7 +57,6 @@ struct TrackedWindow: Equatable {
     /// reports the flag genuinely.
     var isFullscreenMirrored = false
     var isMinimized = false
-    var isMainWindow = false
     var isWindowlessApp = false
     /// the latched CGS phantom verdict, mirroring `Window.cgsPhantomLatch`; the user-facing value is
     /// `TrackedWindowState.isPhantom(_:)`, derived at read like the live `Window.isPhantom`
@@ -145,8 +144,7 @@ struct TrackedWindow: Equatable {
         WindowState(id: id, isPhantom: cgsPhantomLatch, isWindowlessApp: isWindowlessApp,
             isFullscreen: isFullscreen, isMinimized: isMinimized, isTabbed: false,
             isOnAllSpaces: isOnAllSpaces, spaceIds: spaceIds, spaceIndexes: spaceIndexes,
-            lastFocusOrder: lastFocusOrder, creationOrder: creationOrder, title: title,
-            isMainWindow: isMainWindow)
+            lastFocusOrder: lastFocusOrder, creationOrder: creationOrder, title: title)
     }
 }
 

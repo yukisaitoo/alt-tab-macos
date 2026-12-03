@@ -55,7 +55,7 @@ final class RealWorldScenariosTests: XCTestCase {
             TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: title, size: size, position: position,
                 spaceIds: spaceIds ?? self.spaceIds, spaceIndexes: [], isOnAllSpaces: false,
                 spaceIsBorrowed: spaceIsBorrowed, isFullscreen: isFullscreen,
-                isFullscreenMirrored: isFullscreenMirrored, isMinimized: isMinimized, isMainWindow: false,
+                isFullscreenMirrored: isFullscreenMirrored, isMinimized: isMinimized,
                 isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: lastFocusOrder,
                 creationOrder: Int(wid), hasThumbnail: hasThumbnail)
         }
@@ -541,7 +541,7 @@ final class RealWorldScenariosTests: XCTestCase {
             TrackedWindow(id: "wid-\(c.wid)", wid: c.wid, pid: c.pid, title: c.title, size: c.size,
                 position: c.position, spaceIds: c.spaceIds, spaceIndexes: [], isOnAllSpaces: false,
                 spaceIsBorrowed: false, isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-                isMainWindow: false, isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: i,
+                isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: i,
                 creationOrder: Int(c.wid), hasThumbnail: true)
         }
         s.apps[1357] = TrackedApp(state: ApplicationState(pid: 1357, bundleIdentifier: "com.apple.finder",

@@ -9,7 +9,6 @@ class PreferencesEvents {
     private static let preferencesRequiringUiReset = [
         "appearanceSize",
         "showOnScreen",
-        "showAppsOrWindows",
         "showTabsAsWindows",
     ]
 

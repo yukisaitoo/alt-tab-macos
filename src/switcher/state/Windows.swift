@@ -93,33 +93,8 @@ class Windows {
         for window in list {
             window.shouldShowTheUser = shouldShowTheUser(window, filters)
         }
-        refreshWhichWindowsToShowTheUser()
         sort()
         return true
-    }
-
-    static func refreshWhichWindowsToShowTheUser() {
-        guard Preferences.showsOneWindowPerApp else { return }
-        let current = AttentionEngine.currentUserContext
-        for (pid, windows) in Dictionary(grouping: list, by: { $0.application.pid }) {
-            let eligible = windows.filter { $0.shouldShowTheUser }
-            let currentWid = current.pid == pid ? current.wid : nil
-            let lastAttendedWid = AttentionEngine.lastAttendedWindow(pid)
-            let candidates = eligible.map {
-                ApplicationRepresentativeCandidate(id: $0.id,
-                    isCurrentAttention: $0.cgWindowId == currentWid,
-                    isLastAttention: $0.cgWindowId == lastAttendedWid,
-                    isMainWindow: $0.isMainWindow, lastFocusOrder: $0.lastFocusOrder,
-                    creationOrder: $0.creationOrder)
-            }
-            let stableId = SwitcherSession.current?.representativeByPid[pid]
-            guard let representativeId = ApplicationRepresentativeResolver.pick(candidates, stableId: stableId) else { continue }
-            if stableId == nil || !candidates.contains(where: { $0.id == stableId })
-                || candidates.first(where: { $0.id == representativeId })?.isCurrentAttention == true {
-                SwitcherSession.current?.representativeByPid[pid] = representativeId
-            }
-            windows.filter { $0.id != representativeId }.forEach { $0.shouldShowTheUser = false }
-        }
     }
 
     /// The app owning the frontmost window drawn at `point`, read from the WindowServer's on-screen list
@@ -371,7 +346,7 @@ class Windows {
         }
         // The window at the same index can change. Its identity must still move so the selection follows
         // the new window instead of treating the previous one as selected.
-        if (!fromMouse || Preferences.mouseHoverEnabled)
+        if !fromMouse
                && (newIndex != session.selectedIndex || session.selectedTarget != newWindow.id || lastWindowActivityType == .hover) {
             let oldIndex = session.selectedIndex
             if !fromRefresh { session.removalFallback = nil }

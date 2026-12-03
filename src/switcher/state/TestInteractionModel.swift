@@ -666,7 +666,7 @@ struct TestInteractionModel {
         return TrackedWindow(id: "wid-\(wid)", wid: wid, pid: w.pid, title: title,
             size: frame.size, position: frame.position, spaceIds: spaceIds, spaceIndexes: [], isOnAllSpaces: false,
             spaceIsBorrowed: false, isFullscreen: isFullscreen ?? w.isFullscreen, isFullscreenMirrored: false,
-            isMinimized: w.isMinimized, isMainWindow: false, isWindowlessApp: false, cgsPhantomLatch: false,
+            isMinimized: w.isMinimized, isWindowlessApp: false, cgsPhantomLatch: false,
             // A brand-new window has NO pixels yet — its capture lands later, as its own read.
             lastFocusOrder: 0, creationOrder: Int(wid), hasThumbnail: false)
     }

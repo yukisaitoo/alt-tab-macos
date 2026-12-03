@@ -37,7 +37,6 @@ enum UiSnapshots {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
         }
         addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
-        addSheet("additional-controls", { ControlsTab.showAdditionalControlsSettings() }, { ControlsTab.additionalControlsSheet })
         steps.append(("", { clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
         steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show", comment: "")); return nil }))

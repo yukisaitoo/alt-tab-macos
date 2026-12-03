@@ -233,7 +233,7 @@ final class CoalescedWorkTests: XCTestCase {
         var window = TrackedWindow(id: "wid-1", wid: 1, pid: 42, title: "A",
             size: CGSize(width: 800, height: 600), position: .zero,
             spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: true,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: 0,
             creationOrder: 0, hasThumbnail: true)
         window.isOrderedIn = visible

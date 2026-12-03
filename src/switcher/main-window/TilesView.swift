@@ -448,16 +448,16 @@ enum Direction {
     case right
     case left
     case leading
-    case trailing
     case up
     case down
 
+    /// `.up` and `.down` move by row (`TilesView.navigateUpOrDown`) and never ask for a step.
     func step() -> Int {
         if self == .left {
             return App.shared.userInterfaceLayoutDirection == .leftToRight ? -1 : 1
         } else if self == .right {
             return App.shared.userInterfaceLayoutDirection == .leftToRight ? 1 : -1
         }
-        return self == .leading ? 1 : -1
+        return 1
     }
 }

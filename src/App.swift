@@ -218,28 +218,12 @@ class App: ExceptionGuardApplication {
         }
     }
 
-    static func previousWindowShortcutWithRepeatingKey() {
-        cycleSelection(.trailing)
-        KeyRepeatTimer.startRepeatingKeyPreviousWindow()
-    }
-
     static func focusSelectedWindow(_ selectedWindow: Window?) {
         MainThreadStall.step()
         let missionControl = MissionControl.state()
         let window = missionControl == .inactive || missionControl == .showDesktop ? selectedWindow : nil
         guard beginHideUi(focusing: window) else { return } // already hidden
-        if let window, Preferences.cursorFollowFocus == .always || (
-            Preferences.cursorFollowFocus == .differentScreen && (Spaces.screenSpacesMap.first { $0.value.contains { space in window.spaceIds.contains(space) } })?.key != NSScreen.active()?.cachedUuid()) {
-            moveCursorToSelectedWindow(window)
-        }
         endHideUi(didSwitchWindow: window != nil)
-    }
-
-    static func moveCursorToSelectedWindow(_ window: Window) {
-        let referenceWindow = window.referenceWindowForTabbedWindow()
-        guard let position = referenceWindow?.position, let size = referenceWindow?.size else { return }
-        let point = CGPoint(x: position.x + size.width / 2, y: position.y + size.height / 2)
-        CGWarpMouseCursorPosition(point)
     }
 
     static func refreshOpenUiAfterExternalEvent(_ windowsToScreenshot: [Window], windowRemoved: Bool = false,
@@ -311,25 +295,23 @@ class App: ExceptionGuardApplication {
             // caught TextEdit arriving 13ms before Finder and bypassing the empty-list grace. Wait for a
             // pending inventory too, capped so an unavailable app cannot hold the first summon forever.
             let awaitingLaunchInventory = isLaunchSummon && (Windows.list.isEmpty || WindowSurfaceInventory.isDiscoveryPending)
-            if awaitingLaunchInventory { Applications.manuallyRefreshAllWindows() }
-            let displayDelay = awaitingLaunchInventory
-                ? DispatchTimeInterval.milliseconds(max(Preferences.windowDisplayDelayInMs, launchInventoryGraceInMs))
-                : Preferences.windowDisplayDelay
-            if displayDelay == DispatchTimeInterval.milliseconds(0) {
-                buildUiAndShowPanel()
-            } else {
-                let work = DispatchWorkItem { [weak session] in
-                    guard let session, SwitcherSession.current === session else { return }
-                    delayedDisplayWork = nil
-                    buildUiAndShowPanel(true)
-                }
-                delayedDisplayWork = work
-                DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + displayDelay, execute: work)
-            }
+            guard awaitingLaunchInventory else { buildUiAndShowPanel(); return }
+            Applications.manuallyRefreshAllWindows()
+            showPanelAfterLaunchGrace(session)
         } else {
             cycleSelection(.leading)
             KeyRepeatTimer.startRepeatingKeyNextWindow()
         }
+    }
+
+    private static func showPanelAfterLaunchGrace(_ session: SwitcherSession) {
+        let work = DispatchWorkItem { [weak session] in
+            guard let session, SwitcherSession.current === session else { return }
+            delayedDisplayWork = nil
+            buildUiAndShowPanel(true)
+        }
+        delayedDisplayWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(launchInventoryGraceInMs), execute: work)
     }
 
     static func buildUiAndShowPanel(_ listChangedSincePress: Bool = false) {

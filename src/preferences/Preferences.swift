@@ -6,19 +6,13 @@ class Preferences {
     static var defaultValues: [String: Any] = {
         var values: [String: Any] = [
             "focusWindowShortcut": defaultShortcut(returnKeyEquivalent()),
-            "previousWindowShortcut": defaultShortcut("⇧"),
             "cancelShortcut": defaultShortcut("⎋"),
             "closeWindowShortcut": defaultShortcut("W"),
             "minDeminWindowShortcut": defaultShortcut("M"),
             "toggleFullscreenWindowShortcut": defaultShortcut("F"),
             "hideShowAppShortcut": defaultShortcut("H"),
-            "arrowKeysEnabled": "true",
-            "vimKeysEnabled": "false",
-            "mouseHoverEnabled": "false",
-            "cursorFollowFocus": CursorFollowFocus.never.indexAsString,
             "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
             "dockPreviews": "true",
-            "windowDisplayDelay": "100",
             "appearanceSize": AppearanceSizePreference.medium.indexAsString,
             "showOnScreen": ShowOnScreenPreference.active.indexAsString,
             "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
@@ -40,7 +34,6 @@ class Preferences {
             "showFullscreenWindows": ShowHowPreference.show.indexAsString,
             "showWindowlessApps": ShowHowPreference.showAtTheEnd.indexAsString,
             "windowOrder": WindowOrderPreference.recentlyFocused.indexAsString,
-            "showAppsOrWindows": GroupAppsPreference.allWindows.indexAsString,
             "showTabsAsWindows": GroupTabsPreference.singleWindow.indexAsString,
         ]
         return values
@@ -54,20 +47,13 @@ class Preferences {
     static var holdShortcut: Shortcut? { CachedUserDefaults.shortcut("holdShortcut") }
     static var nextWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("nextWindowShortcut") }
     static var focusWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("focusWindowShortcut") }
-    static var previousWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("previousWindowShortcut") }
     static var cancelShortcut: Shortcut? { CachedUserDefaults.shortcut("cancelShortcut") }
     static var closeWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("closeWindowShortcut") }
     static var minDeminWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("minDeminWindowShortcut") }
     static var toggleFullscreenWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("toggleFullscreenWindowShortcut") }
     static var hideShowAppShortcut: Shortcut? { CachedUserDefaults.shortcut("hideShowAppShortcut") }
-    static var arrowKeysEnabled: Bool { CachedUserDefaults.bool("arrowKeysEnabled") }
-    static var vimKeysEnabled: Bool { CachedUserDefaults.bool("vimKeysEnabled") }
-    static var mouseHoverEnabled: Bool { CachedUserDefaults.bool("mouseHoverEnabled") }
-    static var cursorFollowFocus: CursorFollowFocus { CachedUserDefaults.macroPref("cursorFollowFocus", CursorFollowFocus.allCases) }
     static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
     static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
-    static var windowDisplayDelayInMs: Int { CachedUserDefaults.int("windowDisplayDelay") }
-    static var windowDisplayDelay: DispatchTimeInterval { DispatchTimeInterval.milliseconds(windowDisplayDelayInMs) }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
     static var exceptions: [ExceptionEntry] { CachedUserDefaults.json("exceptions", [ExceptionEntry].self) }
     static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
@@ -86,7 +72,6 @@ class Preferences {
     static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", ShowHowPreference.allCases) }
     static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
     static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("windowOrder", WindowOrderPreference.allCases) }
-    static var groupApps: GroupAppsPreference { CachedUserDefaults.macroPref("showAppsOrWindows", GroupAppsPreference.allCases) }
     static var groupTabs: GroupTabsPreference { CachedUserDefaults.macroPref("showTabsAsWindows", GroupTabsPreference.allCases) }
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
@@ -154,8 +139,6 @@ class Preferences {
             PreferencesEvents.preferenceChanged(key)
         }
     }
-
-    static var showsOneWindowPerApp: Bool { groupApps == .mainWindow }
 
     static func returnKeyEquivalent() -> String {
         return LiteralKeyCodeTransformer.shared.transformedValue(NSNumber(value: kVK_Return)) ?? "↩"

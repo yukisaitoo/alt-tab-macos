@@ -21,7 +21,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         TrackedWindow(id: "wid-\(Self.slackWid)", wid: Self.slackWid, pid: Self.slackPid, title: "Slack",
             size: CGSize(width: 2056, height: 1204), position: CGPoint(x: 0, y: 40),
             spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: latchedPhantom, isOrderedIn: isOrderedIn,
             lastFocusOrder: lastFocusOrder, creationOrder: 1, hasThumbnail: true)
     }
@@ -32,7 +32,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         TrackedWindow(id: "wid-\(Self.otherWid)", wid: Self.otherWid, pid: Self.otherPid, title: "Chrome",
             size: CGSize(width: 2056, height: 1204), position: CGPoint(x: 0, y: 40),
             spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
             creationOrder: 2, hasThumbnail: true)
     }

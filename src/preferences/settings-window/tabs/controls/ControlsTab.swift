@@ -4,8 +4,8 @@ import ShortcutRecorder
 
 /// Coordinator for the Controls section: the switcher shortcut's trigger, filtering and ordering
 /// settings as three tables, plus the global shortcut-registry logic (`shortcuts` dict,
-/// `addShortcut` / `removeShortcutIfExists` / `applyShortcutPreference`) and the arrow/vim helper
-/// callbacks consumed by other modules.
+/// `addShortcut` / `removeShortcutIfExists` / `applyShortcutPreference`). The arrow keys are always
+/// registered while the switcher is open.
 class ControlsTab {
     // MARK: - Public runtime state consumed by other modules
 
@@ -19,18 +19,14 @@ class ControlsTab {
     /// Populated by `LabelAndControl.makeLabelWithRecorder`.
     static var shortcutControls = [String: (CustomRecorderControl, String)]()
 
-    static var arrowKeysCheckbox: NSSwitch!
-    static var vimKeysCheckbox: NSSwitch!
-
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
-    static var additionalControlsSheet: AdditionalControlsSheet!
 
     static let triggerLabel = NSLocalizedString("Trigger", comment: "")
     private static let holdLabel = NSLocalizedString("Hold", comment: "")
     private static let andPressLabel = NSLocalizedString("and press", comment: "")
     private static let selectNextLabel = NSLocalizedString("Select next window", comment: "")
     private static let staticManagedShortcutPreferences = [
-        "focusWindowShortcut", "previousWindowShortcut", "cancelShortcut",
+        "focusWindowShortcut", "cancelShortcut",
         "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "hideShowAppShortcut",
     ]
     /// Canonical id → localized label for the always-active ("when active") shortcuts. Single source
@@ -38,7 +34,6 @@ class ControlsTab {
     /// uses it to name a conflicting shortcut without needing its (possibly-unbuilt) sheet control.
     static let staticShortcutLabels = [
         "focusWindowShortcut": NSLocalizedString("Focus selected window", comment: ""),
-        "previousWindowShortcut": NSLocalizedString("Select previous window", comment: ""),
         "cancelShortcut": NSLocalizedString("Cancel", comment: ""),
         "closeWindowShortcut": NSLocalizedString("Close window", comment: ""),
         "minDeminWindowShortcut": NSLocalizedString("Minimize/Deminimize window", comment: ""),
@@ -47,26 +42,18 @@ class ControlsTab {
     ]
     private static let arrowKeys = ["←", "→", "↑", "↓"]
     private static let arrowKeyCodes: Set<KeyCode> = [.leftArrow, .rightArrow, .upArrow, .downArrow]
-    private static let vimKeyActions = [
-        "h": "vimCycleLeft",
-        "l": "vimCycleRight",
-        "k": "vimCycleUp",
-        "j": "vimCycleDown",
-    ]
 
     // MARK: - Initialization / teardown
 
     static func initializePreferencesDependentState() {
         applyShortcutPreference("holdShortcut")
         staticManagedShortcutPreferences.forEach { applyShortcutPreference($0) }
-        applyArrowKeysPreferenceWithoutDialogs()
-        applyVimKeysPreferenceWithoutDialogs()
+        registerArrowKeys()
     }
 
     static func initTab() -> NSView {
-        let additionalControlsButton = NSButton(title: NSLocalizedString("Additional controls", comment: ""), target: self, action: #selector(showAdditionalControlsSettings))
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts when active", comment: ""), target: self, action: #selector(showShortcutsSettings))
-        let tools = StackView([additionalControlsButton, shortcutsButton], .horizontal)
+        let tools = StackView([shortcutsButton], .horizontal)
         let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [tools],
             padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
         initializeShortcutRecorderState()
@@ -75,9 +62,6 @@ class ControlsTab {
 
     static func cleanup() {
         shortcutsWhenActiveSheet = nil
-        additionalControlsSheet = nil
-        arrowKeysCheckbox = nil
-        vimKeysCheckbox = nil
         shortcutControls.removeAll()
     }
 
@@ -113,8 +97,6 @@ class ControlsTab {
 
     private static func makeOrderingTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Ordering & Grouping", comment: ""), width: SettingsWindow.contentWidth)
-        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Group apps", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("showAppsOrWindows", GroupAppsPreference.allCases)]))
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Group tabs", comment: ""),
             rightViews: [LabelAndControl.makeDropdown("showTabsAsWindows", GroupTabsPreference.allCases)]))
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Order windows by", comment: ""),
@@ -133,10 +115,6 @@ class ControlsTab {
             applyShortcutPreference(key)
         case let k where staticManagedShortcutPreferences.contains(k):
             applyShortcutPreference(k)
-        case "arrowKeysEnabled" where arrowKeysCheckbox == nil:
-            applyArrowKeysPreferenceWithoutDialogs()
-        case "vimKeysEnabled" where vimKeysCheckbox == nil:
-            applyVimKeysPreferenceWithoutDialogs()
         default:
             break
         }
@@ -151,11 +129,6 @@ class ControlsTab {
     @objc static func showShortcutsSettings() {
         if shortcutsWhenActiveSheet == nil { shortcutsWhenActiveSheet = ShortcutsWhenActiveSheet() }
         SettingsWindow.shared.beginSheet(shortcutsWhenActiveSheet)
-    }
-
-    @objc static func showAdditionalControlsSettings() {
-        if additionalControlsSheet == nil { additionalControlsSheet = AdditionalControlsSheet() }
-        SettingsWindow.shared.beginSheet(additionalControlsSheet)
     }
 
     private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String) {
@@ -226,77 +199,11 @@ class ControlsTab {
         return baseShortcut
     }
 
-    @objc static func arrowKeysEnabledCallback(_ sender: NSControl) {
-        if (sender as! NSSwitch).state == .on {
-            if isClearArrowKeysSuccessful() {
-                arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
-            } else {
-                (sender as! NSSwitch).state = .off
-                Preferences.set("arrowKeysEnabled", "false", false)
-            }
-        } else {
-            arrowKeys.forEach { removeShortcutIfExists($0) }
-        }
-    }
-
-    private static func isClearArrowKeysSuccessful() -> Bool {
-        var conflicts = [String: String]()
-        shortcuts.forEach {
-            guard arrowKeyCodes.contains($1.shortcut.keyCode) else { return }
-            guard !arrowKeys.contains($1.id) else { return }
-            if let label = conflictLabel($1.id) {
-                conflicts[$1.id] = label
-            }
-        }
-        if !conflicts.isEmpty {
-            if SettingsWindow.shared == nil || !shouldClearConflictingShortcuts(conflicts.map { $0.value }, NSLocalizedString("Arrow keys already assigned to other actions:\n%@", comment: "")) {
-                return false
-            }
-            conflicts.forEach { unassignShortcut($0.key) }
-        }
-        return true
-    }
-
-    @objc static func vimKeysEnabledCallback(_ sender: NSControl) {
-        if (sender as! NSSwitch).state == .on {
-            if isClearVimKeysSuccessful() {
-                vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1) }
-            } else {
-                (sender as! NSSwitch).state = .off
-                Preferences.remove("vimKeysEnabled")
-            }
-        } else {
-            vimKeyActions.forEach { removeShortcutIfExists($1) }
-        }
-    }
-
-    private static func isClearVimKeysSuccessful() -> Bool {
-        var conflicts = [String: String]()
-        shortcuts.forEach {
-            let keymap = $1.shortcut.characters
-            if keymap != nil && vimKeyActions.keys.contains(keymap!) {
-                let control_id = $1.id
-                guard !vimKeyActions.values.contains(control_id) else { return }
-                if let label = conflictLabel(control_id) {
-                    conflicts[control_id] = label
-                }
-            }
-        }
-        if !conflicts.isEmpty {
-            if SettingsWindow.shared == nil || !shouldClearConflictingShortcuts(conflicts.map { $0.value }, NSLocalizedString("Vim keys already assigned to other actions:\n%@", comment: "")) {
-                return false
-            }
-            conflicts.forEach { unassignShortcut($0.key) }
-        }
-        return true
-    }
-
     /// Human-readable label for the action bound to `id`, resolved purely from the model — the id plus
     /// `staticShortcutLabels` — NOT from `shortcutControls`, so the conflict dialog can name a shortcut
     /// whose sheet was never built. Returns nil for ids with no known action.
     static func conflictLabel(_ id: String) -> String? {
         if arrowKeys.contains(id) { return NSLocalizedString("Arrow keys", comment: "") }
-        if vimKeyActions.values.contains(id) { return NSLocalizedString("Vim keys", comment: "") }
         if id == "holdShortcut" || id == "nextWindowShortcut" { return triggerLabel }
         return staticShortcutLabels[id]
     }
@@ -315,12 +222,7 @@ class ControlsTab {
         shortcutControls[keyToClear]?.0.objectValue = nil
     }
 
-    private static func shouldClearConflictingShortcuts(_ conflicts: [String], _ messageFormat: String) -> Bool {
-        let list = conflicts.map { "• " + $0 }.joined(separator: "\n")
-        return confirmUnassigningConflict(String(format: messageFormat, nonBreaking(list)))
-    }
-
-    /// The prompt both conflict detectors raise: unassign whatever holds the shortcut, or cancel
+    /// The prompt a conflicting recording raises: unassign whatever holds the shortcut, or cancel
     /// (Esc). `true` means the user chose to unassign. It is a sheet on `window`, which defaults to Settings.
     static func confirmUnassigningConflict(_ informativeText: String, in window: NSWindow? = SettingsWindow.shared) -> Bool {
         let alert = NSAlert()
@@ -386,46 +288,12 @@ class ControlsTab {
         return Shortcut(code: baseShortcut.keyCode, modifierFlags: [holdShortcut.modifierFlags, baseShortcut.modifierFlags], characters: baseShortcut.characters, charactersIgnoringModifiers: baseShortcut.charactersIgnoringModifiers)
     }
 
-    private static func applyArrowKeysPreferenceWithoutDialogs() {
-        guard Preferences.arrowKeysEnabled else {
-            arrowKeys.forEach { removeShortcutIfExists($0) }
-            return
-        }
-        if hasArrowKeysConflictWithoutUi() {
-            arrowKeys.forEach { removeShortcutIfExists($0) }
-            Preferences.set("arrowKeysEnabled", "false", false)
-            return
-        }
+    /// The arrows always move the selection. A saved shortcut on an arrow key would fire alongside them (every
+    /// matching shortcut runs), so it is unassigned.
+    private static func registerArrowKeys() {
+        shortcuts.values.filter { arrowKeyCodes.contains($0.shortcut.keyCode) && !arrowKeys.contains($0.id) }
+            .forEach { unassignShortcut($0.id) }
         arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
-    }
-
-    private static func hasArrowKeysConflictWithoutUi() -> Bool {
-        return shortcuts.values.contains {
-            guard arrowKeyCodes.contains($0.shortcut.keyCode) else { return false }
-            return !arrowKeys.contains($0.id)
-        }
-    }
-
-    private static func applyVimKeysPreferenceWithoutDialogs() {
-        guard Preferences.vimKeysEnabled else {
-            vimKeyActions.forEach { removeShortcutIfExists($1) }
-            return
-        }
-        if hasVimKeysConflictWithoutUi() {
-            vimKeyActions.forEach { removeShortcutIfExists($1) }
-            Preferences.set("vimKeysEnabled", "false", false)
-            return
-        }
-        vimKeyActions.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $1) }
-    }
-
-    private static func hasVimKeysConflictWithoutUi() -> Bool {
-        return shortcuts.values.contains {
-            if let key = $0.shortcut.characters, vimKeyActions.keys.contains(key) {
-                return !vimKeyActions.values.contains($0.id)
-            }
-            return false
-        }
     }
 
     // MARK: - Recorder lifecycle

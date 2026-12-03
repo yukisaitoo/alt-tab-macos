@@ -15,8 +15,8 @@ existing AltTab shortcut or a macOS-reserved one.
 - A "modifiers only" recording is rejected — *unless* it actually carries a keycode (the
   modifiers-only-but-contains-keycode case is accepted).
 - A combo that **conflicts** with an already-bound AltTab shortcut is rejected.
-- A press (`nextWindowShortcut`) candidate is checked against the local shortcuts (arrow keys, vim
-  keys, statics like Space) combined with its **own** hold — not just the other shortcuts' holds.
+- A press (`nextWindowShortcut`) candidate is checked against the local shortcuts (arrow keys, statics
+  like Space) combined with its **own** hold — not just the other shortcuts' holds.
   A press edit replaces only the press, so the same-index hold's combinations stay in the "old"
   set; only a hold candidate excludes the hold it replaces.
 - Only a collision the edit **introduces** is reported. A saved configuration is never re-validated,
@@ -38,6 +38,6 @@ Mirrors `CustomRecorderControlTests.swift` 1:1.
 - **testIsShortcutAcceptable_accepted** — a valid key+modifier combo is accepted.
 - **testIsShortcutAcceptable_modifiersOnlyButContainsKeycode** — modifiers-only flags but with a real keycode → accepted.
 - **testIsShortcutAcceptable_conflictWithExistingShortcut** — collides with an existing shortcut → rejected.
-- **testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold** — recording a press that collides with a local shortcut (arrow keys, statics like Space) under the trigger's own hold is rejected (⌃+→ used to record with no conflict dialog after the arrow-keys toggle had unassigned it).
+- **testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold** — recording a press that collides with a local shortcut (arrow keys, statics like Space) under the trigger's own hold is rejected (⌃+→ used to record with no conflict dialog once the press had been unassigned).
 - **testIsShortcutAcceptable_reservedByMacos** — a macOS-reserved combo → rejected.
 - **testIsShortcutAcceptable_cmdHoldShortcutNoLongerBlockedByGameOverlay** — regression #5585: a Cmd hold shortcut is accepted (Game Overlay no longer blocks it).

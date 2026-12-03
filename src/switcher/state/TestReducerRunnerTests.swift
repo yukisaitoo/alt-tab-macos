@@ -13,7 +13,7 @@ final class TestReducerRunnerTests: XCTestCase {
                         lastFocusOrder: Int = 0) -> TrackedWindow {
         TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: title, size: size, position: position,
             spaceIds: spaceIds, spaceIndexes: [], isOnAllSpaces: false, spaceIsBorrowed: spaceIsBorrowed,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: lastFocusOrder,
             creationOrder: Int(wid), hasThumbnail: true)
     }
@@ -164,7 +164,7 @@ final class TestReducerRunnerTests: XCTestCase {
             .track(TrackedWindow(id: "wid-5", wid: 5, pid: 1, title: "lwouis",
                 size: CGSize(width: 1440, height: 900), position: .zero, spaceIds: [100], spaceIndexes: [],
                 isOnAllSpaces: false, spaceIsBorrowed: false, isFullscreen: true, isFullscreenMirrored: false,
-                isMinimized: false, isMainWindow: false, isWindowlessApp: false, cgsPhantomLatch: false,
+                isMinimized: false, isWindowlessApp: false, cgsPhantomLatch: false,
                 lastLeftSpaceId: nil, lastFocusOrder: 0, creationOrder: 5, hasThumbnail: true)),
             .input(.discoveryLanded(wid: 5, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
                                     queriedSpaceIds: [100], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
@@ -310,7 +310,7 @@ final class TestReducerRunnerTests: XCTestCase {
             TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: "lwouis",
                 size: CGSize(width: 1440, height: 900), position: .zero, spaceIds: [space], spaceIndexes: [],
                 isOnAllSpaces: false, spaceIsBorrowed: false, isFullscreen: true, isFullscreenMirrored: false,
-                isMinimized: false, isMainWindow: false, isWindowlessApp: false, cgsPhantomLatch: false,
+                isMinimized: false, isWindowlessApp: false, cgsPhantomLatch: false,
                 lastLeftSpaceId: nil, lastFocusOrder: focus, creationOrder: Int(wid), hasThumbnail: true)
         }
         var s = TrackedWindowState()
@@ -357,7 +357,7 @@ final class TestReducerRunnerTests: XCTestCase {
                      focus: Int = 0, title: String = "lwouis") -> TrackedWindow {
         TrackedWindow(id: "wid-\(wid)", wid: wid, pid: 779, title: title, size: size, position: position,
             spaceIds: spaceIds, spaceIndexes: [], isOnAllSpaces: false, spaceIsBorrowed: borrowed,
-            isFullscreen: fullscreen, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+            isFullscreen: fullscreen, isFullscreenMirrored: false, isMinimized: false,
             isWindowlessApp: false, cgsPhantomLatch: false, lastLeftSpaceId: leftSpace, lastFocusOrder: focus,
             creationOrder: Int(wid), hasThumbnail: true)
     }
@@ -452,7 +452,7 @@ final class TestReducerRunnerTests: XCTestCase {
         harness.run([
             .track(TrackedWindow(id: "wid-134", wid: 134, pid: 779, title: "Movies", size: fs, position: .zero,
                 spaceIds: [22], spaceIndexes: [], isOnAllSpaces: false, spaceIsBorrowed: false,
-                isFullscreen: true, isFullscreenMirrored: false, isMinimized: false, isMainWindow: false,
+                isFullscreen: true, isFullscreenMirrored: false, isMinimized: false,
                 isWindowlessApp: false, cgsPhantomLatch: false, lastLeftSpaceId: nil, lastFocusOrder: 0,
                 creationOrder: 134, hasThumbnail: true)),
             .input(.discoveryLanded(wid: 134, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
