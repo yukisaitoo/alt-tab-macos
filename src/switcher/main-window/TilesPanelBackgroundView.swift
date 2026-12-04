@@ -15,8 +15,8 @@ extension NSGlassEffectView: EffectView {
     func updateAppearance(cornerRadius: CGFloat) {
         self.cornerRadius = cornerRadius
         // Left rectangular, the clip set in `makeGlassEffectView` draws a straight outline outside the
-        // glass shape on macOS 27 (#5757). Set here, not there: cached views are reused across style
-        // and size changes.
+        // glass shape on macOS 27 (#5757). Set here, not there: the switcher's view is reused across
+        // size changes.
         layer!.cornerRadius = cornerRadius
     }
 
@@ -59,16 +59,6 @@ class FrostedGlassEffectView: NSVisualEffectView, EffectView {
     }
 }
 
-enum EffectViewKind {
-    case frosted
-    case liquidGlassRegular
-}
-
-func requiredEffectViewKind() -> EffectViewKind {
-    if #available(macOS 26.0, *) { return .liquidGlassRegular }
-    return .frosted
-}
-
 @available(macOS 26.0, *)
 private func makeGlassEffectView() -> NSGlassEffectView {
     let glass = NSGlassEffectView()
@@ -85,14 +75,7 @@ private func makeGlassEffectView() -> NSGlassEffectView {
     return glass
 }
 
-func makeEffectView(for kind: EffectViewKind) -> EffectView {
-    if #available(macOS 26.0, *) {
-        switch kind {
-            case .liquidGlassRegular:
-                return makeGlassEffectView()
-            case .frosted:
-                break
-        }
-    }
+func makeEffectView() -> EffectView {
+    if #available(macOS 26.0, *) { return makeGlassEffectView() }
     return FrostedGlassEffectView()
 }

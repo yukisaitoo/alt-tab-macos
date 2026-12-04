@@ -21,7 +21,4 @@ The event's window ID is at `0x3c`, the event type at `0x08`, and the required f
 at `0x3a`. The declared length remains `0xf8`; a zero-filled `0x100`-byte allocation
 keeps the WindowServer read padding safe. The callback must consume the pointer
 synchronously.
-
-`WindowFocusEventTests` checks the down/up sequence, both coordinate fields,
-target window, flags, declared length, padding, and byte-for-byte consistency
-between the two edges.
+Both edges are byte-for-byte identical apart from the event type.

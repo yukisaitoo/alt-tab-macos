@@ -32,9 +32,9 @@ enum TestUserAction: Equatable, CustomStringConvertible {
 /// performs NOTHING itself: `TestScenarioSimulator` drives the steps through the reducer, which lets the
 /// same action be replayed under different event ORDERINGS (the interleaving fuzz).
 ///
-/// Faithfulness is grounded in the recordings (see `TestScenarioSimulatorSpecs.md`): a tabbed window shows
+/// Faithfulness is grounded in live captures (see `TestScenarioSimulatorSpecs.md`): a tabbed window shows
 /// ONE tile; its active tab holds the window's Space, background tabs are Space-less; switching tabs MINTS
-/// a fresh wid for the incoming tab and its prior wid LINGERS alive + AX-reachable (rec25 accumulation); a
+/// a fresh wid for the incoming tab and its prior wid LINGERS alive + AX-reachable (they accumulate); a
 /// fullscreen window's tabs share ONE fullscreen Space; a `show` runs the app's pre-show reconcile (discover
 /// untracked actives, adopt inactive tabs, AX-title read for windowed groups, authoritative Space re-query,
 /// phantom pass).
@@ -52,7 +52,7 @@ struct TestInteractionModel {
         var activeTab: Int
         var activeWid: CGWindowID { tabs[activeTab].wid }
         /// PRIOR wids of tabs re-minted on activation, each keeping its tab's title and FROZEN frame — alive
-        /// + AX-reachable, so they accumulate (rec25). See the spec.
+        /// + AX-reachable, so they accumulate. See the spec.
         var staleWids: [Tab] = []
         var allWids: [CGWindowID] { tabs.map { $0.wid } + staleWids.map { $0.wid } }
         private func tab(_ wid: CGWindowID) -> Tab? {
@@ -62,7 +62,7 @@ struct TestInteractionModel {
         /// The frame a wid's window actually has. Only the ACTIVE tab wears the window's current frame; every
         /// other tab is FROZEN at the frame it had when it was last active — which is why fullscreening a
         /// tabbed window leaves its background tabs at the old windowed size (the premise of the fullscreen
-        /// mirror, rec21). Modelling one shared frame instead made a fullscreen group span two frames.
+        /// mirror). One shared frame would make a fullscreen group span two frames.
         func frame(of wid: CGWindowID) -> (size: CGSize, position: CGPoint) {
             wid == activeWid ? (size, position) : (tab(wid).map { ($0.size, $0.position) } ?? (size, position))
         }
@@ -84,27 +84,26 @@ struct TestInteractionModel {
         var readUnits: [[TestReducerRunner.Step]] = []
         /// A Space transition is still in flight for this window (by IDENTITY, not wid) and settles during
         /// the NEXT action — BOUNDED cross-action interleaving. Only for genuinely slow OS work: a transition
-        /// takes ~500ms, so it straddles whatever the user does next (rec24c: the fullscreen window rejoined
-        /// its Space after the show's title read had already landed). Deliberately one action deep —
+        /// takes ~500ms, so it straddles whatever the user does next (live, a fullscreen window rejoined its
+        /// Space after the show's title read had already landed). Deliberately one action deep —
         /// deferring everything is unfaithful (a discovery lands in ~ms) and produces false failures.
         ///
         /// The settle STEPS are built when it fires, not here, because the window's visible wid can change in
-        /// between: open a tab mid-transition and the Space settles onto the NEW tab. Pre-building them
-        /// re-added the tab that had since backgrounded, which left the group showing the previous tab
-        /// (generator, seed 6 — a model bug, not an app one).
+        /// between: open a tab mid-transition and the Space settles onto the NEW tab. Pre-built steps would
+        /// re-add the tab that has since backgrounded, leaving the group showing the previous tab.
         var settlingWindow: Int?
     }
 
     /// Every window and tab of every app shares ONE title. Finder names each window after the folder it
     /// shows, so duplicate titles are the norm, not an edge case — and a title is what `matchSiblings` claims
-    /// a tab by, so collisions are where a group steals a window (rec8/10/11/24c).
+    /// a tab by, so collisions are where a group steals a window.
     let duplicateTitles: Bool
 
     /// Switching to a tab REUSES its existing window instead of minting a fresh wid. **This is the normal
-    /// case and so the default**: rec26 drove eight windowed and fullscreen switches and every one announced
-    /// itself as `added tracked#<wid> isTabbed=true` — the tab's own window rejoining the Space, already
-    /// tracked and grouped, so the switch is a pure representative move. Setting this false models the RARER
-    /// minted switch (rec24b's `added untracked#78695`, a brand-new wid with no create event), which happens
+    /// case and so the default**: a live capture of eight windowed and fullscreen switches had every one
+    /// announce itself as `added tracked#<wid> isTabbed=true` — the tab's own window rejoining the Space,
+    /// already tracked and grouped, so the switch is a pure representative move. Setting this false models the
+    /// RARER minted switch (`added untracked#<wid>`, a brand-new wid with no create event), which happens
     /// when the tab's window no longer exists and which has to be discovered before the group recovers.
     let reusesTabWindows: Bool
 
@@ -117,8 +116,7 @@ struct TestInteractionModel {
     /// Measured live on macOS 26 via `SLSWindowQueryWindows` (one Terminal window, then New Tab): the
     /// standalone was 757x547, and afterwards the active read 757x583 while the background read 757x543.
     /// The reporter's #5785 capture is the same shape at their size — 1017x610 against 1017x565, same
-    /// position, same width, differing only by the tab bar. Every window in this model shared one size
-    /// before this axis existed, which is exactly why a green generator sweep never found the bug.
+    /// position, same width, differing only by the tab bar.
     ///
     /// Off by default: it changes the geometry every existing scenario asserts on, and its own scenarios say
     /// when they want it.
@@ -132,8 +130,7 @@ struct TestInteractionModel {
     /// other way.
     ///
     /// Distinct from `duplicateTitles`, which makes every title the SAME string — those still MATCH, so the
-    /// title path still works. Nothing in this model could express titles that match NOTHING, which is why a
-    /// green sweep coexisted with a live bug for a month.
+    /// title path still works.
     let composedWindowTitles: Bool
 
     /// The suffix a composed window title carries and its tab title does not.
@@ -151,15 +148,14 @@ struct TestInteractionModel {
         self.composedWindowTitles = composedWindowTitles
     }
 
-    /// Can this window's tabs be read? Windowed: yes. FULLSCREEN: no — `AXUIElement.tabGroupInfo` reads
-    /// direct children only, deliberately, so fullscreen grouping is geometry's job. See that method for why
-    /// reading them unevenly (only the apps that list the group as a child) was tried and reverted.
+    /// Can this window's tabs be read? Windowed: yes. FULLSCREEN: no — `AXUIElement.tabGroupObservation` reads
+    /// direct children only, deliberately, so fullscreen grouping is geometry's job. See that method for why.
     private func tabsReadable(_ w: RealWindow) -> Bool { !w.isFullscreen }
 
     /// The `AXTabGroup` element the OS hands out for this window's group. Modelled as the window's own
     /// identity because that is exactly what it is: one element per logical window, the same one from every
     /// tab of it, for as long as the group lives. nil under the same conditions the shell reads nil (no tab
-    /// bar, or a fullscreen bar `tabGroupInfo` does not reach), so the model never hands the reducer an
+    /// bar, or a fullscreen bar `tabGroupObservation` does not reach), so the model never hands the reducer an
     /// identity the real read could not have supplied.
     private func tabGroupToken(_ w: RealWindow) -> TabGroupToken? {
         w.tabs.count > 1 && tabsReadable(w) ? TabGroupToken(w.identity) : nil
@@ -200,9 +196,8 @@ struct TestInteractionModel {
 
     /// Tabs that just backgrounded and so may be HELD visible through the incoming tab's discovery gap. The
     /// app schedules a `holdReleaseCheck` to end each hold once the replacement lands; without modelling that
-    /// follow-up, every hold stayed armed for the rest of the scenario — and a held tab keeps a borrowed
-    /// Space, which quietly made the authoritative Space re-query unable to wipe anything. That masked the
-    /// entire rec24 class.
+    /// follow-up every hold stays armed for the rest of the scenario, and a held tab keeps a borrowed Space,
+    /// so the authoritative Space re-query can never wipe anything — which masks the tile-vanish races.
     private var pendingHoldReleaseWids = [CGWindowID]()
 
     /// A window that already existed when AltTab started. See `seed`.
@@ -297,9 +292,9 @@ struct TestInteractionModel {
     mutating func apply(_ action: TestUserAction) -> ActionEvents {
         // A beat between user actions. Events WITHIN an action are milliseconds apart; separate actions are
         // seconds apart, and the reducer's recency windows (`hadRecentWindowCreate`, 0.5s) are keyed off that
-        // difference. Without the gap every scenario ran inside one creation window, so holds stayed armed
+        // difference. Without the gap every scenario runs inside one creation window, so holds stay armed
         // that real usage would have released — and a held window is exempted from claims, which silently
-        // hid the very races these scenarios exist to catch.
+        // hides the very races these scenarios exist to catch.
         now += 1.0
         switch action {
         case .newWindow(let pid): return newWindow(pid: pid)
@@ -315,8 +310,8 @@ struct TestInteractionModel {
 
     /// Minimizing emits ONE WindowServer event — an order-out — because the OS has no minimize notification.
     /// The window keeps its Space (a minimized window is still listed on the Space it belongs to; the
-    /// reporter's capture shows `sp[1]` throughout), so what makes it minimized in the model is the AX read
-    /// the order-out queues, landing as its own unit.
+    /// reporter's capture shows `sp[1]` throughout), so what makes it minimized in the model is the
+    /// WindowServer state read the order-out queues, landing as its own unit.
     private mutating func minimize(window: Int) -> ActionEvents {
         guard let wi = index(ofWindow: window), !world[wi].isMinimized else { return ActionEvents() }
         world[wi].isMinimized = true
@@ -324,19 +319,20 @@ struct TestInteractionModel {
         var e = ActionEvents()
         e.ordered = [.input(.windowOrderedOut(wid: wid, inSpaceTransition: false))]
         // The order-out's WindowServer query is what flags the window minimized. It is still a read UNIT —
-        // it lands asynchronously and the fuzz may deliver it late — but unlike the AX read it replaced, it
-        // cannot be held up by the app itself, which is the whole reason a summon could beat it.
+        // it lands asynchronously and the fuzz may deliver it late — but unlike an AX read, it cannot be held
+        // up by the app itself.
         e.readUnits = [[.input(.windowServerStateRead([wsSnapshot(wi, isMinimized: true)]))]]
         return e
     }
 
     /// Restoring from the Dock, with the ONE property that makes it different from every other way back on
-    /// screen, and the reason it had its own bug: **the AX read that follows answers STALE**. Measured live
-    /// (macOS 26, 8/8, Finder and Chrome): the Dock press emits the order-in within ~30ms while the app keeps
-    /// reporting `kAXMinimized = true` for ~530ms. So the read unit below carries `true` — about a window the
-    /// WindowServer has already put back on screen — and any handling that simply believes it re-strands the
-    /// window. Emitting `false` here instead would model the AX-driven restore (`AXUIElementSetAttributeValue`,
-    /// ~35ms of lag), which is the path that kept every test green while the Dock one was broken.
+    /// screen: **the state read that follows answers STALE**. Measured live (macOS 26, 8/8, Finder and
+    /// Chrome): the Dock press emits the order-in within ~30ms, while the app keeps reporting
+    /// `kAXMinimized = true` for ~530ms and the WindowServer's own minimized bit clears only when the Dock
+    /// animation ends (~644ms). So the read unit below carries `true` — about a window the WindowServer has
+    /// already put back on screen — and any handling that simply believes it re-strands the window. Emitting
+    /// `false` here instead would model the AX-driven restore (`AXUIElementSetAttributeValue`, ~35ms of lag),
+    /// a path that stays green while the Dock one is broken.
     ///
     /// The restore also ACTIVATES the app. That is ambient state (`appSteps`), not an `appActivated` input:
     /// when the app was already frontmost — the reporter's case — macOS emits nothing else at all, and the
@@ -348,10 +344,7 @@ struct TestInteractionModel {
         var e = ActionEvents()
         e.ordered = appSteps(world[wi].pid)
             + [.input(.windowOrderedIn(wid: wid, now: tick(), inSpaceTransition: false))]
-        // ...and the query that follows the order-in STILL SAYS MINIMIZED, because on this path the
-        // WindowServer's own bit only clears when the Dock animation ends (~644ms, measured) — later than
-        // the order-in that already put the window back on screen, and later even than AX. Modelled as the
-        // stale `true` it is; anything that believes it re-strands the window.
+        // the query that follows the order-in STILL SAYS MINIMIZED (see above)
         e.readUnits = [[.input(.windowServerStateRead([wsSnapshot(wi, isMinimized: true)]))]]
         return e
     }
@@ -370,13 +363,13 @@ struct TestInteractionModel {
         createdIdentities.append(identity)
         var e = ActionEvents()
         // A new window opens on the WINDOWED Space, and macOS takes you there — so if you were inside a
-        // fullscreen Space, you are not any more. Leaving `currentVisibleSpace` behind made every later
+        // fullscreen Space, you are not any more. Leaving `currentVisibleSpace` behind would make every later
         // action on that window look like it happened on a Space the user wasn't viewing, which suppresses
         // the untracked-join signals (focus promotion, hold, group inheritance) that only arm on a VISIBLE
-        // Space. That is a model artefact, and it produced app-looking failures (generator seed 15).
+        // Space — a model artefact that produces app-looking failures.
         if currentVisibleSpace != windowedSpace {
             currentVisibleSpace = windowedSpace
-            e.ordered = [.setSpaces(visible: [windowedSpace], current: windowedSpace, index: (windowedSpace, 1))]
+            e.ordered = [.setSpaces(visible: [windowedSpace], index: (windowedSpace, 1))]
         }
         e.ordered += appSteps(pid) + [.input(.windowCreated(wid: wid, now: tick(), inSpaceTransition: false))]
         e.readUnits = [[.track(trackedWindow(identity: identity, wid: wid, spaceIds: [windowedSpace])),
@@ -397,9 +390,8 @@ struct TestInteractionModel {
         // frame (it is about to be background, and background tabs get no geometry event), so the pair now
         // disagrees on size — see `tabBarResizesWindow`.
         // NOT in fullscreen: that window is already screen-sized and cannot grow, so the tab bar takes its
-        // room from the CONTENT instead. Growing it there is unfaithful, and the sweep said so immediately
-        // (seed 9: a fullscreen window and its own new tab landed in different size clusters, so the
-        // fullscreen fold never saw them together and the window showed two tiles).
+        // room from the CONTENT instead. Growing it there is unfaithful: a fullscreen window and its own new
+        // tab would land in different size clusters, and the window would show two tiles.
         if tabBarResizesWindow && world[wi].tabs.count == 1 && !world[wi].isFullscreen {
             world[wi].size.height += Self.tabBarHeight
         }
@@ -408,17 +400,16 @@ struct TestInteractionModel {
         world[wi].activeTab = world[wi].tabs.count - 1
         var e = ActionEvents()
         // The real order, from the #5785 capture: the new tab is CREATED, then JOINS the Space, and only
-        // then does the tab it replaced LEAVE it. The join was missing here, and it is not decoration — it is
-        // the half of the handover that names the successor, so without it nothing could pair the incoming
-        // tab with the outgoing one and a scenario could never exercise that path.
+        // then does the tab it replaced LEAVE it. The join is the half of the handover that names the
+        // successor; without it nothing can pair the incoming tab with the outgoing one.
         e.ordered = appSteps(world[wi].pid)
             + [.input(.windowCreated(wid: wid, now: tick(), inSpaceTransition: false)),
                .input(.spaceMembershipChanged(wid: wid, spaceId: space, added: true, now: tick(), inSpaceTransition: false)),
                // The outgoing tab goes OFF SCREEN before it leaves the Space. Measured on macOS 26 with a
                // per-window notification probe over a real tab group: `1325(incoming) → 816(outgoing) →
                // 1326(outgoing) → 815(incoming)` on a switch, and `811 → 816 → 816 → 1326 → 1326` on Merge
-               // All Windows. The 816 was missing here, which made a modelled background tab look like it
-               // was still drawn — the one fact that separates a tab from a real window we lost the Space of.
+               // All Windows. Without the 816 a modelled background tab looks still drawn, and being off
+               // screen is the one fact that separates a tab from a real window we lost the Space of.
                .input(.windowOrderedOut(wid: oldWid, inSpaceTransition: false)),
                .input(.spaceMembershipChanged(wid: oldWid, spaceId: space, added: false, now: tick(), inSpaceTransition: false))]
         e.readUnits = [[.track(trackedWindow(identity: identity, wid: wid, spaceIds: [space])),
@@ -444,10 +435,10 @@ struct TestInteractionModel {
             incomingWid = incoming.wid                  // the tab's own window rejoins the Space, still tracked
         } else {
             world[wi].staleWids.append(incoming)        // re-created; the old wid lingers alive, frame frozen
-            // The replaced wid is no longer a visible window, so CGS stops listing it on the Space — rec26
-            // probed exactly these accumulated wids and every one came back empty. Leaving it on the Space
-            // let a pile of stale wids keep a GENUINE membership forever, form their own group, and stand as
-            // a second tile for a window that has one (generator seed 106).
+            // The replaced wid is no longer a visible window, so CGS stops listing it on the Space (live
+            // probes of these accumulated wids all came back empty). Leaving it on the Space lets a pile of
+            // stale wids keep a GENUINE membership forever, form their own group, and stand as a second tile
+            // for a window that has one.
             staleLeavingSpace = incoming.wid
             incomingWid = newWid()
             world[wi].tabs[toIndex].wid = incomingWid
@@ -487,7 +478,7 @@ struct TestInteractionModel {
         currentVisibleSpace = space
         let activeWid = world[wi].activeWid
         var e = ActionEvents()
-        e.ordered = [.setSpaces(visible: [space], current: space, index: (space, 2))]
+        e.ordered = [.setSpaces(visible: [space], index: (space, 2))]
             + appSteps(world[wi].pid)
             + [.input(.windowServerStateRead([WsWindowSnapshot(wid: activeWid, position: .zero,
                    size: CGSize(width: 1440, height: 900), isFullscreen: true, isVisible: true)])),
@@ -499,56 +490,55 @@ struct TestInteractionModel {
     /// Move to the Space `window` lives on. The transition is NOISY and SLOW: the target's active wid drops
     /// its Space membership as the animation starts and only rejoins once it settles — so mid-transition the
     /// window is transiently Space-less, which reads exactly like a backgrounded tab. The rejoin is `deferred`
-    /// (it lands during the NEXT action) because that straddle is the whole point: in rec24c a windowed
-    /// group's title read landed inside the gap and annexed the Space-less FULLSCREEN window.
+    /// (it lands during the NEXT action) because that straddle is the whole point: a windowed group's title
+    /// read landing inside the gap can annex the Space-less FULLSCREEN window
+    /// (`testWindowedGroupNeverAnnexesAFullscreenWindowDuringASpaceSwitch`).
     private mutating func switchToSpace(window: Int) -> ActionEvents {
         guard let wi = index(ofWindow: window) else { return ActionEvents() }
         let space = world[wi].space
         let activeWid = world[wi].activeWid
         var e = ActionEvents()
         // Already on that Space? Then there is no transition at all — the OS emits no Space membership
-        // churn, it just focuses the window. Emitting a transition anyway made every window look like it
-        // briefly left the Space it was sitting on, which reads as a vanished tile (first thing the
-        // generator flagged, and a model bug, not an app one).
+        // churn, it just focuses the window. Emitting a transition anyway would make the window look like it
+        // briefly left the Space it was sitting on, which reads as a vanished tile.
         guard space != currentVisibleSpace else {
             e.ordered = appSteps(world[wi].pid) + [.input(.windowFocused(wid: activeWid, now: tick()))]
             return e
         }
         currentVisibleSpace = space
         // Only a FULLSCREEN target goes transiently Space-less. Its Space is a separate one being animated
-        // forward, which is what rec24c captured. Switching back to the shared WINDOWED Space moves nothing:
-        // those windows sit still and only the viewport changes. Emitting the transient for them said a live
-        // window had left its Space, so it was hidden — the app doing exactly the right thing with a lie
-        // (generator seeds 6/8/21/39).
+        // forward. Switching back to the shared WINDOWED Space moves nothing: those windows sit still and only
+        // the viewport changes. Emitting the transient for them would claim a live window left its Space, and
+        // the app would rightly hide it.
         guard world[wi].isFullscreen else {
-            e.ordered = [.setSpaces(visible: [space], current: space, index: (space, 1))]
+            e.ordered = [.setSpaces(visible: [space], index: (space, 1))]
                 + appSteps(world[wi].pid) + [.input(.windowFocused(wid: activeWid, now: tick()))]
             return e
         }
         transitioningIdentities.insert(world[wi].identity)
         e.ordered = [.input(.spaceMembershipChanged(wid: activeWid, spaceId: space, added: false,
                 now: tick(), inSpaceTransition: false)),
-            .setSpaces(visible: [space], current: space, index: (space, world[wi].isFullscreen ? 2 : 1))]
+            .setSpaces(visible: [space], index: (space, world[wi].isFullscreen ? 2 : 1))]
             + appSteps(world[wi].pid)
         // moving to a Space FOCUSES the window there, which fronts it in the MRU-sorted list — and that
-        // order is what decides which same-title candidate a claim reaches first (rec24c matched the
-        // fullscreen window before the windowed group's own tab, which only happens when it sorts ahead).
+        // order is what decides which same-title candidate a claim reaches first (the annex race needs the
+        // fullscreen window sorted ahead of the windowed group's own tab).
         e.ordered.append(.input(.windowFocused(wid: activeWid, now: tick())))
         e.settlingWindow = world[wi].identity
         return e
     }
 
     /// The app's pre-show reconcile — emitted entirely as read UNITS, whose landing order is what the fuzz
-    /// varies (a Space re-query landing before vs after a title read is the rec24c/rec24e class).
+    /// varies (e.g. a Space re-query landing before vs after a title read).
     private mutating func show() -> ActionEvents {
         var e = ActionEvents()
         // `Windows.sort()` runs before the tiles are built, so every read below lands against an MRU-ordered
-        // list — which is the order the reducer's first-wins rules walk (rec26).
+        // list — which is the order the reducer's first-wins rules walk.
         e.ordered = [.sortByMru]
         // Which actives AltTab knows about is snapshotted HERE, before any of this show's discoveries land:
         // every read below is ISSUED now and lands later, in whatever order. Reading tracked-ness as the
-        // event list is built instead let the Space re-query name a wid the show itself was still
-        // discovering — the group would never look lost, which is precisely the rec24 gap.
+        // event list is built would let the Space re-query name a wid the show itself is still discovering,
+        // so the group would never look lost and the minted-switch gap would go untested.
         let trackedActives = Set(world.filter { $0.tabs[$0.activeTab].tracked }.map { $0.activeWid })
         // The wids `syncSpacesState` captures for its per-window backfill: every window AltTab tracks AT THIS
         // MOMENT — background tabs and stale wids included, since the app asks about its whole list. Snapshot
@@ -577,15 +567,14 @@ struct TestInteractionModel {
         // it was ever discovered). An inactive tab is in no CGS list, so it arrives Space-LESS, and its own
         // fullscreen flag is false even inside a fullscreen window — its window is frozen at the parent's
         // frame, and the mirror hasn't been stamped yet. `adoptedAsInactiveTab` is the contract that says
-        // "this is a known BACKGROUND tab, not the brand-new active" (rec24e).
+        // "this is a known BACKGROUND tab, not the brand-new active".
         // ...but ONLY for a window whose ACTIVE tab was already tracked when this show began. The adoption is
         // not a free-standing scan: `Applications.discoverInactiveTabs` is driven by `untrackedTitles`, which
         // comes out of `matchSiblings`, which needs the active tracked and its AXTabGroup read. So a window
         // discovered by THIS show cannot also have its inactive tabs adopted by it — they arrive in a later
-        // pass. Without this gate the read units were free to land an adoption BEFORE the discovery it
-        // depends on, and at cold start (where every active is untracked) that unreachable interleaving made
-        // a background tab the group's representative and hid the genuine active. Every pre-existing scenario
-        // is unaffected: their actives were tracked by an earlier action.
+        // pass. Without this gate the read units can land an adoption BEFORE the discovery it depends on, and
+        // at cold start (where every active is untracked) that unreachable interleaving makes a background
+        // tab the group's representative and hides the genuine active.
         for i in world.indices where trackedActives.contains(world[i].activeWid) {
             for t in world[i].tabs.indices where t != world[i].activeTab && !world[i].tabs[t].tracked {
                 world[i].tabs[t].tracked = true
@@ -598,12 +587,11 @@ struct TestInteractionModel {
             }
         }
         // The active tab's AXTabGroup read, WINDOWED ONLY — `tabsReadable` gates it, matching what
-        // `AXUIElement.tabGroupInfo` actually reads (direct children). Not because a fullscreen tab group is
+        // `AXUIElement.tabGroupObservation` actually reads (direct children). Not because a fullscreen tab group is
         // unreadable: a live probe showed a fullscreen window exposes the same AXTabGroup with the same tab
-        // buttons and titles, nested one level deeper (`AXWindow/AXGroup/AXTabGroup`). Descending to it was
-        // reverted because only SOME
-        // apps expose it that way, and modelling an app-dependent read would grade downstream changes against
-        // a world AltTab does not live in. See `tabsReadable` and `AXUIElement.tabGroupInfo`.
+        // buttons and titles, nested one level deeper (`AXWindow/AXGroup/AXTabGroup`). It is not descended to
+        // because only SOME apps expose it that way, and modelling an app-dependent read would grade
+        // downstream changes against a world AltTab does not live in. See `tabsReadable` and `AXUIElement.tabGroupObservation`.
         for w in world where w.tabs.count > 1 && tabsReadable(w) {
             e.readUnits.append([.input(.titleAndTabsRead(wid: w.activeWid, tabTitles: w.tabs.map { $0.title },
                 tabGroupToken: tabGroupToken(w), reconcileTabs: true, changedSoFar: false))])
@@ -611,8 +599,9 @@ struct TestInteractionModel {
         // authoritative Space re-query (active tab → its Space; everything else absent)
         // The map is built from AltTab's TRACKED windows, so an UNTRACKED minted active contributes nothing —
         // and neither does its group, whose background tabs CGS lists on no Space and whose outgoing rep just
-        // genuinely left. That is why the re-query wiped a whole group mid-switch (rec24): between the minted
-        // wid's Space-join and its discovery, the group is invisible to this read.
+        // genuinely left. That is how the re-query can wipe a whole group mid-switch: between the minted wid's
+        // Space-join and its discovery, the group is invisible to this read
+        // (`testMintedTabSwitchDoesNotDropTheTileWhileDiscoveryIsInFlight`).
         var spaceMap = [CGWindowID: [UInt64]]()
         let transitioning = windowsInSpaceTransition
         for w in world where !transitioning.contains(w.activeWid) && trackedActives.contains(w.activeWid) {
@@ -620,7 +609,7 @@ struct TestInteractionModel {
         }
         // An ALL-empty map is unreachable in the app and so is never emitted: `syncSpacesState` backfills any
         // tracked wid the per-Space enumeration missed with a per-window `CGSCopySpacesForWindows` (#5791),
-        // and that query still reports a backgrounded tab's OLD Space. Emitting one anyway asked the reducer
+        // and that query still reports a backgrounded tab's OLD Space. Emitting one would ask the reducer
         // to converge from "every tracked window is Space-less at once", a state it never actually sees.
         if !spaceMap.isEmpty {
             // You cannot hold an answer about a window you never asked about: every wid the map places was
@@ -631,13 +620,12 @@ struct TestInteractionModel {
                 "the model answered about \(spaceMap.keys.filter { !queriedWids.contains($0) }), which it never queried")
             // `placedByWindowServer` is empty: in the model the two OS reads never contradict each other, so
             // every unplaced wid is a confirmed empty. The contradiction is a live-OS anomaly (#5954) with no
-            // recording to model it — inventing one would grade changes against a world we have not observed.
+            // capture to model it — inventing one would grade changes against a world we have not observed.
             e.readUnits.append([.input(.spacesSynced(windowToSpaces: spaceMap, queried: queriedWids,
                 answered: queriedWids, placedByWindowServer: [], topologyChanged: false))])
         }
         // phantom pass: active tabs on the visible Space are VISIBLE; every wid is in ALL (Finder retains
-        // the windows). The order of THIS vs the title/sync reads is exactly the rec24c/rec24e race the
-        // interleaving fuzz varies.
+        // the windows). The order of THIS vs the title/sync reads is a race the interleaving fuzz varies.
         // ...and a MINIMIZED window is on no screen, so CGS does not list it as visible — while still
         // listing it in ALL. That asymmetry is what makes minimized windows look phantom to the naive rule,
         // and why `PhantomWindowDetector` exempts them explicitly.

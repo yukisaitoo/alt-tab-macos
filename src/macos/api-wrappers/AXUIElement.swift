@@ -21,10 +21,9 @@ extension AXUIElement {
     /// retries it); every other error is permanent for this call (a dead element, an attribute the app does
     /// not implement, an app refusing the API for its own reasons) and retrying only spends the app's budget.
     ///
-    /// Neither may be read as a fact. Returning a zero-filled `AXAttributes` for a failed read is what let one
-    /// unanswered call remove a live window from the switcher: `role` and `subrole` came back nil, and
-    /// `WindowAdmissionResolver` rightly rejects a surface with no window role — except the app never said it
-    /// had none. Same lesson as `castSafely`'s `.axError` placeholders and the empty-Space rule, one level up.
+    /// Neither may be read as a fact. A zero-filled `AXAttributes` for a failed read would come back with a nil
+    /// `role`, and `WindowAdmissionResolver` rightly rejects a surface with no window role, so one unanswered
+    /// call would remove a live window from the switcher.
     private func throwIfNotSuccess(_ result: AXError) throws -> Void {
         if result == .success { return }
         throw result == .cannotComplete ? AxError.appUnresponsive : AxError.noAnswer
@@ -47,9 +46,6 @@ extension AXUIElement {
 
     @discardableResult
     func subscribeToNotification(_ axObserver: AXObserver, _ notification: String, _ refcon: UnsafeMutableRawPointer? = nil) throws -> Bool {
-        // `refcon` is handed back verbatim to the AX callback for every delivery of this (element,
-        // notification) pair. The only remaining caller is DockEvents (Mission Control), which passes nil;
-        // the packed-(pid, wid) refcon scheme this supported went away with the per-window AX observers.
         let result = addNotification(axObserver, notification, refcon)
         if result == .success || result == .notificationAlreadyRegistered {
             return true
@@ -84,7 +80,7 @@ extension AXUIElement {
     }
 
     /// This element's own AXUIElementID. Used to ANCHOR a brute-force sweep near an app's windows instead of
-    /// at id 0, which is what made the inactive-tab scan find anything (`InactiveTabScanPolicy.scanStart`).
+    /// at id 0 (`InactiveTabScanPolicy.scanStart`).
     func id() -> AXUIElementID? {
         let pointer = UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()).advanced(by: 0x20)
         guard let cfData = pointer.load(as: CFData?.self), CFGetTypeID(cfData) == CFDataGetTypeID(),
@@ -193,11 +189,9 @@ extension AXUIElement {
                 // This makes it very hard to know what's real. For example, if an app has no MainWindow, it will return .axError. If we cast it to AXUIElement, it will succeed, but the object will have its attributes zero'd
                 // we have to check for .axError, which we map to nil values
                 return nil
-            // AXValueGetValue leaves the out-param UNTOUCHED when it fails, so ignoring its Bool handed back
-            // the zero-initialized value as if the OS had said so: a failed size read became 0×0 and a failed
-            // position read became @0,0 (same zeroing the .axError comment above describes). Live, a new Finder
-            // tab read back `0x0@0,0`, so no thumbnail could be drawn and the switcher showed one tile of empty
-            // pixels until the next read healed it. A failed read is unknown, not zero — say nil.
+            // AXValueGetValue leaves the out-param UNTOUCHED when it fails, so ignoring its Bool would hand back
+            // the zero-initialized value as if the OS had said so (seen live: a new Finder tab read back
+            // `0x0@0,0` and drew an empty tile). A failed read is unknown, not zero — say nil.
             case .cgSize:
                 var size = CGSize.zero
                 guard AXValueGetValue(axValue, .cgSize, &size) else { return nil }
@@ -230,29 +224,24 @@ extension AXUIElement {
                                       main: attributes.mainWindow)
     }
 
-    /// Wall-clock budget for any brute-force AX scan. The AXUIElementID space is `UInt64` and a long-lived app's
-    /// windows can have high, sparse ids, so TIME — not an id ceiling — is the real bound; a monotonic
-    /// `LightweightTimer` (checked every iteration) makes it reliable. Shared so every brute-force is capped the
-    /// same way. These run on the isolated AX scan pool (`scan: true`), off the main thread.
     /// Build an element per AXUIElementID for `pid` from a remote token (`_AXUIElementCreateWithRemoteToken` —
     /// the only way to reach elements the app omits from `kAXWindows`, including other-Space windows and
     /// inactive OS tabs) and hand it to `inspect`, until `inspect` returns true or the budget elapses.
-    /// IPC per id — off the main thread only. The token's id field is the only part rewritten per iteration.
+    /// IPC per id — off the main thread only.
     ///
-    /// Returns the id the sweep stopped at, so a caller that can be RETRIED resumes instead of re-walking the
-    /// same dead prefix. That matters because the budget is wall-clock while the id space is `UInt64`: a scan
-    /// covers a window of ids, not the space, and restarting always at 0 means every retry inspects exactly the
-    /// ids that already failed. Measured live (2026-07-30): the inactive-tab scan ran 31 times and adopted
-    /// nothing on any of them, because a long-lived Finder keeps its window elements at ids the first 250ms
-    /// never reaches — the same scan adopted 57 in an earlier run where they happened to sit lower.
+    /// The AXUIElementID space is `UInt64` and a long-lived app's windows can have high, sparse ids, so a
+    /// wall-clock budget (`AxTraversalPolicy`, monotonic `LightweightTimer`), not an id ceiling, is the bound.
+    /// A scan therefore covers a window of ids, not the space: it returns the id it stopped at so a caller that
+    /// can be RETRIED resumes instead of re-walking the same dead prefix. Measured live: restarting at 0, the
+    /// inactive-tab scan ran 31 times and adopted nothing, because a long-lived Finder keeps its window
+    /// elements at ids the first 250ms never reaches.
     @discardableResult
     private static func bruteForceElements(_ pid: pid_t, from startId: AXUIElementID = 0,
                                            _ inspect: (AXUIElement, () -> Bool) -> Bool) -> AXUIElementID {
         // 20 bytes: pid (4) + 0 (4) + magic 0x636f636f "coco" (4) + AXUIElementID (8); byte order matters.
-        // ONE mutable CFData for the whole sweep, with only the id field rewritten in place. Building a fresh
-        // `Data` per field and bridging it to `CFData` per candidate allocated twice per iteration, and this
-        // loop runs thousands of iterations inside its 250ms budget: on a 51s Instruments trace it was 7.5% of
-        // the process's entire malloc/free traffic, second only to the state snapshot.
+        // ONE mutable CFData for the whole sweep, with only the id field rewritten in place: this loop runs
+        // thousands of iterations inside its 250ms budget, and a fresh `Data` + `CFData` bridge per candidate
+        // measured 7.5% of the process's entire malloc/free traffic on a 51s Instruments trace.
         // Safe because the element does NOT alias the token: measured on TextEdit (two AXWindow roots captured
         // from one reused buffer, then 30k further mutations parked on another id) both kept their own wid and
         // role, so `_AXUIElementCreateWithRemoteToken` parses the bytes rather than retaining them.
@@ -273,7 +262,7 @@ extension AXUIElement {
     }
 
     /// Resolve every requested other-Space wid in ONE AXUIElementID traversal. The inventory knows all of a
-    /// process's missing wids at once; scanning once per wid repeated the same id prefix and spent a separate
+    /// process's missing wids at once, and a scan per wid would repeat the same id prefix and spend a separate
     /// 250ms budget on every non-window surface. This shares one budget and stops when every requested root is
     /// found. It records no negative range: a later inventory starts a fresh traversal from id 0.
     ///
@@ -308,9 +297,9 @@ extension AXUIElement {
     /// through the remote token. A tracked window's child elements resolve to its (excluded) wid, so they're
     /// skipped before the subrole read; only untracked wids pay for it. Returns each match's wid + element +
     /// title; stops once `titles.count` are found.
-    /// `from` / the returned `nextId` let successive attempts RESUME: this scan is retried per app (see
-    /// `InactiveTabScanPolicy`), and restarting at 0 each time re-inspected the same ids that had already
-    /// failed, so no number of retries could ever reach a long-lived app's windows. The caller owns the cursor.
+    ///
+    /// `from` / the returned `nextId` let successive attempts RESUME (see `bruteForceElements`); this scan is
+    /// retried per app (`InactiveTabScanPolicy`), and the caller owns the cursor.
     static func untrackedWindowsByBruteForce(_ pid: pid_t, excluding: Set<CGWindowID>, matching titles: [String],
                                              from startId: AXUIElementID = 0)
                                              -> (found: [(CGWindowID, AXUIElement, String)], nextId: AXUIElementID) {
@@ -361,13 +350,12 @@ extension AXUIElement {
     /// Editor list the containing AXGroup as a child, Terminal and TextEdit do not (their tab bar lives in a
     /// separate NSToolbarFullScreenWindow that no downward walk reaches, only a coordinate hit-test).
     ///
-    /// Descending one level was tried and REVERTED. It works, but it buys tab reading for SOME apps and not
-    /// others, and that asymmetry is worse than the gap: a fullscreen active that can suddenly read its tabs
-    /// reaches `matchSiblings`, where nothing stopped it claiming a windowed window's tab (the title matches
-    /// under Finder's duplicate titles, and `positionsCompatible` waives the frame test for fullscreen) —
-    /// a real window hidden, for a feature that is deliberately not needed. Fullscreen grouping is the
-    /// geometry path's job: a fullscreen Space holds one window and its tabs, so the Space invariant plus
-    /// Space-less-ness already identifies them.
+    /// Do not descend one level: it buys tab reading for SOME apps and not others, and a fullscreen active that
+    /// can suddenly read its tabs reaches `matchSiblings`, where nothing stops it claiming a windowed window's
+    /// tab (the title matches under Finder's duplicate titles, and `positionsCompatible` waives the frame test
+    /// for fullscreen) — a real window hidden. Fullscreen grouping is the geometry path's job: a fullscreen
+    /// Space holds one window and its tabs, so the Space invariant plus Space-less-ness already identifies them.
+    ///
     /// Returns the tab TITLES and the group's own identity (`TabGroupToken`), which is the `AXTabGroup`
     /// element's `AXUIElementID`. Every window of a group hands out the same one while it is the selected
     /// tab, so the token is a membership fact the titles can only guess at. The BUTTONS are deliberately not kept: they are rebuilt by ordinary tab

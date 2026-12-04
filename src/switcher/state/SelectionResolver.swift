@@ -12,12 +12,11 @@ struct SelectionWindow: Equatable {
     /// (the drawn list must show the truth, so a window created and focused behind the switcher takes tile
     /// 0), but it was not among the windows the user was choosing between, so the default pick steps over it.
     ///
-    /// Presence at the summon, NOT "gained focus since" — two live bugs came from the latter. A tab group
-    /// re-electing a different member of ITSELF as the drawn one is a focus change with no newcomer, and
-    /// stepping over it slid the pick a tile further every time. And marking on focus needed a hook in the
-    /// reducer dispatch, which runs AFTER the shell has already inserted the window and recomputed the
-    /// selection: measured 2ms in which a genuine newcomer was present but not yet marked. Derived from the
-    /// summon snapshot there is nothing to race.
+    /// Presence at the summon, NOT "gained focus since". A tab group re-electing a different member of ITSELF
+    /// as the drawn one is a focus change with no newcomer, and stepping over it slides the pick a tile
+    /// further every time. And marking on focus needs a hook in the reducer dispatch, which runs AFTER the
+    /// shell has already inserted the window and recomputed the selection (measured: 2ms in which a genuine
+    /// newcomer is present but not yet marked). Derived from the summon snapshot there is nothing to race.
     ///
     /// Being a newcomer is not on its own a reason to step over it — see `defaultPickIndexAsOfSummon`,
     /// which only does so for the ones that lengthened the list rather than replaced a window that left it.
@@ -47,7 +46,7 @@ struct SelectionInputs: Equatable {
     /// Answered exactly when attention names a window. App-only and unknown attention retain the conservative
     /// app-wide rule: guessing `false` while the user's window is drawn selects the window they are already on.
     ///
-    /// Defaults to `true`: the ordinary case, and what every scenario written before #5941 assumes.
+    /// Defaults to `true`: the ordinary case.
     var currentWindowIsDrawn = true
     var removalFallback: SelectionRemovalFallback? = nil
 }
@@ -119,8 +118,8 @@ enum SelectionResolver {
         // hasn't moved it. The window set is still settling as the switcher opens (tabs group, Spaces settle),
         // so a default computed a moment ago may no longer BE the second visible window; re-deriving keeps it
         // meaning "the window you were on before". Only a target the USER chose is followed by id below —
-        // that's what must not jump when AX events reorder the list mid-show (#5665). Conflating the two made
-        // the default lock onto whatever occupied the slot mid-churn and then trail it across the list.
+        // that's what must not jump when AX events reorder the list mid-show (#5665). Conflating the two locks
+        // the default onto whatever occupied the slot mid-churn and then trails it across the list.
         if i.selectedTarget == nil || !i.userPickedSelection {
             return resetInitialPick(i)
         }
@@ -136,7 +135,7 @@ enum SelectionResolver {
         return adapt(i, visibleIndexes: visibleIndexes, lastVisible: visibleIndexes.last!)
     }
 
-    /// Mirrors `setInitialSelectedAndHoveredWindowIndex` — picks the index, defers reset to wrapper.
+    /// The index `Windows.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's.
     static func initialPickIndex(_ i: SelectionInputs) -> Int? {
         if i.useLastFocusedRule, let idx = getLastFocusedOrderWindowIndex(i.list) {
             return idx
@@ -202,11 +201,9 @@ enum SelectionResolver {
     /// summon the switcher to get back to the window you were on before this one. Wraps to the only visible
     /// window when there is just one; nil when none is visible.
     ///
-    /// Counts VISIBLE windows, not raw indices. It used to start at index 1, assuming index 0 was the current
-    /// window — but hidden windows sit in the MRU too: a background tab is fronted the moment it's discovered
-    /// and then hidden once it's grouped, so index 0 can be hidden and index 1 IS the current window. Starting
-    /// at 1 then selected the current window itself (captured live: `-0:Finder#73841(tfh) *+1:Finder#73377(f)`
-    /// — the selection landed on the leftmost tile instead of the one behind it).
+    /// Counts VISIBLE windows, not raw indices: hidden windows sit in the MRU too. A background tab is fronted
+    /// the moment it's discovered and then hidden once it's grouped, so index 0 can be hidden and index 1 IS
+    /// the current window.
     static func secondVisibleIndex(_ list: [SelectionWindow]) -> Int? {
         let visible = list.indices.filter { list[$0].visible }
         guard let current = visible.first else { return nil }
@@ -241,7 +238,7 @@ enum SelectionResolver {
     ///
     /// So a placeholder, a phantom and a minimized window are all skipped: none of them is a window the user
     /// can be looking at. Everything else the app owns counts, drawn or not — which keeps #5941 exact for the
-    /// filters that drop a whole app, and as coarse as it always was for the Spaces / Screens ones.
+    /// filters that drop a whole app, and coarse for the Spaces / Screens ones.
     static func currentWindowIsDrawn(_ frontmostAppWindows: [FrontmostAppWindow]) -> Bool {
         let candidates = frontmostAppWindows.filter { !$0.isWindowlessApp && !$0.isPhantom && !$0.isMinimized }
         guard !candidates.isEmpty else { return true }

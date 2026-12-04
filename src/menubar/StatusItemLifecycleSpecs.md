@@ -1,27 +1,16 @@
 # Status-item lifetime
 
-AltTab's hidden-icon preference means no status item exists. A hidden launch must not create
-one, even temporarily. Hiding an existing icon invalidates its visibility observation, calls `NSStatusBar.removeStatusItem`, and clears the owned reference. Merely
-setting `isVisible = false` retains the status-item window; this was reported to block Apple-menu clicks on macOS 15.8.1
-([#6142](https://github.com/lwouis/alt-tab-macos/issues/6142)).
-
-Showing the icon creates an item only when needed. Configure its target, left/right mouse-down
-actions and preferred image before observing command-drag removal. Apply the image during
-creation to avoid AppKit layout recursion. Updating an existing item reuses it. Recreating one
-uses the current icon; it keeps the same menu, including the Screen Recording warning items, which
-`Menubar.refreshPermissionCallout` shows or hides (`isHidden`) on permission checks and each menu open.
-
-A command-drag visibility change queues removal on the next main-queue turn, outside AppKit's
-KVO callback, then persists the hidden preference and updates Settings controls. A newer preference
-change or a replaced item cancels obsolete removal work. Programmatic removal invalidates the
-observer first and must not be interpreted as a command-drag preference change.
-
-Menu initialization is independent of status-item existence: Settings and preference callbacks
-remain available while hidden. The onboarding popover passes a missing item through to
-`AnchoredPopover`'s unanchored fallback. Opening the status menu while hidden does nothing.
-
-`StatusItemLifecycleTests` exercises the production lifecycle with injected native effects:
-hidden launch, configuration order, reuse, observer invalidation, reference release, repeated
-hide/show with updated icon inputs, deferred command-drag persistence and obsolete callbacks.
-`AnchoredPopoverTests.testMissingStatusItemStillProvidesVisibleFeedback` covers the missing anchor.
-These tests do not create a native status item, display windows or drive the desktop.
+- **Hidden means no status item.** A launch with the icon hidden never creates one, even temporarily. Hiding an
+  existing icon stops its visibility observation, calls `NSStatusBar.removeStatusItem`, and drops the reference.
+  Only setting `isVisible = false` keeps the status-item window, which was reported to block Apple-menu clicks
+  on macOS 15.8.1 (#6142).
+- **Showing creates an item only when there is none**; an existing one is updated in place. A new item gets the
+  menu and its image before its removal is observed. The image is applied while the item is being created:
+  applied later, it invalidates the status bar's layout mid-update and AppKit detects a layout recursion.
+- **The menu outlives the item.** It is built once, whether or not the icon is shown, so Settings and preference
+  callbacks work while hidden, and a recreated item gets the same menu, Screen Recording warning included.
+  `Menubar.refreshPermissionCallout` shows or hides that warning on permission checks and each menu open.
+- **⌘-dragging the icon off the menubar** hides it: the removal runs on the next main-queue turn, outside
+  AppKit's KVO callback, then the hidden preference is saved and the Settings switch updated. A newer preference
+  change or a replaced item cancels a queued removal. Removing the item ourselves stops the observation first,
+  so it is never taken for a ⌘-drag.

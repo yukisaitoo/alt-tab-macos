@@ -38,9 +38,7 @@ class KeyRepeatTimer {
     private static func startTimerForRepeatingKey(_ atShortcut: ATShortcut, _ block: @escaping () -> Void) {
         guard timerIsSuspended && atShortcut.state != .up && (atShortcut.scope == .local || !holdModifierIsReleased()) else { return }
         currentTimerShortcutName = atShortcut.id
-        // The fallbacks are macOS's own defaults, for a machine that has never had these set. They are NOT
-        // what a user with custom key-repeat settings should get: `CachedUserDefaults.globalString` used to
-        // return nil on its first read, so every launch's first hold-cycle ran at these instead.
+        // The fallbacks are macOS's own defaults, for a machine that has never had these set.
         // Read per arm, but served from the cache after the first time, so a change made in System Settings
         // mid-session isn't picked up until relaunch.
         let repeatRate = ticksToSeconds(CachedUserDefaults.globalString("KeyRepeat") ?? "6")
@@ -78,8 +76,7 @@ class KeyRepeatTimer {
             }
             let now = ProcessInfo.processInfo.systemUptime
             if KeyRepeatTimerTestable.shouldApplyArtificialRepeat(now: now, firedAt: firedAt,
-                armedAt: armedAt, panelBecameVisibleAt: SwitcherSession.current?.panelBecameVisibleAt,
-                panelShownAt: SwitcherSession.current?.panelShownAt, initialDelay: currentInitialDelay,
+                armedAt: armedAt, panelShownAt: SwitcherSession.current?.panelShownAt, initialDelay: currentInitialDelay,
                 repeatRate: currentRepeatRate) {
                 block()
             } else {
@@ -107,7 +104,7 @@ class KeyRepeatTimer {
     }
 
     /// Poll hardware modifier state to detect key release even when the event-based state update is delayed
-    /// (e.g. when main thread is busy under CPU stress). Mirrors ATShortcut.redundantSafetyMeasures()
+    /// (e.g. when main thread is busy under CPU stress). Mirrors `ATShortcut.settleLostRelease()`.
     private static func holdModifierIsReleased() -> Bool {
         guard SwitcherSession.isActive, let holdShortcut = ControlsTab.shortcuts["holdShortcut"] else {
             return true

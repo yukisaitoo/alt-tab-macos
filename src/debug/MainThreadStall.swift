@@ -21,7 +21,7 @@ enum MainThreadStall {
     private static var observer: CFRunLoopObserver?
 
     /// Call at the top of a main-thread function on a latency-critical path: summoning the switcher, a
-    /// keystroke while cycling or searching, dismissal with focus.
+    /// keystroke while cycling, dismissal with focus.
     static func step(file: String = #fileID, function: String = #function) {
         guard Thread.isMainThread else { return }
         let now = ProcessInfo.processInfo.systemUptime

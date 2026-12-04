@@ -5,50 +5,29 @@ final class KeyRepeatTimerTests: XCTestCase {
     private let repeatRate: TimeInterval = 0.1
 
     private func shouldApply(now: TimeInterval, firedAt: TimeInterval? = nil, armedAt: TimeInterval,
-                             panelBecameVisibleAt: TimeInterval? = nil, panelShownAt: TimeInterval? = nil,
+                             panelShownAt: TimeInterval? = nil,
                              repeatRate: TimeInterval? = nil) -> Bool {
         KeyRepeatTimerTestable.shouldApplyArtificialRepeat(
-            now: now, firedAt: firedAt ?? now, armedAt: armedAt, panelBecameVisibleAt: panelBecameVisibleAt,
+            now: now, firedAt: firedAt ?? now, armedAt: armedAt,
             panelShownAt: panelShownAt, initialDelay: initialDelay, repeatRate: repeatRate ?? self.repeatRate)
     }
 
-    // MARK: A. Visible timestamp known — gate from visibility
+    // MARK: A. Show anchor known — gate from the show
 
     /// visible 0.5s ago, initialDelay 0.4s → applies.
-    func testAppliesOnceVisibleForInitialDelay() {
-        XCTAssertTrue(shouldApply(now: 100, armedAt: 99.4, panelBecameVisibleAt: 99.5))
+    func testAppliesFromTheShowAnchor() {
+        XCTAssertTrue(shouldApply(now: 100, armedAt: 99.4, panelShownAt: 99.5))
     }
 
-    /// visible 0.1s ago, initialDelay 0.4s → skips. The core fix: the slow show finally presented the
-    /// panel, but the grace hasn't elapsed since it became visible, so a queued repeat mustn't fire.
+    /// visible 0.1s ago, initialDelay 0.4s → skips: the slow show presented the panel, but the grace hasn't
+    /// elapsed since it became visible, so a queued repeat mustn't fire.
     func testSkipsWhenNotVisibleLongEnough() {
-        XCTAssertFalse(shouldApply(now: 100, armedAt: 99.5, panelBecameVisibleAt: 99.9))
+        XCTAssertFalse(shouldApply(now: 100, armedAt: 99.5, panelShownAt: 99.9))
     }
 
     /// visible exactly initialDelay ago → applies (boundary is inclusive).
     func testAppliesExactlyAtInitialDelayBoundary() {
-        XCTAssertTrue(shouldApply(now: 100, armedAt: 99.6, panelBecameVisibleAt: 100 - initialDelay))
-    }
-
-    // MARK: A2. The show-time anchor — the guaranteed one
-
-    /// **The 1.4s bug.** `panelBecameVisibleAt` comes from our own panel's WindowServer `orderedIn`, and that
-    /// notification never arrives: order-in needs the per-window opt-in (`WindowServerEvents.wsWindows`), which
-    /// the panel is not in. So EVERY tick took the fallback branch below and the first cycle landed at
-    /// `armedAt + initialDelay + 1s` — measured live at 1377ms against a system `InitialKeyRepeat` of 417ms,
-    /// on every hold-to-cycle, not just a slow show. The 1s budget was the normal path, not a safety net.
-    ///
-    /// `TilesPanel.show()` supplies an anchor that cannot go missing. It is slightly early (the WindowServer
-    /// paints after the order-front returns), which is why the WS signal stays as the correction above it.
-    func testAppliesFromTheShowAnchorWhenNoWindowServerSignalArrives() {
-        XCTAssertTrue(shouldApply(now: 100, armedAt: 99.4, panelShownAt: 99.5))
-        XCTAssertFalse(shouldApply(now: 100, armedAt: 99.4, panelShownAt: 99.9))
-    }
-
-    /// The WindowServer signal is the CORRECTION, not a peer: it is the true "pixels on screen" moment and
-    /// lands after the show, so when both are known it wins — a slow show must not start the grace early.
-    func testTheWindowServerSignalOverridesTheShowAnchor() {
-        XCTAssertFalse(shouldApply(now: 100, armedAt: 99.0, panelBecameVisibleAt: 99.9, panelShownAt: 99.1))
+        XCTAssertTrue(shouldApply(now: 100, armedAt: 99.6, panelShownAt: 100 - initialDelay))
     }
 
     // MARK: B. Neither anchor known — arm-relative fallback

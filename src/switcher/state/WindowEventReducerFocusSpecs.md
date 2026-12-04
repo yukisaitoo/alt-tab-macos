@@ -12,7 +12,7 @@ Specs + Tests without a same-named kernel (like `WindowEventReducerPhantom`): th
 decisions, not a pure function of its own. Sequence-shaped scenarios are driven through `TestReducerRunner`;
 rule-level ones drive `WindowEventReducer.reduce` directly.
 
-## Why the physical events lost the order
+## Why the physical events do not move the order
 
 Measured across twelve focus scenarios, all four signal sources on one clock:
 
@@ -23,9 +23,15 @@ Measured across twelve focus scenarios, all four signal sources on one clock:
 - on an activation it fires once per on-Space window, which is a set rather than an answer
 - on an in-app raise it emits no 808 at all, and its 815 trails the app's own notification by 0.5-4ms
 
-So every rule that read an 808 or an 815 as "the user went here" was reconstructing, later and less reliably,
-something the app had already said. All of them are gone rather than gated: there is one engine, no mode and
-no runtime switch.
+So an 808 or an 815 read as "the user went here" would reconstruct, later and less reliably, something the
+app had already said. There is one engine, no mode and no runtime switch: an 808 and an 815 leave the order
+exactly as they found them. A wake or Mission Control re-showing every window at once (#5936) and an app
+raising all of its windows (#5974) are bursts of those events, so they need no rule of their own.
+
+A committed attention decision moves the order and asks for immediate selection reconciliation and painting:
+a modifier release can arrive before a trailing repaint, and must not commit the stale default selection. A
+decision naming a window nobody tracks is dropped, never fabricated into one. Structural repairs are not
+claims about the user, so they are never gated, and they keep the coalesced repaint path.
 
 ## The removal repair (#5346)
 
@@ -35,104 +41,54 @@ stopped moving in the switcher because closing a dialog handed slot 0 to a Finde
 minutes ago, and nothing afterwards corrected it: re-focusing the already-focused window of the
 already-frontmost app emits nothing at all.
 
----
+- A window below slot 0 closing re-fronts nothing, so an ordinary close does not churn the MRU.
+- With no sibling left in the frontmost app, the repair promotes nothing and never reaches into another app.
+- Minimized windows and inactive tabs are not successors: the user cannot see them.
+- Minimizing slot 0 is the same structural vacancy as removing it; a background app's minimize does not
+  trigger the repair.
 
-## Test scenarios
-
-Mirrors `WindowEventReducerFocusTests.swift` 1:1.
-
-### Windowless app continuity (#6154)
+## Windowless app continuity (#6154)
 
 With `Show apps with no open window: Show`, the running-app entry keeps the most recent position of the
-windows it replaces. This transfers the existing focus time, never the time the close was processed.
-The shell passes the removed records before discarding them; the same kernel handles a placeholder
-created while all remaining windows are phantom. A confirmed activation of an app represented only by
-that entry updates its focus time and refreshes an open switcher. Display filtering still owns `Hide`
-and `Show at the end`; preserving focus history does not bypass those preferences.
+windows it replaces. This transfers the existing focus time, never the time the close was processed, so a
+close processed after switching away cannot promote the app ahead of a newer focus. The shell passes the
+removed records before discarding them; the most recent of them supplies the history, regardless of
+removal-array order. The same kernel handles a placeholder created while all remaining windows are phantom,
+without duplicating a rank. Cold-start ranks stay dense and keep relative position, including across several
+apps replaced in one batch. An app without its own history stays at the end.
 
-- **testLastWindowTransfersItsFocusHistoryToTheAppEntry** — closing the most recent window keeps the
-  app first; later focus elsewhere moves it behind that window.
-- **testDelayedCloseCannotPromoteTheAppAheadOfANewerFocus** — a close processed after switching away
-  retains the earlier focus time.
-- **testWindowlessEntryKeepsSeededRankThroughBatchRemoval** — cold-start ranks remain dense and preserve
-  relative position, including a different app removed earlier in the same batch.
-- **testClosingSeveralWindowsKeepsTheAppsMostRecentPosition** — the most recent of the removed windows
-  supplies the app entry's history, regardless of removal-array order.
-- **testBulkClosePreservesTheRelativeOrderOfWindowlessApps** — replacing several apps keeps their
-  original relative order regardless of which placeholder is created first.
-- **testPhantomWindowTransfersItsFocusHistoryToTheAppEntry** — a retained phantom supplies continuity
-  without duplicating a rank.
-- **testNewWindowlessAppCannotInheritAnotherAppsFocus** — an app without its own history stays at the end.
-- **testActivatingWindowlessAppUpdatesItsRecentPosition** — activating the running app moves its entry
-  first and requests a repaint; a subsequent real-window focus still moves ahead.
-- **testStaleWindowlessEntryCannotClaimFocusForAnAppWithARealWindow** — a leftover placeholder cannot
-  turn a process-only activation into a claim about which real window is focused.
+A confirmed activation of an app represented only by that entry updates its focus time and refreshes an open
+switcher; a later real-window focus still moves ahead of it. A leftover placeholder cannot turn a process-only
+activation into a claim about which real window of an app that has one is focused. Display filtering still
+owns `Hide` and `Show at the end`; preserving focus history does not bypass those preferences.
 
-### A. The front of the MRU after a removal (#5346)
+## A window being born
 
-- **testRemovingTheFocusedWindowPromotesTheFrontmostAppsNextWindow** — another app holds slot 1; the
-  frontmost app's own next window is promoted over it, and `.applyFocus` names it.
-- **testRemovingANonFrontWindowPromotesNothing** — a window at slot 2 closes: slot 0 is untouched, so nothing
-  is re-fronted and no ordinary close churns the MRU.
-- **testRemovingTheFrontmostAppsOnlyWindowPromotesNothing** — with no sibling left, the repair has nothing to
-  promote and must not reach into another app.
-- **testMinimizedWindowsAreNotPromoted** / **testInactiveTabsAreNotPromoted** — a window the user cannot see
-  is not a successor.
-- **testMinimizingTheFocusedWindowPromotesTheFrontmostAppsNextWindow** — minimizing slot 0 is the same
-  structural vacancy as removing it. The frontmost app's next visible window takes the slot; a background
-  app's minimize cannot trigger this repair.
+A window being born does not take the front — neither an app finishing its launch behind the user, nor a
+burst of new windows in the app the user is already in (which a frontmost-app test alone cannot catch). The
+app's own focused-window notification names a new window when it really took keys.
 
-### B. Nothing physical may move the order
+## Tabs — the app naming one of its own tabs
 
-Pinned here rather than left implicit: the WindowServer's order and focus family keeps every physical and
-invalidation job it had and loses the one it was never entitled to. This is also why #5936 (a wake or Mission
-Control re-showing every window at once) and #5974 (an app raising all of its windows) need no rule of their
-own any more — both were bursts of 815s and 808s, and neither event can reach the order at all.
+- An app answering with one of its background tabs moves the group's representative to that tab, because the
+  tile is what the switcher draws. A window in no group just moves the order.
+- When fullscreen Finder publishes two joining surfaces for one tab and the physical handover pairs the wrong
+  one, the semantic focus answer names the real destination while the outgoing group is still held. The
+  outgoing tab is already Space-less, so its `lastLeftSpaceId` proves the shared Space and carries the whole
+  group to the destination. A held group whose recorded departure names another Space stays separate: timing
+  and app identity alone cannot merge it.
+- The held side must bring tab evidence of its own; the hold is not any. A window ENTERING FULLSCREEN is held
+  by accident (it goes Space-less while the transition mints its own surfaces, which arms the recent-create
+  hold), and the app then answers the activation with its other window on the Space the held one just left —
+  so every other clause passes, and two SEPARATE windows would become one group. Nothing re-splits an
+  established group, so the window that went fullscreen would stay hidden (measured 2026-09-09).
+- The second form that evidence takes, for when no group exists yet: a cmd+T burst mints a wid per tab and
+  hands the membership down `pendingGroupInheritance`, so a chain member adopted mid-burst has both wids in
+  one chain. Without it the adopted wid stood as a second tile until the burst's last mint was discovered
+  (measured 2026-09-10). A chain naming only the held window is what the fullscreen transition arms, so it
+  links nothing.
 
-- **testAFocusEventCannotMoveTheOrder** / **testAnOrderInCannotMoveTheOrder** — an 808 and an 815 leave the
-  order exactly as they found it.
-- **testCommittedAttentionMovesTheOrder** — a decision from `AttentionModel` moves the order and asks for
-  immediate selection reconciliation and painting. A modifier release can arrive before a trailing repaint;
-  it must not commit the stale default selection. Structural repairs retain the coalesced repaint path.
-- **testCommittedAttentionForAnUnknownWindowIsIgnored** — a decision naming a window nobody tracks is
-  dropped, never fabricated into one.
-- **testAStructuralRepairStillWrites** — the other writer: not a claim about the user, so it is never gated.
+## App Exposé — the re-show around a pick
 
-### C. A window being born
-
-- **testAWindowBornInTheBackgroundDoesNotTakeTheFront** — an app finishing its launch behind the user
-  is discovered without taking the front from where they are.
-- **testABurstOfWindowsBornInTheFrontmostAppDoesNotMoveTheFront** — the same rule when the newcomers
-  belong to the app the user is already in, which the frontmost-app test alone cannot catch.
-
-### D. Tabs — the app naming one of its own tabs
-
-- **testNamingABackgroundTabMovesTheGroupRepresentative** — an app answering with one of its background tabs
-  moves the tile that stands for it, because that is what the switcher draws.
-- **testSemanticFocusCarriesAHeldGroupPastAnAmbiguousPhysicalJoin** — when fullscreen Finder publishes two
-  joining surfaces for one tab and the physical handover pairs the wrong one, the semantic focus answer names
-  the real destination while the outgoing group is still held. The outgoing tab is already Space-less, so
-  its recorded `lastLeftSpaceId` proves the shared Space and carries the whole group to the destination.
-- **testSemanticFocusDoesNotCarryAHeldGroupFromAnotherSpace** — a held group whose recorded departure names
-  another Space remains separate; timing and app identity alone cannot merge it.
-- **testSemanticFocusDoesNotCarryAHeldWindowThatCarriesNoGroup** — the held side must bring tab evidence of
-  its own; the hold is not any. A window ENTERING FULLSCREEN is held by accident (it goes Space-less while the
-  transition mints its own surfaces, which arms the recent-create hold), and the app then answers the
-  activation with its other window on the Space the held one just left — so every other clause passes and two
-  SEPARATE windows became one group. Nothing re-splits an established group, so the window that went
-  fullscreen stayed hidden for the session (measured 2026-09-09).
-- **testSemanticFocusCarriesAHeldWindowLinkedByTheMintedChain** — the second form that evidence takes, for the
-  case where no group exists yet: a cmd+T burst mints a wid per tab and hands the membership down
-  `pendingGroupInheritance`, so a chain member adopted mid-burst has both wids in one chain. Without it the
-  adopted wid stood as a second tile until the burst's last mint was discovered (measured 2026-09-10).
-- **testSemanticFocusDoesNotCarryAHeldWindowOutsideTheChain** — a chain naming only the held window is what
-  the fullscreen transition arms, so it links nothing and the two windows stay apart.
-- **testNamingAWindowInNoGroupJustMovesTheOrder** — the same decision for an ordinary window touches no
-  grouping at all.
-
-### E. App Exposé — the re-show around a pick
-
-- **testAnAppExposePickMovesOnlyThePickedWindow** — the pick is a click naming one window, and the re-show
-  that puts every window of the app back lands either side of it. Only the picked window may move. The #5936
-  mute never covered this: it was armed when Exposé opened, seconds before the pick. A live run is the
-  counterpart.
+The pick is a click naming one window, and the re-show that puts every window of the app back lands either
+side of it. Only the picked window may move.

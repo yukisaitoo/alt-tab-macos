@@ -1,7 +1,5 @@
 # WindowOrderResolver — Specs
 
-> **Line coverage:** `WindowOrderResolver.swift` 96% · _refreshed 2026-12-01 by `/coverage-explore`_
-
 ## Summary
 
 `WindowOrderResolver.isOrderedBefore` decides the order windows appear in the switcher. It's the
@@ -27,38 +25,7 @@ Decision order:
 - `recentlyFocused`/`recentlyCreated` return directly (no alphabetical tiebreak); the `lastFocusOrder`
   tiebreak applies to the alphabetical/space paths.
 - `space`: windows on all spaces sort ahead of space-bound ones; windows with no space index sort after
-  indexed ones; ties within a space fall back to alphabetical, then `lastFocusOrder`.
+  indexed ones whatever their names (comparing them alphabetically against indexed windows is not
+  transitive); ties within a space fall back to alphabetical, then `lastFocusOrder`. The all-spaces rule
+  must hold in both argument orders, or the comparator stops being a strict weak ordering.
 - Equal facts → not ordered before each other (strict weak ordering, required by `Array.sort`).
-
-## Test scenarios
-
-Mirrors `WindowOrderResolverTests.swift` 1:1.
-
-### B. Show-at-the-end buckets
-- **testWindowlessPushedToEndWhenConfigured** — a windowless row sinks below a real window.
-- **testRealWindowBeforeWindowlessWhenConfigured** — the real window comes first.
-- **testWindowlessNotSeparatedWhenFlagOff** — with the bucket off, the sort type decides instead.
-- **testHiddenPushedToEndWhenConfigured** — hidden-app windows sink when configured.
-- **testMinimizedPushedToEndWhenConfigured** — minimized windows sink when configured.
-
-### C. Recently focused
-- **testRecentlyFocusedLowerOrderFirst** — lowest `lastFocusOrder` first.
-
-### D. Recently created
-- **testRecentlyCreatedHigherCreationOrderFirst** — highest `creationOrder` first.
-
-### E. Alphabetical
-- **testAlphabeticalByAppName** — by app name.
-- **testAlphabeticalTitleBreaksTieWithinSameApp** — same app → by window title.
-- **testAlphabeticalTiebreaksByLastFocusOrder** — identical app+title → `lastFocusOrder`.
-
-### F. Space
-- **testSpaceAllSpacesWindowsFirst** — all-spaces windows precede space-bound ones (a on all spaces).
-- **testSpaceLowerSpaceIndexFirst** — lower space index first.
-- **testSpaceTiebreaksByAppName** — same space → alphabetical.
-- **testSpaceBothOnAllSpacesTiebreaksByAppName** — both on all spaces → no space-index ordering; fall through to alphabetical.
-- **testSpaceOnlyBOnAllSpacesSortsBFirst** — mirror of `testSpaceAllSpacesWindowsFirst`: only b on all spaces → b sorts first (pins comparator symmetry).
-- **testSpaceWindowWithoutSpaceIndexSortsLast** — a window with no space index sorts after an indexed one, whatever their names (comparing it alphabetically against indexed windows was not transitive).
-
-### G. Tiebreak / symmetry
-- **testEqualWindowsAreNotOrderedBeforeEachOther** — equal facts are not ordered before each other.

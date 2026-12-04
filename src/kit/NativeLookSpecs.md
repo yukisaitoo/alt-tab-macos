@@ -20,12 +20,12 @@ they read as one family and close to macOS's own Cmd+Tab and Mission Control:
   they are gray, and in colour only on the selected tile (`TilesView.highlight`) or under the pointer (the hovered
   switcher tile's live buttons, a hovered Dock-panel tile). The buttons keep fixed slots, so a missing one
   leaves a gap. In the switcher every tile draws them at rest from cached images, and the hovered tile gets the
-  live buttons on top in the same places (`TileOverView.buttonOrigins`). There is no quit button.
+  live buttons on top in the same places (`TileOverView.buttonOrigins`).
 - **Windowless apps** have no window buttons. They show their icon enlarged (about half the thumbnail box) and
   centred, with its badge scaled to it. Unless titles show app names, they have no title row; the name is the tile's tooltip and VoiceOver label.
   Their selection and hover highlight is a square as wide as the tile, centred vertically (`TileView.highlightFrame`).
 
-## Test scenarios
+## Checking
 
 No unit tests: these are drawing values. The Debug snapshot mode's `-screen` pictures show the switcher and the
 panel in dark mode and again in light mode (`switcher-light`, `app-windows-panel-light`).

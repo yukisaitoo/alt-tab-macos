@@ -2,8 +2,8 @@ import XCTest
 
 /// Smoke tests for the replay harness itself: a clean end-to-end replay of the new-tab creation race
 /// (create → 1326 → hold → discovery → atomic claim → hold release) produces no violations, and each
-/// hand-corrupted state trips exactly the invariant built to catch it. The real recordings live in
-/// `ReplayScenariosTests`.
+/// hand-corrupted state trips exactly the invariant built to catch it. Scenarios built from user actions live
+/// in `TestScenarioSimulatorTests`.
 final class TestReducerRunnerTests: XCTestCase {
 
     private func window(_ wid: CGWindowID, pid: pid_t = 500, title: String = "~",
@@ -24,7 +24,6 @@ final class TestReducerRunnerTests: XCTestCase {
         s.apps[500] = TrackedApp(state: ApplicationState(pid: 500, bundleIdentifier: "com.apple.Terminal",
             localizedName: "Terminal", isHidden: false), isActive: true)
         s.visibleSpaces = [3]
-        s.currentSpaceId = 3
         s.spaceIndexById = [3: 1]
         s.frontmostPid = frontmostPid
         return s
@@ -56,7 +55,7 @@ final class TestReducerRunnerTests: XCTestCase {
     }
 
     /// A tabbed member holding a GENUINE Space (not borrowed, not held, no creation in flight) is the
-    /// claimed-real-window bug class (rec10's theft); the invariant must flag it.
+    /// claimed-real-window bug class (a theft); the invariant must flag it.
     func testHarnessFlagsAClaimedOnSpaceWindow() {
         var s = state(windows: [window(1, spaceIds: [3], lastFocusOrder: 0),
                                 window(2, spaceIds: [3], lastFocusOrder: 1)])
@@ -66,7 +65,7 @@ final class TestReducerRunnerTests: XCTestCase {
                       "violations were: \(harness.violations)")
     }
 
-    /// A non-fullscreen group spanning two frames is the cross-frame theft (rec11/rec12); the invariant
+    /// A non-fullscreen group spanning two frames is the cross-frame theft; the invariant
     /// must flag it. (The borrowed marker keeps the on-Space check quiet, isolating the frame check.)
     func testHarnessFlagsAGroupSpanningDistinctFrames() {
         var s = state(windows: [window(1, spaceIds: [3], lastFocusOrder: 0),
@@ -78,7 +77,7 @@ final class TestReducerRunnerTests: XCTestCase {
                       "violations were: \(harness.violations)")
     }
 
-    /// The focused window claimed as a background tab (rec18's ejection) must be flagged.
+    /// The focused window claimed as a background tab (an ejection) must be flagged.
     func testHarnessFlagsAHiddenFocusedWindow() {
         var s = state(windows: [window(1, spaceIds: [], lastFocusOrder: 0),
                                 window(2, spaceIds: [3], spaceIsBorrowed: false, lastFocusOrder: 1)])
@@ -88,8 +87,8 @@ final class TestReducerRunnerTests: XCTestCase {
                       "violations were: \(harness.violations)")
     }
 
-    /// A group whose representative is not the most recently focused presentable member (the rec19 churn
-    /// shape) must be flagged.
+    /// A group whose representative is not the most recently focused presentable member (the tab-switch
+    /// churn shape) must be flagged.
     func testHarnessFlagsARepresentativeThatIgnoresFocus() {
         var s = state(windows: [window(1, spaceIds: [3], lastFocusOrder: 0),
                                 window(2, spaceIds: [], lastFocusOrder: 1)])
@@ -99,8 +98,8 @@ final class TestReducerRunnerTests: XCTestCase {
                       "violations were: \(harness.violations)")
     }
 
-    /// A Space-less, ungrouped, unheld window shown as a tile (rec20's orphaned ex-representative, after
-    /// its borrow was cleared it must hide) — the phantom rule must hide it; a held one is exempt.
+    /// A Space-less, ungrouped, unheld window shown as a tile (an orphaned ex-representative: once its
+    /// borrow is cleared it must hide) — the phantom rule must hide it; a held one is exempt.
     func testHarnessSpacelessStrayIsHiddenAndHeldIsExempt() {
         let stray = window(1, spaceIds: [], lastFocusOrder: 0)
         var s = state(windows: [stray, window(2, spaceIds: [3], lastFocusOrder: 1)], frontmostPid: nil)
@@ -112,13 +111,13 @@ final class TestReducerRunnerTests: XCTestCase {
     }
 
     /// Measured live (2026-08-02): "Move Tab to New Window", then the group re-forms around the two members that
-    /// stayed. The exact-set form ungroups the window the user tore out, and ungrouping used to STRIP the
-    /// Space the group had lent it. An empty `spaceIds` is the strong phantom signal — "CGS places this
-    /// window nowhere" — so we asserted that about a window CGS had had on Space 3 the whole time, and its
-    /// tile vanished for 515ms until the next `spacesSynced` re-read the truth.
+    /// stayed. The exact-set form ungroups the window the user tore out. An empty `spaceIds` is the strong
+    /// phantom signal — "CGS places this window nowhere" — so stripping the Space the group had lent it
+    /// asserts that about a window CGS has had on Space 3 the whole time, and its tile vanished for 515ms
+    /// until the next `spacesSynced` re-read the truth.
     ///
-    /// GROUND TRUTH: leaving a group drops no Space. The borrow MARKER stays, which is what rec20 actually
-    /// needs (claim rules read it, so the ex-member never looks genuinely on-screen); only real evidence — a
+    /// GROUND TRUTH: leaving a group drops no Space. The borrow MARKER stays, which is what the orphaned
+    /// ex-representative case needs (claim rules read it, so the ex-member never looks genuinely on-screen); only real evidence — a
     /// `spacesSynced` map miss, a 1325/1326 delta — may empty the Space, and that is also what retires a
     /// member that is genuinely gone.
     func testLeavingAGroupKeepsTheLentSpaceSoALiveWindowIsNotHidden() {
@@ -140,9 +139,9 @@ final class TestReducerRunnerTests: XCTestCase {
     ///
     /// Both look the same to `pendingSpaceRemoval`, which remembers that an UNTRACKED wid left a Space:
     /// a backgrounding tab leaves its Space and stays nowhere, while a window going fullscreen leaves its old
-    /// Space having just joined a new one. Remembering only the FACT and not the SPACE, discovery forced the
-    /// brand-new fullscreen active Space-less, so it went phantom and its window showed no tile at all
-    /// (generator seeds 7/11/15). The removal now carries its Space and only counts when the query agrees —
+    /// Space having just joined a new one. Remembering only the FACT and not the SPACE, discovery forces the
+    /// brand-new fullscreen active Space-less, so it goes phantom and its window shows no tile at all. The
+    /// removal carries its Space and only counts when the query agrees —
     /// nothing, or the same Space it left (which the per-window CGS query reports stale right after
     /// backgrounding).
     func testMintedTabThatGoesFullscreenBeforeDiscoveryKeepsItsSpace() {
@@ -150,7 +149,6 @@ final class TestReducerRunnerTests: XCTestCase {
         s.apps[1] = TrackedApp(state: ApplicationState(pid: 1, bundleIdentifier: "com.apple.finder",
             localizedName: "Finder", isHidden: false), isActive: true)
         s.visibleSpaces = [100]
-        s.currentSpaceId = 100
         s.spaceIndexById = [1: 1, 100: 2]
         s.frontmostPid = 1
         let harness = TestReducerRunner(initial: s)
@@ -295,8 +293,7 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertFalse(harness.state.isPhantom(harness.state.window(10)!))
     }
 
-    /// rec27 (2026-07-18, `tabdiag_rec27_fullscreen_burst_flicker.log` @ 19:36:51): bursting ⌘T inside a
-    /// FULLSCREEN Finder window made its tile disappear for ~2.5s. The burst's new tabs churn as UNTRACKED
+    /// Live capture (2026-07-18): bursting ⌘T inside a FULLSCREEN Finder window made its tile disappear for ~2.5s. The burst's new tabs churn as UNTRACKED
     /// wids joining and leaving the fullscreen Space, so when the tracked active's own 1326 lands, AltTab
     /// holds it visible — correctly — and then released the hold ~200ms later because a SECOND fullscreen
     /// Finder window, sitting on another Space at the identical 1440×900@0,0 frame, passed as its
@@ -321,7 +318,6 @@ final class TestReducerRunnerTests: XCTestCase {
         s.apps[pid] = TrackedApp(state: ApplicationState(pid: pid, bundleIdentifier: "com.apple.finder",
             localizedName: "Finder", isHidden: false), isActive: true)
         s.visibleSpaces = [5335]
-        s.currentSpaceId = 5335
         s.spaceIndexById = [5335: 3, 4594: 2, 3628: 1]
         s.frontmostPid = pid
         let harness = TestReducerRunner(initial: s)
@@ -377,7 +373,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(2, size: fs, spaceIds: [], fullscreen: true, leftSpace: 100, focus: 0),     // the rep, mid-swap
         ]
         s.visibleSpaces = [100]
-        s.currentSpaceId = 100
         s.spaceIndexById = [1: 1, 100: 2]
         s.windows[1].spaceIds = [100]        // the rep still holds its fullscreen Space; the 1326 is next
         s.windows[1].lastLeftSpaceId = nil
@@ -402,7 +397,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(11, size: CGSize(width: 900, height: 600), spaceIds: [1], borrowed: true, focus: 1),
         ]
         s.visibleSpaces = [1, 100]
-        s.currentSpaceId = 100
         s.spaceIndexById = [1: 1, 100: 2]
         s.formGroup([10, 11], representative: 10, reason: "fixture")
         let harness = TestReducerRunner(initial: s)
@@ -444,7 +438,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(141, size: fs, spaceIds: [], fullscreen: true, focus: 2),
         ]
         s.visibleSpaces = [22]
-        s.currentSpaceId = 22
         s.spaceIndexById = [22: 1]
         let harness = TestReducerRunner(initial: s)
         // The AX scan discovers the switched-to "Movies" tab: tracked at the BACK of the MRU, on the
@@ -468,11 +461,6 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(harness.state.window(134)?.lastFocusOrder, 0, "the switched-to tab was fronted at discovery")
     }
 
-    /// An AX read naming two or more tabs while matching NO window is not evidence that the reader left its
-    /// group — it means the titles aren't comparable to window titles at all (#5785: an app composing the two
-    /// differently, where even the prefix fallback misses), or that every sibling is still untracked. The read
-    /// used to dissolve the group geometry had just formed; geometry re-formed it on the next WindowServer
-    /// event, and the pair churned between one tile and two for as long as the window lived. Same rule as the
     /// The group token doing the job `recentPairingWindow` does by timing: two tabs whose AX titles name
     /// nobody (composed titles, #5785) and whose frames share no cluster (the tab bar resized one of them)
     /// still end up in one group, because each named the same `AXTabGroup` element while it was selected.
@@ -485,7 +473,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(21, size: CGSize(width: 1017, height: 565), spaceIds: [], focus: 1, title: "Documents"),
         ]
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1]
         let harness = TestReducerRunner(initial: s)
         // 20 is the selected tab, and its read is what says WHICH element this group is
@@ -683,7 +670,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(21, size: sz, spaceIds: [], focus: 1, title: "Documents — -zsh — 140×35"),
         ]
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1]
         s.formGroup([20, 21], representative: 20, reason: "fixture")
         let harness = TestReducerRunner(initial: s)
@@ -708,7 +694,6 @@ final class TestReducerRunnerTests: XCTestCase {
             win(21, size: windowed, spaceIds: [100], borrowed: true, fullscreen: true, focus: 2), // frozen tab of 30
         ]
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1, 100: 2]
         s.windows[2].isFullscreenMirrored = true      // its fullscreen flag is MIRRORED from 30, not its own
         s.formGroup([30, 21], representative: 30, reason: "fixture")
@@ -753,7 +738,7 @@ final class TestReducerRunnerTests: XCTestCase {
 
     /// #5785: an app that HIDES its window instead of closing it (WeChat to the tray) keeps the CGWindow, so
     /// reopening re-shows the SAME wid — no create event, no 808, just an order-in of a wid we had removed.
-    /// Discovery then takes ~80ms, and a user alt-tabbing inside that gap used to strand the window at the
+    /// Discovery then takes ~80ms, and a user alt-tabbing inside that gap must not strand the window at the
     /// very back of the MRU, behind even the windowless placeholders (Weixin on the last tile). It must land
     /// where its order-in earns: behind the window focused during the gap, ahead of everything older.
     func testReshownWindowLandsBehindWhatWasFocusedDuringItsDiscoveryGap() {
@@ -810,9 +795,8 @@ final class TestReducerRunnerTests: XCTestCase {
     ///
     /// The timestamps are the capture's, and the one that matters is the LAST: the Space notification lands
     /// 519ms AFTER the order-ins, so `inSpaceTransition` was false throughout the re-show and could never have
-    /// been the gate. Kept as a replay of the real capture: the inference that produced the bug is gone
-    /// (nothing physical may move the order), so this can no longer fail for its original reason, and it is
-    /// here to say that the recorded sequence still lands where the user left it.
+    /// been the gate. A replay of the real capture: nothing physical may move the order, and the recorded
+    /// sequence must land where the user left it.
     func testLeavingFullscreenDoesNotRefrontTheAppsOtherWindows() {
         let wentFullscreen = window(37901, spaceIds: [4], lastFocusOrder: 0)
         let otherApp = window(44617, pid: 700, spaceIds: [4], lastFocusOrder: 1)
@@ -955,7 +939,7 @@ final class TestReducerRunnerTests: XCTestCase {
     /// A minted tab arrives wearing the frame it had as a BACKGROUND tab, and nothing will correct it: the
     /// order-in that moved it onto its parent's frame fires before we ever subscribe to that wid, and a
     /// background tab gets no geometry events. So the group formation has to ask the WindowServer, exactly as
-    /// the tracked half of the same handover does on `joinedSpace`. Measured live (2026-08-29): clicking a
+    /// the tracked half of the same handover does on its Space-join. Measured live (2026-08-29): clicking a
     /// background window's tab fronted that window, and its new active tab still sat at the OTHER window's
     /// cascade position — a frame every geometry rule then reasons from.
     func testMintedTabSwitchRefreshesTheIncomingFrameFromTheWindowServer() {
@@ -1019,8 +1003,8 @@ final class TestReducerRunnerTests: XCTestCase {
     /// (for example, an auxiliary panel). A rejected wid is the one case
     /// where we know for certain no window is coming — `accepted: false` is that verdict — so it is the
     /// cheapest possible drain, and without it the entry waits for a 804 that "lags a real close by seconds,
-    /// or never fires" for apps that retain the CGWindow. That is the rec13 leak shape: the reducer already
-    /// drains `pendingSpaceRemoval` on this exact path for exactly this reason.
+    /// or never fires" for apps that retain the CGWindow. The reducer drains `pendingSpaceRemoval` on this
+    /// exact path for the same reason.
     ///
     /// It matters beyond tidiness because `applyPendingHandoverEdge` is not time-bounded at CONSUMPTION: it
     /// is paired within `recentPairingWindow` but applied whenever its wid is finally discovered, so a
@@ -1126,7 +1110,6 @@ final class TestReducerRunnerTests: XCTestCase {
     ///
     /// Live evidence, 2026-08-25: an app's process reordered the MRU front onto a Finder window with no
     /// `zOrder seed reordered` line anywhere in its debug log — the change was visible only in telemetry.
-    /// Three investigations dead-ended on that silence.
     func testZOrderReportsWhatItMovedOnAColdModel() {
         let harness = TestReducerRunner(initial: state(windows: [
             window(100, spaceIds: [3], lastFocusOrder: 0),
@@ -1169,9 +1152,9 @@ final class TestReducerRunnerTests: XCTestCase {
     /// Finder's tabs share one title and keep a stale frame while they are backgrounded, so the AX-title
     /// match names nothing and geometry sees two different positions: the tab sits tracked, Space-less and
     /// ordered-out, linked to nobody. The switch is then a Space-join for a window `isTabbed` says nothing
-    /// about, which is why the gate used to write no focus at all — and the group that formed a beat later,
-    /// once the tab was on-screen and readable, re-elected the tab the user had just LEFT as the one it
-    /// draws. The switcher showed the wrong tab, and stayed wrong.
+    /// about. A gate that writes no focus for it lets the group that forms a beat later, once the tab is
+    /// on-screen and readable, re-elect the tab the user just LEFT as the one it draws — the wrong tab, for
+    /// good.
     func testSwitchingToAnAdoptedButUngroupedTabFrontsIt() {
         var active = window(549, spaceIds: [3], lastFocusOrder: 0)
         active.isOrderedIn = true
@@ -1196,5 +1179,26 @@ final class TestReducerRunnerTests: XCTestCase {
         harness.run([.input(.spaceMembershipChanged(wid: 544, spaceId: 3, added: true, now: 100.0,
                                                     inSpaceTransition: false))])
         XCTAssertEqual(mru(harness), [549, 544])
+    }
+}
+
+/// Test shorthand: a COMPLETED Space answer, and nil titles meaning no tab read (`.unknown`).
+extension ReducerInput {
+    static func discoveryLanded(wid: CGWindowID, accepted: Bool, newlyTracked: Bool,
+                                adoptedAsInactiveTab: Bool, queriedSpaceIds: [UInt64], isOrderedIn: Bool,
+                                tabTitles: [String]?, tabGroupToken: TabGroupToken?) -> Self {
+        .discoveryLanded(wid: wid, accepted: accepted, newlyTracked: newlyTracked,
+            adoptedAsInactiveTab: adoptedAsInactiveTab, spaceMembership: .known(queriedSpaceIds),
+            isOrderedIn: isOrderedIn, tabGroup: tabObservation(tabTitles, tabGroupToken))
+    }
+
+    static func titleAndTabsRead(wid: CGWindowID, tabTitles: [String]?, tabGroupToken: TabGroupToken?,
+                                 reconcileTabs: Bool, changedSoFar: Bool) -> Self {
+        .titleAndTabsRead(wid: wid, tabGroup: tabObservation(tabTitles, tabGroupToken), reconcileTabs: reconcileTabs,
+            changedSoFar: changedSoFar)
+    }
+
+    private static func tabObservation(_ titles: [String]?, _ token: TabGroupToken?) -> TabGroupObservation {
+        titles.map { TabGroupObservation.group(titles: $0, token: token) } ?? .unknown
     }
 }

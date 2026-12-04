@@ -11,16 +11,6 @@ class WindowCaptureScreenshots {
     private static let maxPendingShareableCaptures = 256
     private static var shareableCaptures = CaptureDiscovery<PendingCapture>(capacity: maxPendingShareableCaptures)
     private static let discoveryTimeoutSeconds = 5.0
-    #if DEBUG
-    private static var dropNextDiscovery = false
-
-    static func dropNextDiscoveryForQa() {
-        shareableContentLock.lock()
-        dropNextDiscovery = true
-        cachedSCWindows.withLock { $0.removeAll() }
-        shareableContentLock.unlock()
-    }
-    #endif
 
     struct CaptureRequest {
         let window: Window
@@ -122,19 +112,7 @@ class WindowCaptureScreenshots {
             }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + discoveryTimeoutSeconds, execute: watchdog)
-        #if DEBUG
-        shareableContentLock.lock()
-        let drop = dropNextDiscovery
-        dropNextDiscovery = false
-        shareableContentLock.unlock()
-        #endif
         SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { shareableContent, error in
-            #if DEBUG
-            if drop {
-                Logger.info { "QA: dropping shareable-content discovery callback generation=\(generation)" }
-                return
-            }
-            #endif
             BackgroundWork.screenshotsQueue.addOperation {
                 _ = finishShareableContent(generation, shareableContent, error)
                 watchdog.cancel()
@@ -209,8 +187,6 @@ class WindowCaptureScreenshots {
             let area = captureArea(request, scWindow.windowID)
             let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, scaleFactor)
             let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-            // These APIs return before the OS answers, so `screenshotsQueue` cannot bound their concurrency.
-            // The gate limits bursts that can wedge replayd machine-wide (#5861).
             ActiveWindowCaptures.run { finish in
                 guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked else {
                     finish()
@@ -299,8 +275,6 @@ class WindowCaptureScreenshotsPrivateApi {
         guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked else { return nil }
         // we use CGSHWCaptureWindowList because it can screenshot minimized windows, which CGWindowListCreateImage can't
         var windowId_ = wid
-        // Synchronous, so it was already bounded by the 8-wide `screenshotsQueue`; through the same gate
-        // anyway, so in-flight captures have ONE accounting whichever path took them.
         var list = [CGImage]()
         ActiveWindowCaptures.runSync {
             guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked else { return }
@@ -443,8 +417,7 @@ class ActiveWindowCaptures {
         lock.lock()
         inFlight -= 1
         var next: ((@escaping () -> Void) -> Void)?
-        // Nothing queued may still be started once we are shutting down: the whole reason quit drains this
-        // counter is that macOS pops permission dialogs for a capture outstanding when the process dies.
+        // Nothing queued may start once shutdown began (#5106, see the class header).
         if terminating {
             waiting.removeAll()
         } else if !waiting.isEmpty {

@@ -26,7 +26,7 @@ struct TabReadCandidate: Equatable {
 /// an `AXTabGroup` among bounded pages of a window's DIRECT children, and there is no OS batch across
 /// elements, so it costs one Mach round trip per child — and a window with no tabs pays for every one of them
 /// before concluding there is no tab bar. An ordinary AppKit window has several children (the close/minimize/zoom
-/// buttons, a toolbar, a split group), so reading every tracked window on every show ran to several hundred
+/// buttons, a toolbar, a split group), so reading every tracked window on every show runs to several hundred
 /// round trips per summon on an ordinary desktop, into as many processes, each capable of stalling a bounded
 /// worker for the full 1s messaging timeout.
 ///
@@ -44,8 +44,8 @@ struct TabReadCandidate: Equatable {
 enum TabReadPolicy {
     /// How many otherwise-skipped windows are re-read per pass, oldest first. Small on purpose: it exists so
     /// a notification that never arrived is corrected within a few summons, not so the sweep stays cheap by
-    /// accident. At 5, a 40-window desktop is fully re-checked inside ~8 shows while costing ~1/8 of what
-    /// reading all of them did.
+    /// accident. At 5, a 40-window desktop is fully re-checked inside ~8 shows at ~1/8 the cost of reading
+    /// all of them.
     static let backstopReadsPerPass = 5
 
     static func windowsToRead(_ candidates: [TabReadCandidate]) -> Set<CGWindowID> {

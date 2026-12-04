@@ -11,8 +11,7 @@ import Foundation
 ///     the visible front           == focusedWindow[frontProcess]
 ///
 /// The design is measured rather than reasoned: twelve focus scenarios with all four signal sources on one
-/// clock. What it settled, in the two lines
-/// that shape this file: **Accessibility names the window in 10 of 12 scenarios and is the earliest
+/// clock. What it settled: **Accessibility names the window in 10 of 12 scenarios and is the earliest
 /// window-naming source in 8**, including the Space follow-up, so it is the primary rather than the fallback;
 /// and **the WindowServer is never the best source in any scenario where anything else speaks, and has no
 /// exclusive scenario at all**, so 808/815 are not attention inputs. Physical lifecycle may invalidate a
@@ -42,16 +41,15 @@ enum AttentionModel {
             let before = state.visibleFront
             state.frontProcess = process
             state.awaitingAnswer.remove(process)
-            // R6, one bounded read, one trigger. An app activation names NO window from any source when the
+            // One bounded read, one trigger. An app activation names NO window from any source when the
             // app's focused window did not change — measured, and it is the one hole nothing else fills.
             guard let fact = state.focusedWindow[process] else { return .readFocusedWindow(process) }
             guard fact.target != before else { return .none }
             return .front(fact.target)
         case let .frontProcessChangedAwaitingAnswer(process):
-            // R7, an answer already on its way beats the one already here. The app's stored fact is its
-            // answer from BEFORE the switch, so fronting it here walks the window the user is leaving to the
-            // top of the order and leaves it one tile from the next summon's default pick. No read either:
-            // the one that will answer this is already out.
+            // An answer already on its way beats the one already here (see the input case). Fronting the
+            // stored fact walks the window the user is leaving to the top of the order and leaves it one tile
+            // from the next summon's default pick.
             guard isLive(state, process) else { return .ignored(.staleGeneration) }
             state.frontProcess = process
             state.awaitingAnswer.insert(process)
@@ -60,7 +58,7 @@ enum AttentionModel {
             guard isLive(state, observed.process) else { return .ignored(.staleGeneration) }
             guard let target = eligible(observed, representative) else { return .ignored(.ineligible) }
             let process = target.process
-            // R1, per-process monotonicity, and nothing else is compared. Sequences are allocated on arrival,
+            // Per-process monotonicity, and nothing else is compared. Sequences are allocated on arrival,
             // so this only ever bites the one answer that carries an OLDER sequence than its arrival: the
             // bounded read, which is issued at the activation and lands after whatever the app said in the
             // meantime. Across processes nothing is compared at all.
@@ -75,14 +73,14 @@ enum AttentionModel {
             state.focusedWindow[process] = FocusedWindowFact(observed: observed, target: target,
                 sequence: sequence)
             if namer.carriesTheFrontProcess { state.frontProcess = process }
-            // R2, every namer writes a fact, never a command. A late answer from an app the user has already
+            // Every namer writes a fact, never a command. A late answer from an app the user has already
             // left updates that app's entry and moves nothing.
             guard state.frontProcess == process, owesFront || !repeats(before, observed, target) else {
                 return .recorded(target)
             }
             return .front(target)
         case let .focusedWindowUnknown(process):
-            // R5, unknown is a value: do not move the front for this process. A read that came back empty is
+            // Unknown is a value: do not move the front for this process. A read that came back empty is
             // not evidence against whatever the app said before it, so an existing fact stands.
             guard isLive(state, process) else { return .ignored(.staleGeneration) }
             return .none
@@ -93,8 +91,8 @@ enum AttentionModel {
     /// written to the window the app named (the reducer's `semanticTab` rule), so a different window behind
     /// the same tile is a move. A tab just moved to a window of its own is named while its old group still
     /// lists it, so the fact records the old group's tile; the user's switch to that group then names the
-    /// tile the fact already holds, and comparing tiles alone left the moved window first in the order
-    /// (`testANewWindowNamedBehindTheTileThatHoldsTheFrontMovesTheFront`).
+    /// tile the fact already holds, and comparing tiles alone would leave the moved window first in the order
+    /// (`testANewWindowNamedBehindTheTileThatHoldsTheFrontMovesTheFront`, #6093).
     private static func repeats(_ before: FocusedWindowFact?, _ observed: WindowIdentity,
                                 _ target: WindowIdentity) -> Bool {
         before?.target == target && before?.observed == observed
@@ -139,11 +137,6 @@ struct AttentionModelState: Equatable {
         guard let frontProcess else { return .unknown }
         guard let visibleFront else { return .application(frontProcess) }
         return .window(visibleFront)
-    }
-
-    func lastAttendedWindow(_ pid: Int32) -> WindowIdentity? {
-        guard let process = liveGenerations[pid] else { return nil }
-        return focusedWindow[process]?.target
     }
 }
 

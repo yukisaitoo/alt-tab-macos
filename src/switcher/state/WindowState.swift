@@ -1,8 +1,8 @@
 import Foundation
 
 /// The canonical, test-constructible data record of a `Window`. One type, used by every kernel that
-/// operates on window facts (`WindowFilterResolver`, `WindowOrderResolver`, `ExceptionMatcher`) —
-/// replaces the per-feature mirror structs. DERIVED, not stored: both sides project it from the record
+/// operates on window facts (`WindowFilterResolver`, `WindowOrderResolver`, `ExceptionMatcher`).
+/// DERIVED, not stored: both sides project it from the record
 /// they hold (`TrackedWindow.storedWindowState`, then the derived facts patched in by `Window.state` or
 /// `TrackedWindowState.windowState(_:)`). Constructed directly in tests.
 ///

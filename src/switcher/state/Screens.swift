@@ -45,7 +45,7 @@ extension NSScreen {
         guard case .window(let identity) = AttentionEngine.currentUserContext,
               let focusedWindow = Windows.byWindowId[identity.wid] else { return NSScreen.withActiveMenubar() }
         // Read the focused window's cached screen rather than refreshing it here: this runs on the show
-        // path (NSScreen.updatePreferred), and updateSpacesAndScreen() does a synchronous CGS call (#5721).
+        // path (NSScreen.updatePreferred), and a fresh one needs the window's Spaces, a synchronous CGS call (#5721).
         // The screen is kept fresh off-main on focus events and by Applications.syncSpacesState; the only
         // cost is a possibly-wrong active screen on the very first summon of a never-yet-resolved window.
         guard let screenId = focusedWindow.screenId else { return NSScreen.withActiveMenubar() }
@@ -54,7 +54,7 @@ extension NSScreen {
 
     /// there is only 1 active menubar. Other screens will show their menubar dimmed.
     /// The identifier is hoisted out of the predicate: it does not vary per screen, and inside `first { }` it
-    /// was a synchronous WindowServer round trip PER SCREEN, on the main thread, on the show path.
+    /// would be a synchronous WindowServer round trip PER SCREEN, on the main thread, on the show path.
     static func withActiveMenubar() -> NSScreen? {
         let activeMenubarUuid = CGSCopyActiveMenuBarDisplayIdentifier(CGS_CONNECTION)
         return NSScreen.screens.first { activeMenubarUuid == $0.cachedUuid() }

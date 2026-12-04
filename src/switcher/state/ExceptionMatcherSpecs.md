@@ -1,7 +1,5 @@
 # ExceptionMatcher — Specs
 
-> **Line coverage:** `ExceptionMatcher.swift` 100% · _refreshed 2026-12-01 by `/coverage-explore`_
-
 ## Summary
 
 The Exceptions tab lets the user add per-app rules. `ExceptionMatcher` answers the two questions those
@@ -13,8 +11,7 @@ rules drive, both pure:
 
 Both share a **bundle-id prefix gate**: an exception applies to an app iff the exception's
 `bundleIdentifier` is non-empty and the app's bundle id *has it as a prefix* (so `com.foo` covers
-`com.foo.bar`). It was extracted from `Windows.refreshIfWindowShouldBeShownToTheUser` (hide) and
-`App.checkIfShortcutsShouldBeDisabled` (ignore).
+`com.foo.bar`).
 
 ## Behavior & edge cases
 
@@ -31,36 +28,3 @@ Both share a **bundle-id prefix gate**: an exception applies to an app iff the e
 - **Fullscreen context**: exact attention uses the named window's state, even when a fullscreen sibling exists.
   App-only, unknown, or an exact identity not yet represented keep the conservative active-window/current-Space
   fallback so a tracking gap cannot re-enable shortcuts inside a fullscreen remote session.
-
-## Test scenarios
-
-Mirrors `ExceptionMatcherTests.swift` 1:1.
-
-### A. Per-exception hide rule (`hideMatches`)
-- **testHideNoneNeverMatches** — `.none` → never.
-- **testHideAlwaysMatches** — `.always` → always.
-- **testHideWhenNoOpenWindowMatchesWindowlessOnly** — `.whenNoOpenWindow` matches only the windowless row.
-- **testHideWindowTitleContainsMatchesSubstring** — pattern is a substring of the title → matches.
-- **testHideWindowTitleContainsNoMatch** — pattern not in title → no match.
-- **testHideWindowTitleContainsNilOrEmptyPatternsNeverMatch** — nil / empty list / empty-string patterns → never.
-- **testHideAlwaysIgnoredWithActiveAppOverride** — `.always` + `activeAppOverride` → no hide.
-- **testHideWhenNoOpenWindowIgnoredWithActiveAppOverride** — `.whenNoOpenWindow` + `activeAppOverride` → no hide.
-- **testHideWindowTitleContainsStillFiresWithActiveAppOverride** — `.windowTitleContains` still fires under override.
-
-### B. `hidesWindow` (bundle-id prefix gate + hide rule)
-- **testHidesWindowWhenPrefixMatchesAndRuleFires** — `com.foo` exception hides `com.foo.bar` (prefix).
-- **testDoesNotHideWhenPrefixDiffers** — non-matching prefix → no hide.
-- **testDoesNotHideWhenBundleIdentifierEmpty** — empty exception bundle-id never matches.
-- **testDoesNotHideWhenAppBundleIdNil** — nil app bundle-id → no hide.
-- **testHidesWindowMatchesAnyExceptionInList** — any matching exception in the list suffices.
-- **testDoesNotHideWhenRuleIsNoneEvenIfPrefixMatches** — prefix matches but `hide == .none` → no hide.
-- **testActiveAppOverrideIgnoresAlwaysHide** — prefix matches `.always` but `activeAppOverride` → no hide.
-- **testActiveAppOverrideStillHidesByWindowTitle** — `.windowTitleContains` hides even under `activeAppOverride`.
-
-### C. `disablesShortcuts` (bundle-id prefix gate + ignore rule)
-- **testDisablesShortcutsWhenIgnoreAlways** — `.always` → disabled.
-- **testDisablesShortcutsWhenFullscreenAndFullscreen** — `.whenFullscreen` + fullscreen → disabled.
-- **testDoesNotDisableWhenFullscreenRuleButNotFullscreen** — `.whenFullscreen` + not fullscreen → enabled.
-- **testDoesNotDisableWhenIgnoreNone** — `.none` → enabled.
-- **testDoesNotDisableWhenPrefixDiffers** — non-matching prefix → enabled.
-- **testDoesNotDisableWhenAppBundleIdNil** — nil app bundle-id → enabled.

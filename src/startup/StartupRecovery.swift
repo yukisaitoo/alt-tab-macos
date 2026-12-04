@@ -1,104 +1,36 @@
 import Cocoa
 
-/// Main-thread coordinator: failure suspends startup; only a fresh process retries initialization.
+/// See `StartupRecoverySpecs.md`.
 enum StartupRecovery {
-    private static var policy = StartupRecoveryPolicy()
-    private static var window: StartupRecoveryWindow?
-    private(set) static var failureCount = 0
-    private(set) static var retryDelay: TimeInterval?
-    static var isRecovering: Bool { policy.failed }
-    static var directory: URL {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(App.bundleIdentifier)
-        return root
-    }
-    private static var store: StartupRecoveryStore { StartupRecoveryStore(directory: directory) }
+    private(set) static var isRecovering = false
 
+    /// A required keyboard or mouse tap that macOS refused although Accessibility is granted.
     static func failed(_ reason: String) {
         precondition(Thread.isMainThread)
-        guard policy.beginFailure() else { return }
+        guard !isRecovering else { return }
+        isRecovering = true
         Logger.error { "Mandatory input unavailable: \(reason)" }
         App.hideUi()
-        KeyboardEvents.stopForRecovery()
-        CursorEvents.stopForRecovery()
-        do {
-            let record = try store.recordFailure()
-            failureCount = record.failures
-            retryDelay = record.retryDelay
-        } catch {
-            Logger.error { "Cannot persist recovery budget: \(error)" }
-            retryDelay = nil
-        }
-        guard let delay = retryDelay else { DispatchQueue.main.async { showWindow() }; return }
-        Logger.warning { "Input recovery attempt \(failureCount)/3; restart in \(delay)s" }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard !App.isTerminating else { return }
-            App.restart()
-        }
+        DispatchQueue.main.async { askToRetry() }
     }
 
-    static func becameReady() {
+    /// The new process stops at the permissions window, before any tap is created, so this can't loop.
+    static func accessibilityRevoked() {
         precondition(Thread.isMainThread)
-        policy.becameReady(at: ProcessInfo.processInfo.systemUptime)
-        guard let record = try? store.read() else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + StartupRecoveryPolicy.stableInterval) {
-            guard !App.isTerminating, policy.canClear(at: ProcessInfo.processInfo.systemUptime) else { return }
-            do { try store.clear(ifUnchanged: record.generation) }
-            catch { Logger.warning { "Cannot clear recovery budget: \(error)" } }
-        }
+        guard !isRecovering else { return }
+        isRecovering = true
+        Logger.error { "Accessibility permission revoked while AltTab was running; restarting" }
+        App.restart()
     }
 
-    static func retryManually() {
-        do {
-            try store.retryManually()
-            window?.close()
-            App.restart()
-        } catch {
-            Logger.error { "Cannot reset recovery budget: \(error)" }
-            showWindow()
-        }
-    }
-
-    private static func showWindow() {
+    private static func askToRetry() {
         guard !App.isTerminating else { return }
-        if window == nil { window = StartupRecoveryWindow() }
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = NSLocalizedString("AltTab couldn’t start", comment: "")
+        alert.informativeText = NSLocalizedString("AltTab couldn’t access the keyboard or mouse. You can try again or quit AltTab.", comment: "")
+        alert.addButton(withTitle: NSLocalizedString("Try again", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Quit AltTab", comment: ""))
+        if alert.runModal() == .alertFirstButtonReturn { App.restart() } else { NSApp.terminate(nil) }
     }
-}
-
-final class StartupRecoveryWindow: NSWindow {
-    init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 480, height: 220), styleMask: [.titled], backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
-        title = "AltTab"
-        let title = NSTextField(wrappingLabelWithString: NSLocalizedString("AltTab couldn’t start.", comment: ""))
-        title.font = .boldSystemFont(ofSize: 15)
-        let message = NSTextField(wrappingLabelWithString: NSLocalizedString("AltTab couldn’t access the keyboard or mouse. You can try again or quit AltTab.", comment: ""))
-        let retry = NSButton(title: NSLocalizedString("Try again", comment: ""), target: self, action: #selector(retryClicked))
-        retry.bezelStyle = .rounded
-        retry.keyEquivalent = "\r"
-        let quit = NSButton(title: String(format: NSLocalizedString("Quit %@", comment: ""), "AltTab"), target: NSApp, action: #selector(NSApplication.terminate(_:)))
-        quit.bezelStyle = .rounded
-        quit.keyEquivalent = "\u{1b}"
-        let buttons = NSStackView(views: [quit, retry])
-        buttons.orientation = .horizontal
-        buttons.spacing = 8
-        let stack = NSStackView(views: [title, message, buttons])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 16
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        contentView!.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: contentView!.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: contentView!.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: contentView!.topAnchor, constant: 24),
-            stack.bottomAnchor.constraint(equalTo: contentView!.bottomAnchor, constant: -24),
-            message.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
-    }
-
-    @objc private func retryClicked() { StartupRecovery.retryManually() }
 }

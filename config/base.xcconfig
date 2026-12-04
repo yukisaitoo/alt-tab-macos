@@ -2,18 +2,17 @@
 
 PRODUCT_NAME = AltTab
 PRODUCT_BUNDLE_IDENTIFIER = com.yukisaitoo.alt-tab-macos
-// 12.0 is the lowest target current Xcode supports. 0.15% of monthly users were below it when it
-// was set (appcast analytics, 2026-08), and the appcast's sparkle:minimumSystemVersion holds those
-// users on the last compatible build rather than breaking them.
-// Keep the value bare: scripts/update_appcast.sh awk-splits this line to fill that tag.
-MACOSX_DEPLOYMENT_TARGET = 12.0
+// Info.plist reads both version keys from this. If it's empty, Xcode drops CFBundleVersion and the app crashes at
+// launch on `App.version`.
+CURRENT_PROJECT_VERSION = 11.10.2
+MACOSX_DEPLOYMENT_TARGET = 12.0 // the lowest target current Xcode supports
 SWIFT_VERSION = 5.8 // xcode 14.2 translates this to 5.0; xcode 16.2 as 5.8
 SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
 INFOPLIST_FILE = Info.plist
 CODE_SIGN_ENTITLEMENTS = alt_tab_macos.entitlements
 FRAMEWORK_SEARCH_PATHS[config=*] = $(inherited) /System/Library/PrivateFrameworks // for SkyLight.framework
-LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks // load embedded frameworks at runtime; Xcode's SPM machinery adds the absolute PackageFrameworks path automatically before this, which is fine in Debug and stale-but-harmless in Release on customer machines
-ENABLE_HARDENED_RUNTIME = YES // for notarization
+LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
+ENABLE_HARDENED_RUNTIME = YES
 APPLY_RULES_IN_COPY_FILES = YES
 INFOPLIST_OUTPUT_FORMAT = binary
 PLIST_FILE_OUTPUT_FORMAT = binary

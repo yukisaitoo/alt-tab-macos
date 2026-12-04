@@ -21,10 +21,6 @@ class AttentionEngine {
 
     static var currentUserContext: CurrentUserContext { driver.attention.currentUserContext }
 
-    static func lastAttendedWindow(_ pid: pid_t) -> CGWindowID? {
-        driver.attention.lastAttendedWindow(pid)?.wid
-    }
-
     struct DispatchOutcome {
         var attention: (wid: CGWindowID, observed: CGWindowID)? = nil
         var readPid: pid_t? = nil
@@ -51,21 +47,7 @@ class AttentionEngine {
         let outcome = driver.decide(input, context: context)
         guard let target = outcome.wid else { return DispatchOutcome(attention: nil, readPid: outcome.readPid) }
         Windows.promoteAttentionEvidence(outcome.observedWid ?? target)
-        let pid = Windows.byWindowId[target]?.application.pid
-        TrackingTelemetryRecorder.attentionCommitted(pid: pid ?? 0, wid: target,
-            processGeneration: pid.flatMap { generations[$0] }, source: provider(of: input),
-            reason: AttentionDriver.reason(for: input), status: outcome.reason)
         return DispatchOutcome(attention: (target, outcome.observedWid ?? target), readPid: outcome.readPid)
-    }
-
-    /// Which channel named the window, for telemetry. The reducer's vocabulary says where an input came from,
-    /// and that is exactly what a disagreement has to be attributable to — recording every one of them as
-    /// `accessibility` would make an activation and an app's own answer indistinguishable in a capture.
-    private static func provider(of input: ReducerInput) -> TrackingProvider {
-        switch input {
-        case .appActivated: return .workspace
-        default: return .accessibility
-        }
     }
 
     /// Commit an attention decision that did not arrive as a reducer input — a click, or an app answering
@@ -83,14 +65,11 @@ class AttentionEngine {
     /// callback from the dead one would look current to every rule keyed on identity.
     static func processStarted(_ pid: pid_t) {
         generations[pid] = (generations[pid] ?? 0) + 1
-        TrackingTelemetryRecorder.trackingGenerationChanged()
     }
 
     static func processExited(_ pid: pid_t) {
-        settlePolicy.forget(pid: pid)
         guard let generation = generations[pid] else { return }
         driver.processExited(ProcessGeneration(pid: pid, generation: generation))
-        TrackingTelemetryRecorder.processExited(pid)
     }
 
     /// The generation the tracking pipeline currently associates with this pid. Lazily assigned, so an app
@@ -103,105 +82,59 @@ class AttentionEngine {
 
     // MARK: the app's own answer
 
-    /// **An app's answers are debounced per process, and only the last one commits.**
+    /// **An app's answers are settled per process, and only the last one commits** — why, and the cost of
+    /// widening the wait, are in `AttentionOrderSpecs.md` (Timing bounds). Each answer arms its own timer;
+    /// `AttentionDriver.takeSettled` lets only the latest one through.
     ///
-    /// An app raising all its windows really does move its key window to each of them in turn (#5974's
-    /// shape, measured at 29ms apart), and the accessibility channel reports every step faithfully. Each step
-    /// is a true statement and the run as a whole is one z-order change in which the user went nowhere: the
-    /// app puts keys back where they started at the end. Committing each answer scrambled the order.
-    ///
-    /// The last answer is the right one for both cases — the raise ends where it started, a genuine switch
-    /// ends on the new window — so waiting for the run to stop is enough, and nothing has to be guessed in
-    /// advance and taken back. A recent hardware event identifies user navigation and keeps the measured
-    /// 60ms wait; answers with no recent key or mouse input use 200ms, covering A-11's 150ms programmatic
-    /// sequence without adding latency to genuine switches.
-    ///
-    /// A click is NOT debounced: it names its target exactly, and it is the user's own action. Cmd+` reaches
-    /// attention only through this same accessibility channel — the tap is silent for it — and is debounced
-    /// with everything else the app says.
+    /// A click is NOT settled: it names its target exactly, and it is the user's own action. Cmd+` reaches
+    /// attention only through this accessibility channel and is settled with everything else the app says.
     static func axSemanticFocus(pid: pid_t, wid: CGWindowID) {
         guard let offer = driver.offerSemantic(pid: pid, wid: wid, context: context()) else { return }
-        let settle = AttentionSettlePolicy.settle(recentInputAge: recentInputAge())
-        let armed = settlePolicy.offer(offer, now: ProcessInfo.processInfo.systemUptime, settle: settle)
-        DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
-            guard let target = settlePolicy.fire(pid: pid, token: armed.token) else { return }
-            applySemanticFocus(target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay()) {
+            guard driver.takeSettled(offer) else { return }
+            applySemanticFocus(offer)
         }
     }
 
-    private static func recentInputAge() -> TimeInterval {
-        [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+    /// 60ms after a recent key or mouse event (user navigation); 200ms otherwise (a programmatic raise).
+    private static func settleDelay() -> TimeInterval {
+        let recentInputAge = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
             .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
             .min() ?? .infinity
+        return recentInputAge <= 0.5 ? 0.06 : 0.2
     }
-
-    /// Which answer survives a run is `AttentionSettlePolicy`'s (a pure triad); the timer is this file's.
-    private static var settlePolicy = AttentionSettlePolicy()
 
     private static func applySemanticFocus(_ offer: SemanticAttentionOffer) {
         let pid = offer.process.pid
         let wid = offer.wid
         let representativeWid = WindowSurfaceInventory.representativeWid(wid)
         guard Windows.byWindowId[representativeWid] != nil else {
-            return withRepresentedWindow(wid, pid: pid,
-                success: { applySemanticFocus(offer) }) {
-                    TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid,
-                        source: .accessibility, reason: "unrepresented")
-                }
+            return withRepresentedWindow(wid, pid: pid, success: { applySemanticFocus(offer) })
         }
         let outcome = driver.decideSemantic(offer, context: context())
-        // Only a COMMITTED result is attention. Writing the refused ones as attention too would leave
-        // `lastAttention` reporting a window the rules had just declined, which is the opposite of what a
-        // reader of that field is asking.
-        guard let target = outcome.wid else {
-            return TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid, source: .accessibility,
-                reason: outcome.reason)
-        }
-        TrackingTelemetryRecorder.attentionCommitted(pid: pid, wid: target,
-            processGeneration: generations[pid], source: .accessibility, reason: "axObserver",
-            status: outcome.reason)
+        guard let target = outcome.wid else { return }
         commit(target, observed: outcome.observedWid)
     }
 
     // MARK: the click channel
 
-    /// A click naming its target window (subtype 9; the reactivate and Cmd+` subtypes are decoded but have
-    /// never been observed firing). It names both the app and the window at once, so it is the one input
-    /// that commits immediately, without waiting for the app to speak. Field 40 has public target-pid
-    /// semantics; matching it against a tracked window's cached owner makes the private wid field fail
-    /// closed without another WindowServer call.
-    static func directedAttention(_ kind: DirectedAttentionKind, pid: pid_t, wid: CGWindowID, subtype: Int) {
-        TrackingTelemetryRecorder.sessionTapEvent(subtype: subtype, pid: pid, wid: wid, decoded: true)
+    /// A click naming its target window (`AttentionSubtype`). It names both the app and the window at once,
+    /// so it is the one input that commits immediately, without waiting for the app to speak. Field 40 has
+    /// public target-pid semantics; matching it against a tracked window's cached owner makes the private wid
+    /// field fail closed without another WindowServer call.
+    static func directedAttention(pid: pid_t, wid: CGWindowID) {
         guard Windows.byWindowId[wid] != nil else {
-            return withRepresentedWindow(wid, pid: pid, success: {
-                applyDirectedAttention(kind, pid: pid, wid: wid)
-            }) {
-                TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid,
-                    source: .annotatedSession, reason: "unrepresented")
-            }
+            return withRepresentedWindow(wid, pid: pid, success: { applyDirectedAttention(pid: pid, wid: wid) })
         }
-        applyDirectedAttention(kind, pid: pid, wid: wid)
+        applyDirectedAttention(pid: pid, wid: wid)
     }
 
-    private static func applyDirectedAttention(_ kind: DirectedAttentionKind, pid: pid_t, wid: CGWindowID) {
+    private static func applyDirectedAttention(pid: pid_t, wid: CGWindowID) {
         let representativeWid = WindowSurfaceInventory.representativeWid(wid)
-        guard let window = Windows.byWindowId[representativeWid] else {
-            return TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid,
-                source: .annotatedSession, reason: "unrepresented")
-        }
-        guard window.application.pid == pid else {
-            return TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid,
-                source: .annotatedSession, reason: "pidMismatch")
-        }
+        guard let window = Windows.byWindowId[representativeWid], window.application.pid == pid else { return }
         Windows.promoteAttentionEvidence(wid)
         let outcome = driver.decideDirected(pid: pid, wid: wid, context: context())
-        guard let target = outcome.wid else {
-            return TrackingTelemetryRecorder.attentionRefused(pid: pid, wid: wid, source: .annotatedSession,
-                reason: outcome.reason)
-        }
-        TrackingTelemetryRecorder.attentionCommitted(pid: pid, wid: target,
-            processGeneration: generations[pid], source: .annotatedSession,
-            reason: kind == .commandBacktick ? "type13cycle" : "type13click", status: outcome.reason)
+        guard let target = outcome.wid else { return }
         commit(target, observed: outcome.observedWid)
     }
 
@@ -217,7 +150,7 @@ class AttentionEngine {
 
     private static func withRepresentedWindow(_ wid: CGWindowID, pid: pid_t,
                                               success: @escaping () -> Void,
-                                              failure: @escaping () -> Void) {
+                                              failure: @escaping () -> Void = {}) {
         let knownRepresentative = WindowSurfaceInventory.representativeWid(wid)
         guard Windows.byWindowId[knownRepresentative] == nil else { return success() }
         let process = ProcessGeneration(pid: pid, generation: generation(of: pid))
@@ -263,8 +196,6 @@ class AttentionEngine {
         }
     }
 
-    /// The facts the model needs but a reducer input does not carry. Closures because the live answers come
-    /// from `Applications`/`TabGroups`, and tests supply their own.
     private static func context() -> AttentionDriver.Context {
         AttentionDriver.Context(
             generation: { pid in

@@ -34,7 +34,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(AttentionModel.reduce(&state, .frontProcessChanged(p2)), .front(wid(p2, 7)))
     }
 
-    /// R6: an activation naming no window is the one hole nothing else fills, so it asks for one read.
+    /// An activation naming no window is the one hole nothing else fills, so it asks for one read.
     func testActivationWithNoFactAsksForOneBoundedRead() {
         var state = state()
         XCTAssertEqual(AttentionModel.reduce(&state, .frontProcessChanged(p1)), .readFocusedWindow(p1))
@@ -69,7 +69,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.currentUserContext, .window(wid(p2, 7)))
     }
 
-    /// R2: the app talks about itself only. A late answer from the app the user left cannot take the front.
+    /// The app talks about itself only. A late answer from the app the user left cannot take the front.
     func testAnAppAnswerNeverChangesWhichAppIsInFront() {
         var state = state()
         name(&state, .click, wid(p2, 7), 2)
@@ -78,7 +78,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.visibleFront, wid(p2, 7))
     }
 
-    /// R4 needs no rule of its own: the click is a prediction, the app's answer is the outcome, and the
+    /// The app outranking the click needs no rule of its own: the click is a prediction, the app's answer is the outcome, and the
     /// outcome arrives later.
     func testTheAppCorrectsTheClickBecauseItArrivesLater() {
         var state = state()
@@ -86,7 +86,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(name(&state, .app, wid(p1, 3), 3), .front(wid(p1, 3)))
     }
 
-    /// R1 has teeth for exactly one source: the bounded read is issued at the activation and lands after
+    /// Per-process monotonicity has teeth for exactly one source: the bounded read is issued at the activation and lands after
     /// whatever the app said in the meantime, so it carries the older sequence and loses.
     func testTheBoundedReadCannotOverwriteAFresherAnswerFromItsOwnApp() {
         var state = state()
@@ -103,7 +103,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.focusedWindow[p1]?.target, wid(p1, 1))
     }
 
-    /// R5: an empty read is not evidence against what the app already said.
+    /// An empty read is not evidence against what the app already said.
     func testAnUnknownReadNeitherMovesNorErasesTheFront() {
         var state = state()
         name(&state, .app, wid(p1, 1), 2)
@@ -171,15 +171,6 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertNil(state.visibleFront)
         XCTAssertEqual(state.focusedWindow[p2]?.target, wid(p2, 7))
         XCTAssertEqual(state.currentUserContext, .unknown)
-    }
-
-    func testLastAttendedWindowIsPerLiveApplication() {
-        var state = state()
-        name(&state, .app, wid(p1, 1), 2)
-        name(&state, .click, wid(p2, 7), 3)
-        XCTAssertEqual(state.lastAttendedWindow(p1.pid), wid(p1, 1))
-        XCTAssertEqual(state.lastAttendedWindow(p2.pid), wid(p2, 7))
-        XCTAssertNil(state.lastAttendedWindow(999))
     }
 
     /// #5974's shape: an app raising all its windows emits one true answer per window, 0.6 ms apart, and ends

@@ -1,38 +1,19 @@
 # PreferencesPersistenceProbe — Specs
 
-## Summary
+At launch AltTab warns when macOS isn't persisting its preferences to disk (#5790). `PreferencesPersistenceCheck`
+gathers the filesystem state of each suite's backing plist (`SuiteFacts`); `PreferencesPersistenceProbe` turns it
+into a `Verdict`: `.ok`, or `.broken` naming the offending paths.
 
-`PreferencesPersistenceProbe` is the pure decision layer behind the launch-time warning that fires when
-macOS isn't persisting AltTab's preferences to disk (issue #5790). It takes a list of `SuiteFacts` (the
-filesystem state of each `UserDefaults` suite's backing plist, gathered by the `PreferencesPersistenceCheck`
-shell) and returns a `Verdict`: `.ok`, or `.broken` naming the offending plist paths. It holds no state and
-touches no filesystem — same split as `WsEventRouting` / `DragAndDropResolver`.
-
-## Why a filesystem check, not a write-and-read-back canary
-
-AltTab writes prefs through `cfprefsd`, which caches in memory and defers the disk flush. That makes an
-in-process "write a value, read it back" probe useless: the read hits the cache and looks fine even when the
-value never reaches disk. `CFPreferencesAppSynchronize`'s success return is documented-unreliable, and a
-cross-launch canary can't distinguish a genuine first launch from a broken store without an external marker.
-So the only signals that are both observable in one launch AND unambiguous are filesystem conditions on the
-plist itself.
-
-## Behavior & edge cases
-
-- **Two definitive break conditions.** A suite is broken when its plist (a) is a symlink, or (b) exists and
-  is not writable by us. (a) is the dotfile-sync case (Mackup et al.): cfprefsd won't persist through a
-  symlinked preferences file. (b) is the classic `root`-owned plist after a `sudo` launch. Both are directly
-  observable, hold across every supported macOS, and are what the user actually hit in #5790.
-- **Fail-safe by construction.** The kernel only ever flags those two conditions. An absent plist (normal on
-  a fresh install, or transient before cfprefsd first writes), a writable regular file, or any stat failure
-  the shell couldn't resolve all map to `.ok`. The bias is deliberately toward NOT warning: a false negative
-  is a missed nag; a false positive is a maddening dialog on a healthy machine, so we never risk the latter.
-- **Symlink wins over writability.** A symlinked plist is flagged as symlinked and not also probed for
-  writability — the link's own permissions are irrelevant, and the fix (stop syncing it) is different from
-  the ownership fix. The kernel `continue`s after recording the symlink.
-- **Absent is never broken.** `exists == false` short-circuits before either check, regardless of the
-  `isWritable` value the shell happened to pass. This is what keeps first-launch users (no plist yet) quiet.
-- **All suites in scope, reported separately.** The probe runs over every suite AltTab persists to
-  (today only `standard`, the preferences domain). `.broken` carries two path lists so the shell can tailor
-  the explanation: symlinked paths get the "un-sync it" advice, unwritable paths get the "fix ownership"
-  advice. Either list may be empty, but not both (that would be `.ok`).
+- **A filesystem check, not a write-and-read-back canary.** cfprefsd caches in memory and defers the disk flush,
+  so an in-process read-back looks fine even when nothing reaches disk; `CFPreferencesAppSynchronize`'s success
+  return is documented-unreliable; and a cross-launch canary can't tell a first launch from a broken store.
+- **Two definitive break conditions:** the plist is a symlink (dotfile-sync tools such as Mackup; cfprefsd won't
+  persist through it), or it exists and isn't writable by us (a `root`-owned plist after a `sudo` launch).
+- **Fail-safe.** Nothing else is flagged: an absent plist (a fresh install, or before cfprefsd first writes), a
+  writable regular file, or a stat failure is `.ok`. A false positive is a maddening dialog on a healthy machine.
+- **Absent is never broken**, whatever `isWritable` the shell passed. This keeps first-launch users quiet.
+- **Symlink wins over writability.** A symlinked plist is reported as symlinked only: the link's own permissions
+  are irrelevant, and its fix (stop syncing it) differs from the ownership fix.
+- **Reported separately.** `.broken` carries a symlinked list and an unwritable list, so the dialog gives the
+  matching advice; at least one is non-empty. The only suite in scope today is `standard`.
+- **No "don't show again".** The check runs on every launch, and a suppression flag couldn't persist anyway.

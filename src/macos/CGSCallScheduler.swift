@@ -13,16 +13,9 @@ import Cocoa
 class CGSCallScheduler {
     // isolated from the AX event-read pools so a slow WindowServer query can't starve focused-window reads.
     // Carries ALL blocking WindowServer/SkyLight reads, including the bulk SLSWindowQueryWindows discovery
-    // snapshot + per-window state queries (moved off the AX pools, B4). 4-wide so a show's Space + discovery
+    // snapshot + per-window state queries. 4-wide so a show's Space + discovery
     // + phantom reads can overlap; still bounded — see BackgroundWork's thread-count budget.
     private static let queue = LabeledOperationQueue("cgsCall", .userInitiated, 4)
-
-    #if DEBUG
-    // read-only handle for the "Live queue graph" sampler (DebugMenu); keeps `queue` private otherwise
-    static var debugQueue: LabeledOperationQueue { queue }
-    #endif
-
-    static var pendingCallCount: Int { queue.operations.count }
 
     /// Run an arbitrary blocking WindowServer/SkyLight read off-main on this lane (isolated from the AX
     /// pools). For the multi-call reads — the bulk discovery snapshot + Space topology + per-window state
@@ -42,13 +35,10 @@ class CGSCallScheduler {
     /// these wids, NOT a Space-scoped enumeration, so it can't false-negative on other-Space windows). `nil`
     /// = the query failed, so the caller must treat existence as unknown and NOT discard. Fetched off-main.
     ///
-    /// `SLSWindowQueryWindows` was tried here and REVERTED. It does omit a wid the WindowServer has no
-    /// record of, which reads like the stronger existence test, but the corpse this sweep exists to collect
-    /// is not that: a window CLOSED while its app keeps running still returns a full row, `spaceTypeMask`
-    /// unchanged, for as long as the owner lives (measured on macOS 26 — created a window, closed and
-    /// dealloc'd it, polled both APIs; identical answers past 260s, cross-process). Neither API retires it,
-    /// so the swap bought nothing and cost this call's explicit failure signal, which SLS has no equivalent
-    /// of. Whatever finally reclaims those windows, it is not an existence query.
+    /// Not `SLSWindowQueryWindows`: it does omit a wid the WindowServer has no record of, but a window CLOSED
+    /// while its app keeps running still returns a full row there, `spaceTypeMask` unchanged, for as long as
+    /// the owner lives (measured on macOS 26: identical answers from both APIs past 260s, cross-process). It
+    /// buys nothing over this call and lacks its explicit failure signal.
     static func existingWindowIds(among wids: [CGWindowID], thenMain: @escaping (Set<CGWindowID>?) -> Void) {
         queue.addOperation {
             let alive = rawExistingWindowIds(wids)

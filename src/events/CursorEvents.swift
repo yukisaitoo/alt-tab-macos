@@ -2,11 +2,6 @@ import Cocoa
 import Carbon.HIToolbox.Events
 
 class CursorEvents {
-    static func stopForRecovery() {
-        shouldBeEnabled = false
-        if let eventTap { CFMachPortInvalidate(eventTap) }
-    }
-
     private static var eventTap: CFMachPort!
     private static var shouldBeEnabled: Bool!
     private static var mouseDownTarget: AnyObject?
@@ -31,7 +26,8 @@ class CursorEvents {
     }
 
     static func reEnableTapIfNeeded() {
-        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: shouldBeEnabled) {
+        // nil until `observe()` created the tap; a wake while the startup-failure alert is up still lands here.
+        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: shouldBeEnabled ?? false) {
             Logger.warning { "" }
         }
     }
@@ -170,8 +166,8 @@ class CursorEvents {
         return overlay.findTarget(point)
     }
 
-    /// when using the trackpad, the user may swipe with a slight mistake. This will create a small cursor movement
-    /// we ignore those, as they are not intended. Intended movements will be larger and not ignored
+    /// After a keyboard cycle (`resetDeadzone`), hover stays off until the pointer travels 25pt, so an
+    /// accidental nudge doesn't override the keyboard selection.
     private static func updateDeadzoneSituation(_ location: CGPoint) {
         guard let deadZoneInitialPosition else {
             deadZoneInitialPosition = location

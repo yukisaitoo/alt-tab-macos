@@ -241,7 +241,6 @@ final class CoalescedWorkTests: XCTestCase {
         state.apps[42] = TrackedApp(state: ApplicationState(pid: 42, bundleIdentifier: "test.app",
             localizedName: "Test", isHidden: false), isActive: true)
         state.visibleSpaces = [1]
-        state.currentSpaceId = 1
         state.spaceIndexById = [1: 1]
         state.frontmostPid = 42
         return state

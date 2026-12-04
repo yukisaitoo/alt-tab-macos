@@ -938,12 +938,7 @@ NSUserInterfaceLayoutDirection SRRecorderControlStyleComponentsLayoutDirectionTo
         if (anIdentifier)
             _identifier = [anIdentifier copy];
         else
-        {
-            if (@available(macOS 10.14, *))
-                _identifier = @"sr-mojave";
-            else
-                _identifier = @"sr-yosemite";
-        }
+            _identifier = @"sr-mojave";
 
         if (aComponents)
             _preferredComponents = [aComponents copy];

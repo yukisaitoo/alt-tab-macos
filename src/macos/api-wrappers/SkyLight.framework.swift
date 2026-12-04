@@ -146,11 +146,9 @@ func makeKeyWindow(_ psn: inout ProcessSerialNumber, _ wid: CGWindowID) {
 // pushes events. SkyLight calls the proc on whichever thread snarfs the datagram (the `_NSEventThread`); we
 // keep that callback trivial and hop to main ourselves (see WindowServerEvents.notifyProc).
 //
-// Do NOT call `SLSConnectionDispatchNotificationsToMainQueueIfNotMainThread` on this connection: it is not
-// needed for delivery, and it displaces AppKit's own coordinated-notification routing on the connection they
-// share, which fires AppKit's `activeSpaceChanged:` / appearance handlers off-main and crashes. Delivery was
-// confirmed at runtime to need only the per-window opt-in below, never that call. All symbols below exist
-// since ≥10.10 (CoreGraphics re-exports the CGS-named aliases).
+// Do NOT call `SLSConnectionDispatchNotificationsToMainQueueIfNotMainThread` on this connection (see
+// `WindowServerEvents.observe`). All symbols below exist since ≥10.10 (CoreGraphics re-exports the CGS-named
+// aliases).
 
 /// The per-connection notification callback: (event id, payload, payload length, context, connection id).
 typealias CGSConnectionNotifyProc = @convention(c) (_ event: UInt32, _ data: UnsafeMutableRawPointer?, _ dataLength: Int, _ context: UnsafeMutableRawPointer?, _ cid: CGSConnectionID) -> Void

@@ -5,7 +5,7 @@ class Applications {
     static var list = [Application]()
     static var frontmostPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
     // Discovery, attribute reads and WindowServer state deliberately have no clock throttle. Measured over
-    // 12 lifecycle/Space/tab/volume scenarios, the old shared 200ms gate suppressed only 3 of 50 requests,
+    // 12 lifecycle/Space/tab/volume scenarios, a shared 200ms gate suppressed only 3 of 50 requests,
     // delayed 12 by 203-210ms, and guarded model writes costing 0.21ms mean / 0.84ms max. AX keeps one call
     // per key in flight and retains the latest pending request; WindowServer reads keep one active batch
     // and one pending set.
@@ -151,7 +151,7 @@ class Applications {
             for wid in trackedWids where windowToSpacesMap[wid] == nil {
                 let spaces = CGSCallScheduler.windowSpaces(wid)
                 // What this per-window query answers for a BACKGROUNDED TAB decides whether the re-query can
-                // ever strip a group of its claim — the rec24 vanish. `sp[]` means the enumeration and the
+                // ever strip a group of its claim (`testMintedTabSwitchDoesNotDropTheTileWhileDiscoveryIsInFlight`). `sp[]` means the enumeration and the
                 // per-window query agree the tab is nowhere; a non-empty answer means the tab keeps a stale
                 // Space and the group is never wiped. Logged because the test model has to assume one.
                 backfillProbe.append("#\(wid)→\(spaces.map { "\($0)" } ?? "noAnswer")")
@@ -160,7 +160,7 @@ class Applications {
             // CORROBORATE the wids both reads left unplaced, because "no Space" is not what an empty answer
             // means. CGS returns a non-NULL EMPTY array for a wid it has no record of at all (measured on
             // macOS 26: wid 0, 1, 999999, UINT32_MAX all answer `[]`), so dead-wid, genuinely-unplaced and
-            // failed-read are one value here — and the reducer used to hide the window on all three. A
+            // failed-read are one value here, and hiding on it hides the window in all three cases. A
             // WindowServer row with a Space type is a SECOND read that disagrees, and a window two OS reads
             // disagree about is not one to hide: the reducer keeps its last known membership (#5954). One
             // batched IPC, only for the misses — usually none.
@@ -211,8 +211,8 @@ class Applications {
         let queriedWids = Set(Windows.list.compactMap { $0.cgWindowId })
         CGSCallScheduler.run {
             let allSpaceWids = CGSCallScheduler.windowsInSpaces(allSpaceIds, true)
-            // phantom detection reuses this same all-Space fetch (was a separate per-show CGS double-query
-            // that also ran on the AX pool): a wid CGS omits from "visible" but keeps in "all" is alive-but-hidden.
+            // phantom detection reuses this same all-Space fetch: a wid CGS omits from "visible" but keeps in
+            // "all" is alive-but-hidden.
             let visibleWids = Set(CGSCallScheduler.windowsInSpaces(allSpaceIds, false))
             let allWids = Set(allSpaceWids)
             let rawWindows = WindowServerQuery.query(allSpaceWids)
@@ -277,7 +277,7 @@ class Applications {
                 failedAcquisitions = failedAcquisitions.filter { allWids.contains($0.key) }
                 acquisitionRetries = acquisitionRetries.filter { allWids.contains($0.key) }
                 // regular apps with no windows show as an icon placeholder. It's dropped when a real window
-                // arrives (Window.init) or when an existing window un-phantoms (Window.updateSpaces), so a
+                // arrives (Window.init) or when an existing window un-phantoms (`.removeWindowlessPlaceholder`), so a
                 // window that recovers its Space after a fullscreen transition clears the stale placeholder
                 // instead of leaving both the window tile and the icon tile shown.
                 //
@@ -362,7 +362,7 @@ class Applications {
     /// — we already KNOW it's a background tab, so the per-window Space query must not be trusted for it: it
     /// returns the STALE old Space for a backgrounded tab (the same lie behind the #5830 burst fix), which
     /// made a cold-start adoption flood arrive as visible "on-screen" windows that the tab matcher was then
-    /// forbidden to claim — a switcher full of ghost tiles that only the NEXT show's re-query healed (rec15).
+    /// forbidden to claim — a switcher full of ghost tiles that only the NEXT show's re-query healed.
     /// Forced Space-less, it arrives hidden like any unclaimed background tab, and the group converges below.
     static func addDiscoveredWindow(_ element: AXUIElement, _ discoveredRaw: WsRawWindow, _ app: Application,
                                     adoptedAsInactiveTab: Bool = false) {
@@ -375,17 +375,15 @@ class Applications {
             guard wid != 0 else { return }
             guard wid != TilesPanel.windowIdSnapshot else { return }
             let isSelf = app.pid == AXUIElement.currentProcessPid
-            // The WS minimized tag is distinct from the ordered-out bit, which is also cleared for closing,
-            // app-hidden and other-Space windows.
             let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute]
             let a = try element.attributes(keys, pid: app.pid)
             let semantic = SemanticSurface(title: a.title, subrole: a.subrole, role: a.role, isMain: a.isMain)
             let raw = currentRaw(discoveredRaw)
             let tabObservation: TabGroupObservation = isSelf ? .unknown : element.tabGroupObservation(pid: app.pid)
             let isFullscreen = WsWindowState.isFullscreen(raw)
-            // Both from the SAME WindowServer snapshot this discovery already holds. Minimized used to be an
-            // AX `kAXMinimized` read in the batch above; it is a WindowServer tag now, so it cannot be
-            // delayed by the app being busy, and one fewer attribute crosses the AX boundary per window.
+            // Both from the SAME WindowServer snapshot this discovery already holds. Minimized is the WS
+            // minimized tag, not an AX read, so a busy app cannot delay it; the tag is distinct from the
+            // ordered-out bit, which is also cleared for closing, app-hidden and other-Space windows.
             let isMinimized = WsWindowState.isMinimized(raw)
             // Resolve the window's REAL Space(s) now, off-main. Window.init defaults spaceIds to the current
             // Space (it runs on main and must avoid this blocking CGS call, #5721); for an other-Space window
@@ -870,7 +868,7 @@ class Applications {
         // Deliberately before the guards below — a window AX rejects must stay subscribed (#5785).
         WindowServerEvents.subscribe(raw.wid)
         // A window kept on WindowServer evidence alone must NOT block its own re-acquisition: it is
-        // tracked, so the old "already tracked, nothing to do" guard would leave it unverified and
+        // tracked, so an "already tracked, nothing to do" guard would leave it unverified and
         // unshown for good. Proceed until AX has described it, not merely until it has an element: an
         // element adopted from a notification (`applyObservedElement`) only had its role read, and skipping
         // here then kept a surface admission rejects on its subrole, e.g. Little Arc's `AXSystemDialog` (#6092).
@@ -907,9 +905,8 @@ class Applications {
     // any of which moves the count or the titles).
     static var lastInactiveTabScan = [pid_t: (situation: String, attempts: Int)]()
     // Where each app's last brute-force sweep stopped. The budget is wall-clock and the AXUIElementID space is
-    // UInt64, so one attempt covers a WINDOW of ids, not the space — restarting at 0 made every retry inspect
-    // exactly the ids that had already failed, which is why 31 scans in a row adopted nothing while an earlier
-    // run (whose windows happened to sit lower) adopted 57. Cleared on a productive scan: the ids around a
+    // UInt64, so one attempt covers a WINDOW of ids, not the space — restarting at 0 makes every retry inspect
+    // exactly the ids that had already failed (measured: 31 fruitless scans in a row). Cleared on a productive scan: the ids around a
     // successful find are the live region, so the next question starts there rather than out in the desert.
     static var inactiveTabScanCursor = [pid_t: AXUIElementID]()
 
@@ -954,12 +951,12 @@ class Applications {
             //
             // Read from the sweep's own inventory rather than re-asking the OS. The rows are the same
             // decoder's output, so the frames stay in one coordinate space, and after a full sweep the
-            // inventory is a SUPERSET of the on-screen list (every app-level surface on every Space). That
-            // retires a system-wide `CGWindowListCopyWindowInfo` plus a second batched `SLSWindowQueryWindows`
-            // over everything it returned — two heavy calls per scan, and cold start fires one per tabbed app.
+            // inventory is a SUPERSET of the on-screen list (every app-level surface on every Space). It
+            // saves a system-wide `CGWindowListCopyWindowInfo` plus a batched `SLSWindowQueryWindows` per
+            // scan, and cold start fires one scan per tabbed app.
             // `visibleSurfaces` answers nil before the first sweep, which is the only state where the
-            // inventory could hand back the short list that made `others=[]` dangerous; there we pay for the
-            // live call exactly as before.
+            // inventory could hand back the short list that made `others=[]` dangerous; there the live call
+            // is made instead.
             //
             // It can be LONG, though: a row keeps its last-known `visible` bit until a sweep refreshes it, so
             // a window ordered out a moment ago is still in here. That is why each frame travels with its wid
@@ -1042,8 +1039,8 @@ class Applications {
     }
 
     /// Light per-window AX read for already-tracked windows: the facts the WindowServer genuinely cannot
-    /// deliver — title (no WS title-change event), the main-window flag, and tab siblings. Minimized is NOT
-    /// among them any more: it is `WsWindowState.minimizedTag`, read from the WS query instead.
+    /// deliver — title (no WS title-change event), the main-window flag, and tab siblings. Minimized is not
+    /// among them: it is `WsWindowState.minimizedTag`, read from the WS query.
     /// Shares the "wid-N-generic" scheduler key with discovery. One read may run while the scheduler retains
     /// only the latest pending request, so backpressure follows the actual AX cost instead of a guessed delay.
     static func refreshWindowTitleAndTabs(_ axWindow: AXUIElement, _ wid: CGWindowID, _ app: Application, _ reconcileTabs: Bool = true) {
@@ -1119,9 +1116,9 @@ class Applications {
     }
 
     /// A title an app PUSHED through its own AX observer (`AxObserverRegistry.refreshTitle`), applied on the
-    /// same path a read would take. Before this, `kAXTitleChanged` had no equivalent anywhere in the app and
-    /// the title was only as fresh as the last order event or switcher show — the staleness `matchSiblings`
-    /// sees when it compares fresh AX tab titles against model window titles.
+    /// same path a read would take. Without it the title is only as fresh as the last order event or switcher
+    /// show — the staleness `matchSiblings` sees when it compares fresh AX tab titles against model window
+    /// titles.
     /// Throttled separately because its rate is chosen by the observed app, not by AltTab's own reads.
     static func applyObservedTitle(wid: CGWindowID, title: String?) {
         titleThrottler.throttleOrProceed(key: "\(wid)-title") {
@@ -1331,11 +1328,8 @@ class Applications {
         for app in list {
             BackgroundWork.screenshotsQueue.addOperation { [weak app] in
                 guard let app else { return }
-                let r = Application.appIconWithoutPadding(app.runningApplication.icon)
-                DispatchQueue.main.async { [weak app] in
-                    app?.icon = r?.image
-                    app?.iconSourcePixels = r?.sourcePixels
-                }
+                let icon = Application.appIconWithoutPadding(app.runningApplication.icon)
+                DispatchQueue.main.async { [weak app] in app?.icon = icon }
             }
         }
     }

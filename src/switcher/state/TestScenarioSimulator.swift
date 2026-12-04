@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A named sequence of user actions — a `TestScenario` IS a test. The simulator runs it (through
-/// `TestInteractionModel` + `TestReducerRunner`) and, in `fuzz`, RE-runs it under several event ORDERINGS.
+/// `TestInteractionModel` + `TestReducerRunner`) and, in `fuzzFailure`, RE-runs it under several event ORDERINGS.
 typealias TestScenario = [TestUserAction]
 
 /// Drives a `TestScenario`: asks `TestInteractionModel` for each action's OS events, feeds them to the
@@ -13,10 +13,7 @@ typealias TestScenario = [TestUserAction]
 final class TestScenarioSimulator {
     /// How a scenario's async read UNITS (per action, esp. a `show`'s reads) are ordered as they land — the
     /// fuzz axis (same actions, different event races). Kept to IMMEDIATE orderings: each action's reads land
-    /// before the next action. Faithful CROSS-action deferral (a read landing one or two actions late — the
-    /// rec18/19/24 class) is a HOLE: it must be BOUNDED (a blunt "defer every read to the next show" is
-    /// unfaithful — a new window's discovery lands in ~ms, not many actions later — and produces false
-    /// failures; verified). See the spec's "Holes".
+    /// before the next action. Cross-action lateness is the separate, bounded `LateRead` axis.
     enum Ordering: CaseIterable {
         case inOrder            // forward — the baseline (reads land promptly, in sequence)
         case reversed           // reverse landing order
@@ -46,9 +43,8 @@ final class TestScenarioSimulator {
     /// thing a tab switch can look like from the WindowServer. Two other membership shapes are deliberately
     /// left alone:
     /// - the SAME wid leaving one Space and joining another is a window MOVING (entering fullscreen), not a
-    ///   handover. Swapping it makes the window transiently Space-less, and the first version of this axis
-    ///   did exactly that: 10 of 22 scenarios "failed", every one of them a fullscreen transition the model
-    ///   has no settle for. Rule out the model first — that was the model, or rather this axis, being wrong.
+    ///   handover. Swapping it makes the window transiently Space-less, which fails every fullscreen
+    ///   transition falsely.
     /// - the create→leave order of a new tab, which IS guaranteed (the new tab is what backgrounds the old,
     ///   so its 811 precedes the old tab's 1326, `RealWorldScenariosTests`). Permuting a guaranteed order
     ///   manufactures races the OS never delivers, and each one costs a triage.
@@ -95,15 +91,12 @@ final class TestScenarioSimulator {
     }
 
     /// The THIRD axis: an ordinary AX read landing LATE — after the user has already done the next thing.
-    /// This is the rec18/rec19 class, and it was the corpus's oldest hole: reads have always landed inside
-    /// their own action, so a read could never be stale by the time it applied. Live, they can be very stale —
-    /// rec18's queued titles read landed ~800ms after the click that superseded it, and treating the reader as
-    /// the current active ejected the REAL active from its own group.
+    /// Live, a queued titles read was captured landing ~800ms after the click that superseded it, and treating
+    /// the reader as the current active ejected the REAL active from its own group.
     ///
-    /// BOUNDED to the TITLES read, one action deep, which is the shape the spec's earlier attempt lacked: a
-    /// blunt "defer every read to the next show" was tried and REVERTED as unfaithful (a discovery lands in
-    /// ~ms, not many actions later) after failing 7 of 8 scenarios falsely. The titles read is the one that is
-    /// genuinely queued behind `AXCallScheduler`, and it is the one the recording caught landing late.
+    /// BOUNDED to the TITLES read, one action deep. A blunt "defer every read to the next show" is unfaithful
+    /// (a discovery lands in ~ms, not many actions later) and fails most scenarios falsely. The titles read is
+    /// the one genuinely queued behind `AXCallScheduler`.
     enum LateRead: CaseIterable {
         case prompt
         case titlesOneActionLate
@@ -143,7 +136,6 @@ final class TestScenarioSimulator {
         model.seed(preexisting)
         var s = TrackedWindowState()
         s.visibleSpaces = [model.windowedSpace]
-        s.currentSpaceId = model.windowedSpace
         s.spaceIndexById = [model.windowedSpace: 1]
         // A pre-existing fullscreen window's Space is part of the topology AltTab reads at launch, even
         // though no transition of ours ever created it.
@@ -155,8 +147,8 @@ final class TestScenarioSimulator {
     /// whatever the previous action deferred into this one. The deferred units stay out of the ordering on
     /// purpose — they are a slow transition SETTLING, so they close the gap by definition; landing them
     /// earlier would model a transition that ended before it ended. Everything this action reads therefore
-    /// lands inside the gap, which is the rec24c situation: summon the switcher mid-Space-switch and its
-    /// reads all see the transitioning window as Space-less.
+    /// lands inside the gap: summon the switcher mid-Space-switch and its reads all see the transitioning
+    /// window as Space-less.
     func perform(_ action: TestUserAction) {
         let events = model.apply(action)
         run(unit: handoverOrder.order(events.ordered))
@@ -193,8 +185,8 @@ final class TestScenarioSimulator {
     private var lastUnit = "(initial)"
 
     /// **A tile may never vanish.** Checked after every UNIT, because the bugs this catches are TRANSIENTS —
-    /// the tile came back a beat later, so the settled state at the end of the scenario looks perfect (rec24:
-    /// the group's tile disappeared for ~800ms mid-switch; rec24e: ~1s). Deliberately weaker than the
+    /// the tile came back a beat later, so the settled state at the end of the scenario looks perfect (live,
+    /// a group's tile disappeared for ~800ms–1s mid-switch). Deliberately weaker than the
     /// end-of-run property: it does NOT demand that the ACTIVE tab be the one shown, because mid-switch the
     /// outgoing tab is legitimately held as the visible one — it demands only that SOME tile stands for the
     /// window. A window AltTab has never tracked doesn't count (it can't show what it hasn't discovered), nor
@@ -215,7 +207,7 @@ final class TestScenarioSimulator {
             // A window that has NEVER had a tile is not vanishing — it is still being discovered. At cold
             // start the launch pass tracks a window's members in whatever order its AX reads land, and
             // landing a background tab first leaves the window tracked-but-not-yet-showable for a beat.
-            // Reading that as a vanish blamed the app for a tile it had not had the chance to draw yet.
+            // Reading that as a vanish would blame the app for a tile it has not had the chance to draw yet.
             // Only the ZERO case is gated: a window showing TWO tiles is a defect whenever it happens.
             if shown.isEmpty && !everShown.contains(w.identity) { continue }
             vanishFailures.append("window #\(w.identity) (\(w.tabs.count) tab(s), fullscreen=\(w.isFullscreen)) "
@@ -231,8 +223,7 @@ final class TestScenarioSimulator {
     /// **A tile never falls back to the app icon once the window had pixels.** `TileView` draws the app icon
     /// exactly when `thumbnail == nil`, so a window whose tile is handed to a wid with no capture yet FLASHES
     /// — screenshot, icon, screenshot — even though the tile itself never disappears. That is a distinct
-    /// defect from the vanish, invisible to every other check here, and the one the user reported after the
-    /// vanish was fixed. Only counts once some wid of the window HAS been captured: before that there is
+    /// defect from the vanish, invisible to every other check here. Only counts once some wid of the window HAS been captured: before that there is
     /// legitimately nothing to draw.
     private func checkNoIconFlash() {
         guard iconFlashFailures.isEmpty else { return }
@@ -327,7 +318,7 @@ final class TestScenarioSimulator {
 
     // MARK: - running a scenario under ALL orderings (the fuzz)
 
-    /// Run `scenario` under every combination of the two axes — read-landing `Ordering` × `HandoverOrder` —
+    /// Run `scenario` under every combination of the three axes — `Ordering` × `HandoverOrder` × `LateRead` —
     /// and return the first that breaks, or nil if all stay correct. One written scenario → many event
     /// interleavings.
     static func fuzzFailure(_ scenario: TestScenario, duplicateTitles: Bool = false,

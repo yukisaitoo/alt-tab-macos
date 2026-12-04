@@ -1,3 +1,4 @@
 VERSION=alt-tab-current@52c6273d233f7794e4fd5d22f50d2de0e4e41b19
 SOURCE=https://github.com/lwouis/ShortcutRecorder.git
 DATE=2026-05-25
+NOTE=locally modified: unused classes (shortcut controller, validator, key-equivalent transformers, global shortcut monitor), non-English translations and the pre-Mojave images were removed; SRCommon and the key-code transformer carry the fix for alt-tab #6138/#6139.

@@ -145,10 +145,7 @@ final class SchedulingPolicyTests: XCTestCase {
 
     // MARK: - C. InactiveTabScanPolicy
 
-    /// The bug, as a rule: an attempt that adopted NOTHING must be retryable. The situation used to be recorded
-    /// before the scan ran and then refused forever, so one fruitless attempt (the app's AX tree not ready yet
-    /// at launch) permanently gave up — measured live as 82 tab reads naming untracked tabs and zero
-    /// adoptions, against 57 in a run whose first attempt happened to land.
+    /// An attempt that adopted NOTHING must be retryable (see `InactiveTabScanPolicy`).
     func testFruitlessScanIsRetriedOnTheSameSituation() {
         let situation = "lwouis\u{1}lwouis|1"
         var attempts = 0
@@ -179,11 +176,7 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertTrue(InactiveTabScanPolicy.shouldScan(recordedSituation: nil, attempts: 0, situation: "~|4"))
     }
 
-    /// **Where the sweep begins is what decided whether it found anything.** The scan walks AXUIElementIDs one
-    /// by one under a wall-clock budget, so it covers a WINDOW of the id space and never the space itself.
-    /// Starting at 0 aimed that window at wherever the app was hours ago: measured live 2026-07-30, three
-    /// attempts covered ids 0..<30000 and adopted nothing, while Finder's window elements sat at ~31000 —
-    /// stopping just short every time. Anchoring a margin below a window we already track finds them in one.
+    /// The sweep starts a margin below a window we already track, not at 0 (see `InactiveTabScanPolicy.scanStart`).
     func testTheSweepStartsNearTheAppsOwnElementsNotAtZero() {
         XCTAssertEqual(InactiveTabScanPolicy.scanStart(cursor: nil, lowestKnownId: 31130), 27130)
         // ...and low anchors floor at 0 rather than wrapping around the UInt64 space
@@ -208,14 +201,12 @@ final class SchedulingPolicyTests: XCTestCase {
     }
 
     /// A candidate the sweep found and the caller handed back — because it is parked on ANOTHER window of the
-    /// same app, so it is that window's tab — rewinds the cursor onto itself instead of being stepped over.
-    /// Two tab groups of one app used to be permanently uncrossable this way: each requester's sweep stopped
-    /// on the other group's tabs, dropped them, and moved the shared cursor past them, so the requester that
-    /// owned them started above them next time (measured live: six tabs collapsing to two).
+    /// same app, so it is that window's tab — rewinds the cursor onto itself instead of being stepped over,
+    /// or two tab groups of one app become permanently uncrossable.
     func testACandidateLeftForAnotherWindowIsNotSteppedOver() {
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: 21446, sweptTo: 21267), 21267)
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: 21200, sweptTo: 21267), 21200)
-        // nothing deferred ⇒ resume where the sweep stopped, as before
+        // nothing deferred ⇒ resume where the sweep stopped
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: nil, sweptTo: 21267), 21267)
         // an adoption restarts from the anchor: the window set moved, so the band to sweep did too
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 2, deferredId: 21200, sweptTo: 21267), 0)
@@ -223,7 +214,7 @@ final class SchedulingPolicyTests: XCTestCase {
 
     // MARK: - D. SurfaceAcquisitionPolicy
 
-    /// a surface with no failure on record is swept, as before
+    /// a surface with no failure on record is swept
     func testAFreshSurfaceIsAlwaysAttempted() {
         XCTAssertTrue(SurfaceAcquisitionPolicy.shouldAttempt(recordedSituation: nil, attempts: 0, situation: 7))
     }

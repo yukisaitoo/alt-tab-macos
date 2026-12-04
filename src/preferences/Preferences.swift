@@ -77,25 +77,15 @@ class Preferences {
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
 
     static func initialize() {
-        markFreshInstallIfUnknown(UserDefaults.standard.string(forKey: "preferencesVersion") == nil)
-        UserDefaults.standard.set(App.version, forKey: "preferencesVersion")
         registerDefaults()
     }
 
     static func resetAll() {
-        UserDefaults.standard.removePersistentDomain(forName: App.bundleIdentifier)
+        PreferencesReset.resetAll(UserDefaults.standard, domain: App.bundleIdentifier)
     }
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: defaultValues)
-    }
-
-    /// Set on the first launch that finds no stored `preferencesVersion`, and never changed after.
-    static var isFreshInstall: Bool { UserDefaults.standard.bool(forKey: "isFreshInstall") }
-
-    static func markFreshInstallIfUnknown(_ value: Bool) {
-        guard UserDefaults.standard.object(forKey: "isFreshInstall") == nil else { return }
-        UserDefaults.standard.set(value, forKey: "isFreshInstall")
     }
 
     static func markSettingsWindowShownOnFirstLaunch() {
@@ -112,10 +102,6 @@ class Preferences {
 
     static func setShortcut(_ key: String, _ shortcut: Shortcut?, stringRepresentation: String?, _ notify: Bool = true) {
         write(key, notify) { UserDefaults.standard.set(shortcutStorage(shortcut, stringRepresentation), forKey: key) }
-    }
-
-    static func setShortcut(_ key: String, keyEquivalent: String, _ notify: Bool = true) {
-        setShortcut(key, shortcutFromKeyEquivalent(keyEquivalent), stringRepresentation: keyEquivalent, notify)
     }
 
     static func shortcut(_ key: String) -> Shortcut? {
@@ -192,16 +178,6 @@ class Preferences {
     static func shortcutFromKeyEquivalent(_ keyEquivalent: String) -> Shortcut? {
         keyEquivalent.isEmpty ? nil : Shortcut(keyEquivalent: keyEquivalent)
     }
-
-    static func indexToName(_ baseName: String, _ index: Int) -> String {
-        return baseName + (index == 0 ? "" : String(index + 1))
-    }
-
-    static func nameToIndex(_ name: String) -> Int {
-        let digits = String(name.reversed().prefix { $0.isNumber }.reversed())
-        guard !digits.isEmpty, let number = Int(digits) else { return 0 }
-        return number - 1
-    }
 }
 
 /// **The cache is there because `UserDefaults` is IPC.** Every miss is a round trip to cfprefsd, and the
@@ -215,11 +191,9 @@ class CachedUserDefaults {
     }
 
     /// retrieve strings in the globalDomain (e.g. defaults read -g KeyRepeat)
-    /// these may be nil since we they don't have default values from AltTab
+    /// these may be nil since they don't have default values from AltTab
     ///
-    /// The value is cached on the way out. It used to be cached and then DROPPED — every caller got nil on
-    /// the first read and fell back to its hardcoded default, which is why the first hold-cycle of a launch
-    /// repeated at AltTab's built-in rate instead of the user's `KeyRepeat` (`KeyRepeatTimer`).
+    /// The value is cached on the way out, so every read after the first returns the user's setting.
     /// A missing key caches `NSNull` rather than nothing, so the absent case stops being an XPC round trip
     /// to cfprefsd on every read; `cached as? String` reads that back as nil.
     static func globalString(_ key: String) -> String? {
@@ -246,10 +220,6 @@ class CachedUserDefaults {
         }
         UserDefaults.standard.removeObject(forKey: key)
         return shortcut(key)
-    }
-
-    static func int(_ key: String) -> Int {
-        return getThenConvertOrReset(key, { s in Int(s) })
     }
 
     static func bool(_ key: String) -> Bool {

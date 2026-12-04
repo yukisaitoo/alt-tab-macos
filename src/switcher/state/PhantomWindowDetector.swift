@@ -17,30 +17,29 @@ import Foundation
 /// AX does NOT see the alpha-0 phantom (it lists it as an ordinary `AXStandardWindow`), and only the
 /// ordered-out one is absent from `kAXWindows`.
 ///
-/// What this replaces is a chain of inferences that each cost a regression: "absent from every Space" as a
-/// stand-in for ordered-out (which is also what a live window looks like when our Space data is wrong,
-/// #5791 / #5954), "CGS tagged it invisible" as a stand-in for alpha-0 (which is also what CGS says about a
-/// freshly reopened Electron window for seconds after it is on screen and focused, #5849 — a case that
-/// needed an explicit focus exemption, and now needs none, because such a window is ordered IN).
+/// Neither family is inferred. "Absent from every Space" is also what a live window looks like when our
+/// Space data is wrong (#5791 / #5954), and "CGS tagged it invisible" is also what CGS says about a freshly
+/// reopened Electron window for seconds after it is on screen and focused (#5849) — such a window is
+/// ordered IN, so the exact fact needs no focus exemption.
 ///
 /// Pure kernel over the test-constructible `WindowState` + `ApplicationState` records (no SkyLight, no
 /// `@testable`). Two entry points, by how much the caller knows:
 enum PhantomWindowDetector {
     /// Synchronous, cheap — evaluated on every read (the derived `Window.isPhantom`). It sees the two exact
-    /// facts, plus the latched CGS verdict fed in through `s.isPhantom` (owned by
-    /// `Window.applyCgsPhantomVerdict`).
+    /// facts, plus the latched CGS verdict fed in through `s.isPhantom` (`TrackedWindow.cgsPhantomLatch`,
+    /// set by `WindowEventReducer` from `cgsVerdict`).
     ///
     /// EXCEPTION — `isTabbed` clears the flag. AX tab detection is authoritative but lands AFTER a window
-    /// is first seen, so an inactive tab is briefly Space-less and ordered out before `TabGroup.updateState`
-    /// runs. A real phantom is never part of an AXTabGroup, so clearing is safe. Without this the monotonic
-    /// OR left inactive tabs stuck phantom, so "Group tabs: separate window for each tab" showed only the
-    /// active tab (one per app).
+    /// is first seen, so an inactive tab is briefly Space-less and ordered out before the reducer's
+    /// `updateTabState` runs. A real phantom is never part of an AXTabGroup, so clearing is safe. Without this
+    /// the latch's monotonic OR leaves inactive tabs stuck phantom, so "Group tabs: separate window for each
+    /// tab" shows only the active tab (one per app).
     static func syncVerdict(_ s: WindowState, _ app: ApplicationState,
                             isOrderedIn: Bool, alpha: Float) -> Bool {
         if s.isTabbed { return false }
         // Exact, and the only signal for this family: AX cannot see an alpha-0 window as anything unusual.
         if alpha == 0 { return true }
-        // Exact, and the reason the Space-based inference below can no longer hide a live window: whatever
+        // Exact, and the reason the Space-based inference below cannot hide a live window: whatever
         // CGS says about its Spaces, a window the WindowServer is still showing on screen is not a phantom.
         if isOrderedIn { return false }
         return s.isPhantom || (s.spaceIds.isEmpty && !s.isMinimized && !app.isHidden)
@@ -55,8 +54,8 @@ enum PhantomWindowDetector {
     /// CLEARING signal only — it can exempt a window, never flag one — because it corrects cases the
     /// ordered-in bit does not reach in our model: the bit is maintained by 815/816, the batched query and
     /// the Space deltas, and a window whose Space becomes current again is not guaranteed to produce any of
-    /// them. Dropping it was tried and put a fullscreen window's own tile behind a phantom flag on the
-    /// summon right after switching back to its Space (generator seed 34).
+    /// them. Without it a fullscreen window's own tile goes behind a phantom flag on the summon right after
+    /// switching back to its Space (generator seed 34).
     static func cgsVerdict(_ s: WindowState, _ app: ApplicationState,
                            inVisibleList: Bool, inAllList: Bool, isOrderedIn: Bool, alpha: Float,
                            visibleSpaceIds: [UInt64]) -> Bool {

@@ -48,8 +48,8 @@ class ATShortcut {
             eventModifiers: modifiers.cleaned(),
             shortcutModifiers: shortcutModifiersCleaned,
             holdModifiers: holdModifiersCleaned,
-            isHoldShortcut: id.hasPrefix("holdShortcut"),
-            isNextWindowShortcut: id.hasPrefix("nextWindowShortcut"),
+            isHoldShortcut: id == "holdShortcut",
+            isNextWindowShortcut: id == "nextWindowShortcut",
             sessionActive: session != nil)
     }
 

@@ -1,11 +1,10 @@
 import XCTest
 
 /// Pins the switcher's grid arithmetic: where each tile goes, when a row wraps, the two totals the panel is
-/// sized from, how a short row is centered, and which appearance size **auto** settles on. Pure numbers in,
-/// numbers out — no AppKit, no screen, no `Appearance`.
+/// sized from, and how a short row is centered. Pure numbers in, numbers out — no AppKit, no screen, no
+/// `Appearance`.
 ///
-/// Groups: A one row · B wrapping · C right-to-left · D tile size (the shape of #6010) · E centering ·
-/// F the auto size.
+/// Groups: A one row · B wrapping · C right-to-left · D tile size (the shape of #6010) · E centering.
 final class TileGridLayoutTests: XCTestCase {
     private let padding = CGFloat(5)
     private let tileHeight = CGFloat(100)
@@ -89,7 +88,7 @@ final class TileGridLayoutTests: XCTestCase {
         XCTAssertTrue(frames.allSatisfy { $0.minX >= 0 && $0.maxX <= result.maxX })
     }
 
-    func testRtlSearchMinimumWidthKeepsTheShortRowCenteredAndVisible() {
+    func testRtlNarrowViewportKeepsTheShortRowCenteredAndVisible() {
         let result = layout([40, 40], widthMax: 1280, isLeftToRight: false)
         let viewportWidth = CGFloat(320)
         let crop = TileGridLayout.rightToLeftCropOffset(layoutWidth: 1280, viewportWidth: viewportWidth)

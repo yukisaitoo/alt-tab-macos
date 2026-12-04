@@ -41,7 +41,7 @@ final class TilePoolTests: XCTestCase {
 
     // MARK: - D. A replayed launch
 
-    /// The screenshot's case: windows arrive while the permission check runs, then the UI is built, then
+    /// The reported case: windows arrive while the permission check runs, then the UI is built, then
     /// more windows arrive. Each tile records whether the UI existed when it was built.
     func testReplayedLaunchBuildsEveryTileAfterTheUi() {
         var tilesBuiltWithUi = [Bool]()

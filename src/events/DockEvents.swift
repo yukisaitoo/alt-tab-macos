@@ -21,18 +21,24 @@ class DockEvents {
         dockPid = pid
         list = nil
         axUiElement = AXUIElementCreateApplication(pid)
-        AXObserverCreate(pid, handleEvent, &axObserver)
-        // are we sure we always get a non-nil axObserver?
+        axObserver = nil
+        var created: AXObserver?
+        // Fails for a process that is already gone, e.g. a Dock that quit again right after launching.
+        guard AXObserverCreate(pid, handleEvent, &created) == .success, let observer = created else {
+            Logger.error { "Couldn't observe the Dock (pid \(pid))" }
+            return
+        }
+        axObserver = observer
         for notification in MissionControlState.allCases {
             AXCallScheduler.shared.schedule(key: "sub-dock-\(notification.rawValue)", context: "dock", pid: pid) {
-                if try axUiElement!.subscribeToNotification(axObserver!, notification.rawValue, nil) {
+                if try axUiElement!.subscribeToNotification(observer, notification.rawValue, nil) {
                     if notification == MissionControlState.showDesktop {
                         Logger.debug { "Subscribed to Dock" }
                     }
                 }
             }
         }
-        CFRunLoopAddSource(BackgroundWork.missionControlThread.runLoop, AXObserverGetRunLoopSource(axObserver!), .commonModes)
+        CFRunLoopAddSource(BackgroundWork.missionControlThread.runLoop, AXObserverGetRunLoopSource(observer), .commonModes)
         DockPreviews.dockLaunched()
     }
 

@@ -65,8 +65,8 @@ then it is a switch that did not take (#6055). Measured in a macOS 27 VM (2026-1
 switch named Finder's previous window and left it second in the order, above the window the user came from.
 
 A busy app can also run out the read's 250ms cap. That is not an answer: the activation has already deferred to
-this read, and an app that recovers posts no focus change of its own, so dropping it left the order on the
-window the user came from until something else made the app speak. The read is asked again with the
+this read, and an app that recovers posts no focus change of its own, so dropping it leaves the order on the
+window the user came from until something else makes the app speak. The read is asked again with the
 scheduler's backoff (200ms, 1s, 2s, then every 5s), within its 60-second retry budget. Measured in a macOS 27 VM
 (2026-10-21) with Finder stopped for 5s after an alt-tab: the read timed out and the order never moved; with
 the read asked again, it landed on the first try after Finder resumed.
@@ -76,8 +76,8 @@ answer finds the order unmoved and picks the same window again, which is what th
 anyway: two switches into the same window rather than a toggle AltTab cannot yet know it owes.
 
 Un-minimizing (step 0) is the one step that runs before the operation has touched the screen, and a supersede
-caught there owes nothing. Counting the restore as a z-order move and repairing on that exit was tried and
-measured useless (2026-09-09): the re-front lands while macOS is still animating the window out of
+caught there owes nothing. Counting the restore as a z-order move and repairing on that exit is useless
+(measured 2026-09-09): the re-front lands while macOS is still animating the window out of
 the Dock, and the restore draws over it afterwards. A restore already in flight cannot be recalled by anything
 the operation does on its way out — the window ends up on top of the one the user switched to, under that
 window's menu bar. Repairing it would take a re-assert scheduled after the animation, which is not this.
@@ -87,11 +87,6 @@ still run the cross-Space origin repair (#4507). That step is gated on having fr
 current — bailing out of it would leak the clobber it exists to undo.
 
 ## Verifying the result
-
-The live QA setup holds verification before its snapshot with `--qa-hold-focus-verification`, poses and
-witnesses the covering window, then releases it with `--qa-resume-focus-verification`. These Debug-only
-controls preserve the production snapshot and repair guards; they prevent the test's cover from arriving
-after the one-shot check. The separate execution delay tests a native switch while a repair is queued.
 
 A switch can report success at every step and still leave the previous app's window over the target (#6064).
 In the reporter's captures (macOS 26.6.2, Zoom, Finder, Terminal) the target app was front and the raise had
@@ -108,54 +103,3 @@ name the target as the focused window of the frontmost app. Native clicks and Cm
 AltTab generation, so the generation alone is insufficient. An unknown focused window or an execution
 more than one second after verification was scheduled cancels the repair. The freshly read element is
 raised once; there is no stale-element retry that could outlive that check.
-
-`testDeferredRaiseRequiresTheSameNativeFocusAtExecution` covers native app/window changes and unknown
-focus. `testDeferredRaiseStopsAfterTheDeadlineOrANewerAltTab` covers delayed and superseded work.
-
-## Test scenarios
-
-- **testANewerRequestSupersedesTheOlderOne** — the fast alt-tab, in one line: two requests, and only the
-  second may act.
-- **testTheNewestRequestAlwaysProceeds** — after any number of requests only the last proceeds, so a backlog
-  collapses rather than replaying.
-- **testASupersededOpThatAlreadyReorderedAsksForARepair** — the case a bail alone misses: the older
-  operation's raise already landed, so the newest intent has to be re-asserted.
-- **testASupersededOpThatNeverReorderedAsksForNoRepair** — it stopped before touching the screen, so there is
-  nothing to undo and AltTab does not re-front for free.
-- **testTheCurrentOpAsksForNoRepair** — the ordinary single switch emits nothing.
-- **testARepairIsRefusedOnceTheIntentIsStale** — past `repairHorizon` the user has moved on, and a repair
-  would take the front away from them.
-- **testTwoStaleOpsProduceOneRepair** — the first repair already re-asserted the intent both of them
-  clobbered.
-- **testARepairDoesNotCascade** — an operation reports its outcome once, so the re-assert cannot start
-  another round.
-- **testARepeatedFocusOfTheSameWindowStillSupersedes** — the generation is per request, not per window; the
-  older operation bails even when both name the same target.
-- **testAStaleOpAimedAtTheCurrentTargetAsksForNoRepair** — its late raise lands on the very window the newest
-  intent wants on top, so re-fronting would be work for a screen that is already right.
-- **testTheLastTouchIsWhatTheOneRepairRuleCompares** — the front and the raise of one operation are up to a
-  second apart; a repair issued between them does not cover the raise, and the operation still owes one.
-- **testSupersedingWithoutATargetStopsPendingOpsAndOwesNoRepair** — the windowless-app and own-window routes:
-  everything pending stops, and no wid is re-asserted because none was named.
-- **testASwitchIsAwaitedUntilItsOwnAppAnswers** — only the app the switch aimed at can say where it landed, so
-  a read about anyone else leaves the wait standing.
-- **testAnAnswerNamingAnotherWindowOfTheAwaitedAppIsAskedAgain** — the read beat the app to its own key
-  change and names the window being left; the target itself is believed at once.
-- **testAnAnswerThatPersistsThroughTheRereadsIsBelieved** — #6055: a switch that did not take keeps naming the
-  window that kept focus, and after the rereads that is what the order shows.
-- **testOnlyAnAnswerAboutTheAwaitedSwitchIsAskedAgain** — another app, an app with no answer, nothing awaited,
-  or a wait past the horizon: the answer is taken as it is.
-- **testFocusedWindowReadPropagatesOnlyBusyErrors** — a read cut short by the cap preserves the exact busy
-  error for the scheduler; other errors become no window, and successful answers (including nil) are preserved.
-  This unit test does not execute the scheduler's retries or macOS focus delivery.
-- **testAnUnansweredSwitchStopsBeingAwaitedAtTheHorizon** — an operation that bailed before its read never
-  answers, and the wait expires rather than holding every later activation of that app.
-- **testCurrentTargetCoveredByAnotherAppNeedsARaise** — the captured failure: the target app is front while
-  another app's overlapping window remains above its target.
-- **testCorrectZOrderNeedsNoRaise** — the ordinary successful switch pays no second Accessibility call.
-- **testSupersededOrNoLongerFrontTargetNeedsNoRaise** — a delayed verification cannot undo a newer user
-  action.
-- **testATargetMissingFromTheScreenNeedsNoRaise** — a target the on-screen list does not show (a Space
-  transition still animating) is not evidence of a covered window.
-- **testNonCoveringAndTransparentWindowsNeedNoRaise** — unrelated windows, invisible overlays, floating
-  windows and the target app's own windows are not mistaken for a failed switch.

@@ -11,9 +11,8 @@ import Cocoa
 /// with the mask removed entirely (no record-length gate, no subtype filter, every click hit-tested first)
 /// found no acquire subtype of any value for an in-app click or for Cmd+`, on two different apps — only the
 /// 22/23 resign pair afterwards. Five minutes of ordinary use produced 17 type-13 events: 2 x sub 9, 7 x sub
-/// 22, 8 x sub 23. So `clickReactivate` and `commandBacktick` are decoded but have never been observed
-/// firing. Treat this channel as the click channel and nothing more; anything else that needs naming has to
-/// come from the app's own Accessibility answer.
+/// 22, 8 x sub 23. Treat this channel as the click channel and nothing more; anything else that needs naming
+/// has to come from the app's own Accessibility answer.
 ///
 /// Three placements were compared with the same mask; only the annotated session tap sees events addressed to
 /// other processes:
@@ -72,15 +71,10 @@ class WindowAttentionEvents {
     private static let expectedRecordLength = 248
 
     private static var eventTap: CFMachPort?
-    /// Independent kill switch: a provider this experimental must be switchable off without touching the
-    /// others.
-    static var enabled = true
 
     static func observe() {
-        guard enabled else { return }
         guard fields != nil else {
             Logger.debug { "attention tap: event fields unsupported" }
-            TrackingTelemetryRecorder.attentionTapLifecycle(installed: false, enabled: false)
             return
         }
         eventTap = CGEvent.tapCreate(
@@ -92,20 +86,17 @@ class WindowAttentionEvents {
             userInfo: nil)
         guard let eventTap else {
             Logger.debug { "attention tap: not installed" }
-            TrackingTelemetryRecorder.attentionTapLifecycle(installed: false, enabled: false)
             return
         }
-        guard let runLoop = BackgroundWork.keyboardAndMouseAndTrackpadEventsThread?.runLoop else {
+        guard let runLoop = BackgroundWork.inputEventsThread?.runLoop else {
             Logger.debug { "attention tap: no runloop to install on" }
             return
         }
         CFRunLoopAddSource(runLoop, CFMachPortCreateRunLoopSource(nil, eventTap, 0), .commonModes)
-        TrackingTelemetryRecorder.attentionTapLifecycle(installed: true, enabled: true)
     }
 
     static func reEnableTapIfNeeded() {
-        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: enabled) {
-            TrackingTelemetryRecorder.attentionTapLifecycle(installed: true, enabled: true)
+        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: true) {
             Logger.warning { "attention tap re-enabled" }
         }
     }
@@ -122,32 +113,29 @@ class WindowAttentionEvents {
 
     /// **Fails closed on an unknown layout.** If the record length is not what every measurement produced,
     /// the field ids may mean something else on this OS build and a wid read from them would be a guess. The
-    /// event is counted as invalid and nothing is stamped.
+    /// event is dropped and nothing is stamped.
     private static func decode(_ event: CGEvent) {
         guard let fields else { return }
         let length = event.getIntegerValueField(fields.recordLength)
-        guard length == expectedRecordLength else { return invalid(nil) }
+        guard length == expectedRecordLength else { return }
         let subtype = Int(event.getIntegerValueField(fields.subtype))
         guard let kind = AttentionSubtype(rawValue: subtype) else { return other(subtype) }
         let wid = CGWindowID(truncatingIfNeeded: event.getIntegerValueField(fields.windowId))
         let pid = pid_t(truncatingIfNeeded: event.getIntegerValueField(fields.targetPid))
-        guard wid != 0, pid > 0 else { return invalid(subtype) }
+        guard wid != 0, pid > 0 else { return }
         DispatchQueue.main.async { deliver(kind, pid: pid, wid: wid) }
     }
 
     private static func deliver(_ kind: AttentionSubtype, pid: pid_t, wid: CGWindowID) {
         guard !isOurOwnPanel(pid) else { return }
         switch kind {
-        case .clickActivate, .clickReactivate:
-            AttentionEngine.directedAttention(.clickActivation, pid: pid, wid: wid, subtype: kind.rawValue)
-        case .commandBacktick:
-            AttentionEngine.directedAttention(.commandBacktick, pid: pid, wid: wid, subtype: kind.rawValue)
+        case .clickActivate, .clickReactivate, .commandBacktick:
+            AttentionEngine.directedAttention(pid: pid, wid: wid)
         case .resignA, .resignB:
-            // Diagnostics only, never a winner. A resign fires in pairs a millisecond apart, and one of them
-            // has been measured naming the window that had just ACQUIRED key — so "the last resign names who
-            // really had it" is false, and a hung app can leave a Space with no key window at all while its
-            // resign still fired.
-            TrackingTelemetryRecorder.attentionResign(pid: pid, wid: wid, subtype: kind.rawValue)
+            // Never a winner. A resign fires in pairs a millisecond apart, and one of them has been measured
+            // naming the window that had just ACQUIRED key — so "the last resign names who really had it" is
+            // false, and a hung app can leave a Space with no key window at all while its resign still fired.
+            break
         }
     }
 
@@ -156,30 +144,23 @@ class WindowAttentionEvents {
         pid == AXUIElement.currentProcessPid
     }
 
-    private static func invalid(_ subtype: Int?) {
-        TrackingTelemetryRecorder.attentionTapInvalid(subtype: subtype)
-    }
-
     private static func other(_ subtype: Int) {
         guard Logger.debugEnabled else { return }
         Logger.debug { "attention tap: unhandled subtype \(subtype)" }
     }
 }
 
-/// The type-13 subtypes with a known sender inside the WindowServer. Every one of these was traced to its
-/// `CPXPostEvent` call site; the rest are recorded only as counts.
-///
-/// The call sites exist, but only 9 has ever been seen posting. 18 and 19 are kept decoded rather than
-/// deleted so that an OS build which does start using them shows up as a subtype we already name, instead of
-/// as an unhandled count nobody reads.
+/// The type-13 subtypes with a known sender inside the WindowServer, each traced to its `CPXPostEvent` call
+/// site; the rest are logged as unhandled. Only 9 has ever been seen posting (`WindowAttentionEvents`). 18 and
+/// 19 are decoded anyway so that an OS build which starts posting them is acted on.
 enum AttentionSubtype: Int {
-    /// `CGXSendDeferredAct` — a click that activates another app's window. **The only one measured firing.**
+    /// `CGXSendDeferredAct` — a click that activates another app's window.
     case clickActivate = 9
     /// `CGXSendReactivate` — would be a click re-activating the already-front app's window. Never observed:
-    /// that click emits no type-13 at all (SCENARIOS §C).
+    /// that click emits no type-13 at all.
     case clickReactivate = 18
     /// `_XCycleWindows` — would be the WindowServer's own Cmd+` cycle. Never observed: Cmd+` emits KeyDown,
-    /// KeyUp and the resign pair, and nothing else (SCENARIOS §E, §M).
+    /// KeyUp and the resign pair, and nothing else.
     case commandBacktick = 19
     case resignA = 22
     case resignB = 23

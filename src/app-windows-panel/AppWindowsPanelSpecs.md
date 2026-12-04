@@ -1,7 +1,5 @@
 # AppWindowsPanel — Specs
 
-## Summary
-
 A floating panel that lists one app's windows as live thumbnails, one tile per window, laid out like a switcher
 tile: a row with close / minimize / fullscreen, the app icon and the window's title, then the thumbnail. There is
 no header. Its trigger is Dock hover previews (`DockPreviewsRulesSpecs.md`). It shares the switcher's
@@ -9,8 +7,6 @@ look (`NativeLookSpecs.md`).
 
 Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes and placement:
 `AppWindowsPanelLayoutSpecs.md`.
-
-## Behavior & edge cases
 
 - **Focus.** The panel never activates AltTab and never becomes key, so the user's app keeps focus. Its
   tiles and buttons accept the first click.
@@ -21,7 +17,13 @@ Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes
   symbols while hovered.
 - **Nothing to list.** An app with no window to list shows no panel, and the panel hides once its list
   becomes empty.
-- **Buttons.** Close, minimize and fullscreen only; there is no hide or quit button.
+- **Too many windows.** The panel stops at the screen's height (see `AppWindowsPanelLayoutSpecs.md`). The
+  windows that don't fit are the last in the panel's order, so the least recently used, minimized ones and a
+  hidden app's first; a "+N more" label takes the last slot. The label can't be clicked: no action fits, and
+  opening the switcher is what hides the panel. The panel asks for captures of the windows it shows: on show,
+  and for a window that moves into a slot later (when one before it is closed or minimized). Closing a window
+  that isn't shown still updates the count.
+- **Buttons.** Close, minimize and fullscreen only.
 - **Fading.** The panel fades in when it comes on screen, not when it moves from one Dock icon to the next.
   It hides at once, and releases its images then.
 - **Thumbnails.** On show, cached thumbnails are drawn at once, then the listed windows are captured. Every
@@ -38,10 +40,11 @@ Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes
 - **Not a switcher window.** The panel's untitled, floating, `.unknown`-subrole window is never admitted
   as a window in the switcher.
 
-## Test scenarios
+## Checking
 
 The shell is AppKit and window events, so it has no unit tests; its pure parts do
 (`AppWindowsSelectionTests.swift`, `AppWindowsPanelLayoutTests.swift`). The Debug snapshot mode
 (`--benchmark snapshot <dir>`) shows the panel for the app with the most listed windows, in both Space
-scopes, saves a picture of each, and logs an error if the panel stays visible once the switcher opens or
-is listed as a switcher window.
+scopes, then squeezed into a one-row room (`app-windows-panel-overflow`: an app whose windows don't fit in one
+row shows "+N more"), saves a picture of each, and logs an error if the squeezed panel is taller than its room,
+if the panel stays visible once the switcher opens, or if it is listed as a switcher window.

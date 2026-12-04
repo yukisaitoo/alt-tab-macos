@@ -3,7 +3,7 @@ import AppKit
 /// An SF Symbol beside a segment's label in native segments (`LabelAndControl.makeSegmentedControl`).
 enum SegmentSymbol {
     static let pointSize: CGFloat = 13
-    /// Room for anti-aliasing around the glyph; see `NSImage.fromSymbol`.
+    /// Transparent room around the glyph, so its anti-aliased edges aren't clipped.
     static let margin: CGFloat = 1
     /// What AppKit leaves between a segment's image and its label. It reads as cramped next to round
     /// glyphs and letters like S or M, hence `extraGap`.

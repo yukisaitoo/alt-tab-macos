@@ -35,7 +35,7 @@ enum MissionControlOverlay {
     /// The shield counts only when it covers a whole screen. Outside of any gesture, some machines on macOS 27
     /// list a 66×82 surface at the shield's level, off-screen, while an app window is focused: its size and
     /// place are those of a Stage Manager stage icon with the strip hidden. With several stages there is one
-    /// per stage. Read as a shield, it made every summon abort as if App Exposé were up
+    /// per stage. Read as a shield, it would make every summon abort as if App Exposé were up
     /// (`testSmallSurfaceAtShieldLevelIsNotAGesture`).
     static func gesture(_ surfaces: [Surface], screenSizes: [CGSize]) -> Gesture {
         var hasShield = false, hasSpacesBar = false, hasShowDesktop = false

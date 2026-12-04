@@ -19,13 +19,3 @@ session (#6051).
   passed to `kill`, since `kill(-1, 0)` probes every process the user owns.
 - A zombie (exited, not yet reaped) is alive to the kernel. `isZombie()` is the separate question and is
   what `ApplicationDiscriminator` asks next.
-
-## Test scenarios
-
-Mirrors `ProcessLivenessTests.swift` 1:1.
-
-- **testOwnPidIsAlive** — the test process's pid is alive.
-- **testReapedPidIsNotAlive** — a child that ran to completion and was waited on is not alive.
-- **testUnsignalableProcessIsAlive** — pid 1 (root-owned, `EPERM`) is alive.
-- **testNonPositivePidIsNotAlive** — `-1` and `0` are not alive.
-- **testZombieIsAliveButZombie** — a child that exited but wasn't reaped is both alive and a zombie.

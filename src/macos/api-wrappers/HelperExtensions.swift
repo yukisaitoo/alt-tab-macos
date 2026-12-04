@@ -28,34 +28,7 @@ extension NSAppearance {
     }
 }
 
-extension NSColor {
-    /// Dynamically adapts to changes in System Settings; no need to listen to notifications.
-    class var systemAccentColor: NSColor {
-        NSColor.controlAccentColor
-    }
-
-    /// A color that resolves itself per-appearance, so AppKit re-renders it automatically on a
-    /// Dark/Light switch with no event observing and no manual repaint (as long as it's drawn by a
-    /// view that re-resolves `NSColor`s, e.g. `NSBox`, rather than baked into `layer.backgroundColor`
-    /// via `.cgColor`).
-    private static func dynamicAppearanceColor(light: NSColor, dark: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.isDarkMode ? dark : light }
-    }
-
-    class var tableHoverColor: NSColor {
-        dynamicAppearanceColor(
-            light: NSColor(srgbRed: 235 / 255, green: 235 / 255, blue: 235 / 255, alpha: 0.8),  // #ebebeb
-            dark: NSColor(srgbRed: 54 / 255, green: 54 / 255, blue: 54 / 255, alpha: 0.8))       // #363636
-    }
-}
-
 extension CALayer {
-    func centerInSuperlayer(x: Bool = false, y: Bool = false) {
-        guard let superlayer else { return }
-        if x { frame.origin.x = ((superlayer.bounds.width - frame.width) / 2).rounded() }
-        if y { frame.origin.y = ((superlayer.bounds.height - frame.height) / 2).rounded() }
-    }
-
     func applyShadow(_ shadow: NSShadow?) {
         guard let shadow else { shadowOpacity = 0; return }
         shadowColor = shadow.shadowColor?.cgColor
@@ -89,10 +62,6 @@ extension NSView {
     func addSubviews(_ views: [NSView]) {
         subviews = subviews + views
     }
-
-    func setSubviewAbove(_ view: NSView) {
-        addSubview(view, positioned: .above, relativeTo: nil)
-    }
 }
 
 extension Collection {
@@ -120,61 +89,22 @@ extension DispatchQoS {
     }
 }
 
-extension NSView {
-    /// Wrap this view in a container that adds top padding above it. Used as a window's
-    /// `contentView` when the window has `.fullSizeContentView` — the content view extends
-    /// behind the traffic-light buttons, so the actual content needs a top inset to avoid
-    /// overlapping them.
-    func wrappedWithTitlebarPadding(_ padding: CGFloat = 10) -> NSView {
-        let wrapper = NSView()
-        wrapper.translatesAutoresizingMaskIntoConstraints = false
-        translatesAutoresizingMaskIntoConstraints = false
-        wrapper.addSubview(self)
-        NSLayoutConstraint.activate([
-            topAnchor.constraint(equalTo: wrapper.topAnchor, constant: padding),
-            leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
-            trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
-            bottomAnchor.constraint(equalTo: wrapper.bottomAnchor),
-        ])
-        return wrapper
-    }
-}
-
 extension NSImage {
-    // NSImage(named) caches/reuses NSImage objects; we force separate instances of images by using copy()
-    static func initCopy(_ name: String) -> NSImage {
-        return NSImage(named: name)!.copy() as! NSImage
-    }
-
-    /// Render an SF Symbol from the bundled `SF Pro Text` subset font as a template NSImage.
+    /// A template image of the SF Symbol, with `margin` of transparent room on every side.
+    ///
     /// Tint at the call site via `NSImageView.contentTintColor` or by drawing into a tinted
     /// container. The image is rasterised at `pointSize`; for crisp Retina output, pass the
     /// displayed point size — AppKit handles @2x via the backing scale.
-    ///
-    /// The image is cropped to the glyph's ink bounds (the actual visible pixels), not the
-    /// font's typographic box. This makes `NSSegmentedControl` and similar containers center
-    /// the glyph correctly — math symbols like `+`/`−` sit on the math axis, which doesn't
-    /// match the typographic midline, so a typographic-box image renders visibly off-centre.
-    ///
-    /// `margin` adds transparent room on every side, keeping the glyph centred. Anti-aliasing paints
-    /// up to one device pixel past the ink bounds, so with no margin the glyph's bottom and left
-    /// edges are shaved flat (measured on the 13pt moon phases: the bottom and left pixel rows are
-    /// fully opaque, the top one is not).
     static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, margin: CGFloat = 0) -> NSImage {
-        let font = NSFont(name: "SF Pro Text", size: pointSize)!
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-        let attrStr = NSAttributedString(string: symbol.rawValue, attributes: attrs)
-        let line = CTLineCreateWithAttributedString(attrStr)
-        let inkBounds = CTLineGetImageBounds(line, nil)
-        let imageSize = NSSize(width: ceil(inkBounds.width + 2 * margin), height: ceil(inkBounds.height + 2 * margin))
-        let image = NSImage(size: imageSize)
-        image.lockFocus()
-        if let ctx = NSGraphicsContext.current?.cgContext {
-            ctx.translateBy(x: (imageSize.width - inkBounds.width) / 2 - inkBounds.origin.x,
-                y: (imageSize.height - inkBounds.height) / 2 - inkBounds.origin.y)
-            CTLineDraw(line, ctx)
+        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+        guard let glyph = NSImage(systemSymbolName: symbol.rawValue, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration) else { return NSImage() }
+        let size = NSSize(width: ceil(glyph.size.width + 2 * margin), height: ceil(glyph.size.height + 2 * margin))
+        let image = NSImage(size: size, flipped: false) { rect in
+            glyph.draw(in: NSRect(x: (rect.width - glyph.size.width) / 2, y: (rect.height - glyph.size.height) / 2,
+                width: glyph.size.width, height: glyph.size.height))
+            return true
         }
-        image.unlockFocus()
         image.isTemplate = true
         return image
     }
@@ -258,7 +188,7 @@ extension NSWindow {
 
     /// Safe replacement for `setFrameAutosaveName`: that call doesn't just register a name, it
     /// immediately applies the frame persisted under "NSWindow Frame <name>". A corrupt persisted
-    /// frame makes that apply throw and aborts the app (FeedbackWindow crash f481d5b0). Drop the bad
+    /// frame makes that apply throw and aborts the app (seen in the field). Drop the bad
     /// value first so AppKit never sees it. Returns whether a valid saved frame is present.
     @discardableResult
     func setFrameAutosaveNameSafely(_ name: NSWindow.FrameAutosaveName) -> Bool {
@@ -289,17 +219,6 @@ class ModifierFlags {
     }
 }
 
-extension Optional {
-    enum Error: Swift.Error {
-        case unexpectedNil
-    }
-
-    // useful call multiple statements that could fail, and have a unique do-catch block to handle failures
-    func unwrapOrThrow() throws -> Wrapped {
-        if let self { return self } else { throw Error.unexpectedNil }
-    }
-}
-
 extension NSRunningApplication {
     func debugId() -> String { "(pid:\(processIdentifier) \(bundleIdentifier ?? bundleURL?.absoluteString ?? executableURL?.absoluteString ?? localizedName))" }
 }
@@ -318,28 +237,16 @@ extension String.StringInterpolation {
 }
 
 extension CGEvent {
-    func toNSEvent() -> NSEvent? {
-        if Thread.isMainThread {
-            return NSEvent(cgEvent: self)
-        }
-        // conversion has to happen on the main-thread, or appkit will crash
-        var nsEvent: NSEvent?
-        DispatchQueue.main.sync {
-            nsEvent = NSEvent(cgEvent: self)
-        }
-        return nsEvent
-    }
-
-    static func createInputTap(control: String, tap: CGEventTapLocation, options: CGEventTapOptions,
+    static func createInputTap(tap: CGEventTapLocation, options: CGEventTapOptions,
                                eventsOfInterest: CGEventMask, callback: @escaping CGEventTapCallBack) -> CFMachPort? {
         return CGEvent.tapCreate(tap: tap, place: .headInsertEventTap, options: options,
             eventsOfInterest: eventsOfInterest, callback: callback, userInfo: nil)
     }
 
-    /// Mandatory input failures suspend startup and share the persisted recovery budget.
+    /// A refused tap stops startup (`StartupRecovery`).
     static func createRequiredTap(control: String, tap: CGEventTapLocation, options: CGEventTapOptions, eventsOfInterest: CGEventMask,
                                    callback: @escaping CGEventTapCallBack, runLoop: CFRunLoop?) -> CFMachPort? {
-        guard let port = createInputTap(control: control, tap: tap, options: options,
+        guard let port = createInputTap(tap: tap, options: options,
             eventsOfInterest: eventsOfInterest, callback: callback) else {
             StartupRecovery.failed(control)
             return nil

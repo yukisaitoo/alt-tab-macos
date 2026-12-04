@@ -8,10 +8,6 @@ class Spaces {
     static var idsAndIndexes = [(CGSSpaceID, SpaceIndex)]()
     private static var queryOrder = QueryIssueOrder()
 
-    static func isSingleSpace() -> Bool {
-        return idsAndIndexes.count == 1
-    }
-
     /// A point-in-time read of the Space layout + (optionally) per-window membership, gathered entirely
     /// from SkyLight. `query` does all the blocking CGS IPC and touches no main-only state, so it can run
     /// OFF the main thread; `applyTopology` writes the statics on the main thread. `mainScreenUuid` is
@@ -49,13 +45,13 @@ class Spaces {
         return Snapshot(managedDisplaySpaces: raw, currentSpaceId: current, windowToSpacesMap: map, mainScreenUuid: mainScreenUuid)
     }
 
-    /// MAIN-thread: write the statics from a snapshot. Returns whether topology / visible Spaces / current
-    /// Space changed, so callers can skip a re-render when nothing moved.
     @discardableResult
     static func beginQuery() -> UInt64 {
         queryOrder.issue()
     }
 
+    /// MAIN-thread: write the statics from a snapshot. Returns whether topology / visible Spaces / current
+    /// Space changed, so callers can skip a re-render when nothing moved; nil when a newer query was issued.
     static func applyTopology(_ s: Snapshot, issuedAt: UInt64) -> Bool? {
         guard queryOrder.accepts(issuedAt) else { return nil }
         let beforeIds = idsAndIndexes.map { $0.0 }

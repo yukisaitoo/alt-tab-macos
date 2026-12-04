@@ -39,36 +39,6 @@ no string that gets in by another route can move the grid again.
   and this sits on the AX update path.
 - **The empty string stays empty** — `bestEffortTitle` already fell back to the app name before reaching here,
   and an app with no localized name legitimately yields `""`.
-
----
-
-## Test scenarios
-
-Mirrors `WindowTitleTests.swift` 1:1.
-
-### A. Nothing to do
-- **testPlainTitleIsUntouched** — an ordinary one-line title comes back identical.
-- **testEmptyTitleStaysEmpty** — `""` → `""`.
-- **testTabsAndDoubleSpacesInsideALineAreKept** — only line breaks are the target.
-
-### B. The break becomes a separator
-- **testLineFeedBecomesOneSpace** — the Telegram shape: `"Channel\nFirst line of the post"`.
-- **testCarriageReturnBecomesOneSpace** — a lone CR breaks a line for AppKit too.
-- **testCrlfBecomesOneSpaceNotTwo** — the pair is one break.
-- **testBlankLineBetweenParagraphsBecomesOneSpace** — `"a\n\n\nb"` → `"a b"`.
-- **testVerticalTabAndFormFeedAreFlattened** — the other two C0 breaks.
-- **testNextLineAndUnicodeSeparatorsAreFlattened** — U+0085, U+2028, U+2029.
-
-### C. Whitespace around the break
-- **testIndentationAfterABreakIsDropped** — the Warp shape: a pasted script's leading indent.
-- **testTrailingSpacesBeforeABreakAreDropped** — `"a  \n  b"` → `"a b"`.
-
-### D. Breaks at the edges
-- **testLeadingBreakProducesNoSpace** — `"\nTitle"` → `"Title"`.
-- **testTrailingBreakProducesNoSpace** — `"Title\n"` → `"Title"`.
-- **testATitleOfNothingButBreaksIsEmpty** — `"\n\n"` → `""`.
-
-### E. The measurement this exists for
-- **testFlattenedTitleMeasuresOneLineHigh** — the real assertion behind #6010: a multi-line title measured
-  through an `NSTextField` cell is several line heights tall, and the flattened one is exactly as tall as a
-  plain title. Pins the AppKit behaviour the rest of the file is reasoning about.
+- **The measurement is the point**: a multi-line title measured through an `NSTextField` cell is several line
+  heights tall, and the flattened one is exactly as tall as a plain title. That AppKit behaviour is pinned by
+  a test of its own, since the rest of the rules reason from it.

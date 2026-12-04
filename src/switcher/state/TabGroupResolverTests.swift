@@ -78,7 +78,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testTabCountRefusesToFoldMoreCandidatesThanTabs() {
-        // The bound on that new clause. AX says 2 tabs, so at most ONE background tab exists — a second
+        // The bound on the tab-count clause. AX says 2 tabs, so at most ONE background tab exists — a second
         // Space-less same-frame candidate means the cluster holds something that is NOT our tab (a separate
         // window gone transiently Space-less, or a second group of this app at the same frame). Which one is
         // the intruder is undecidable here and guessing would HIDE a real window, so refuse the whole fold.
@@ -116,7 +116,7 @@ final class TabGroupResolverTests: XCTestCase {
     func testAnUnaccountedForMemberRestoresThePositionSplit() {
         // The waiver is EXACT, not a bound: one more same-size member than the visible declared tabs means the
         // cluster holds something that is NOT our tab, and across positions we can no longer tell which. This
-        // is rec11's shape — two cascaded Finder windows, all tabs titled the same, AX reporting more titles
+        // is the measured cascaded-Finder shape — two cascaded Finder windows, all tabs titled the same, AX reporting more titles
         // than there are tracked wids (Finder destroys a backgrounded tab's window) — where position is the
         // only fact separating the two windows.
         //
@@ -264,7 +264,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testGeometryPrefersEstablishedVisibleOverBackgroundTab() {
-        // Hysteresis: `updateState` backfills the active's Space onto every background tab, so several members
+        // Hysteresis: `normalizeGroupVisibility` backfills the active's Space onto every background tab, so several members
         // hold a Space. Geometry must keep the ESTABLISHED visible (`!isTabbed`) as the representative, not
         // reassign it to a background tab that merely also holds a (backfilled) Space — that flip changed
         // which wid is shown and flickered its thumbnail. Ordered so a tabbed member comes first.
@@ -305,7 +305,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testFullscreenWindowIsNeverClaimedAsAWindowedGroupsTab() {
-        // rec24c: switching Spaces TO a fullscreen window made it transiently Space-less (transition
+        // Switching Spaces TO a fullscreen window made it transiently Space-less (transition
         // noise), its shared "lwouis" title matched a windowed group's active, and positionsCompatible's
         // fullscreen waiver would otherwise let the windowed group annex the fullscreen WINDOW. The
         // fullscreen Space invariant forbids it: a fullscreen window is its own window on its own Space,
@@ -445,7 +445,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testNewlyDiscoveredActiveClaimsOnScreenSameSizeSibling() {
-        // The creation-race fix: a brand-new active tab (activeIsNewlyDiscovered) claims its previous active
+        // The creation race: a brand-new active tab (activeIsNewlyDiscovered) claims its previous active
         // tab even though that sibling still shows a stale Space (its 1326 hasn't landed) — same app, same
         // size, matching title — so the pair groups atomically and the old tab never flashes as a 2nd tile.
         let active = tw(wid: 1, title: "~")
@@ -502,7 +502,7 @@ final class TabGroupResolverTests: XCTestCase {
 
     func testHeldWindowIsClaimableDespiteHoldingASpace() {
         // A held window is a backgrounding tab mid-swap; the Space it holds was borrowed onto it by the
-        // adapter (anti-vanish), so it must not count as on-screen evidence against the claim (rec14).
+        // adapter (anti-vanish), so it must not count as on-screen evidence against the claim.
         let active = tw(wid: 1, title: "~")
         var held = tw(wid: 2, spaceIds: [1], title: "~")  // holds a (borrowed) Space
         held.isHeld = true
@@ -524,7 +524,7 @@ final class TabGroupResolverTests: XCTestCase {
 
     func testBorrowedSpaceWindowIsClaimable() {
         // A Space COPIED onto a window by the tab machinery (backfill / representative borrow) is our
-        // annotation, not CGS evidence — it must not defeat the claim (rec20's orphaned ex-representative).
+        // annotation, not CGS evidence — it must not defeat the claim (an ex-representative orphaned with its lent Space).
         let active = tw(wid: 1, title: "~")
         var exRep = tw(wid: 2, spaceIds: [1], title: "~")
         exRep.spaceIsBorrowed = true
@@ -552,10 +552,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testDynamicTitleMismatchKeepsSibling() {
-        // The cause-B flap, now FIXED: the AXTabGroup reports the inactive tab as "B2" (Terminal renamed it)
+        // The cause-B flap: the AXTabGroup reports the inactive tab as "B2" (Terminal renamed it)
         // but the tracked window still reads "B1". Title equality fails, yet the sibling is still tabbed into
         // this group, so it's KEPT (not dropped, not shown as a separate window) and "B2" is NOT reported
-        // untracked (we already hold that tab). This is the #5830 stability fix.
+        // untracked (we already hold that tab). The #5830 stability rule.
         let active = tw(wid: 1, title: "A", tabbedSiblingWids: [1, 2])
         let stale = tw(wid: 2, title: "B1", isTabbed: true, tabbedSiblingWids: [1, 2])
         let m = TabGroupResolver.matchSiblings(active: active, axTitles: ["A", "B2"],
@@ -743,10 +743,9 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testNearbyButNotIdenticalPositionsIncompatible() {
-        // This used to assert the opposite, on the assumption that "close enough" meant "same window". macOS
-        // CASCADES new windows by 29px, so "close" is precisely where a SECOND window lives — real-world rec11
-        // (`testCascadedWindowTabsAreNotClaimedAcrossWindows`) had two same-size Finder windows one cascade
-        // step apart swallow each other. A tab IS its parent's frame: same window ⇒ same position, exactly.
+        // macOS CASCADES new windows by 29px, so "close" is precisely where a SECOND window lives
+        // (`testCascadedWindowTabsAreNotClaimedAcrossWindows`: two same-size Finder windows one cascade
+        // step apart swallowed each other). A tab IS its parent's frame: same window ⇒ same position, exactly.
         let a = tw(wid: 1, position: CGPoint(x: 100, y: 100))
         let b = tw(wid: 2, position: CGPoint(x: 120, y: 130))
         XCTAssertFalse(TabGroupResolver.positionsCompatible(a, b))
@@ -831,7 +830,6 @@ final class TabGroupResolverTests: XCTestCase {
 
     // MARK: - what the handover pair decides and geometry cannot
     //
-    // Both were written RED, before the change, so "the rework worked" had a definition that predated it.
     // Each states a case where two candidate windows are identical on every fact the kernel has EXCEPT who
     // handed over to whom — so neither is closable by tightening geometry.
 
@@ -857,18 +855,16 @@ final class TabGroupResolverTests: XCTestCase {
                        "window B claimed a tab that backgrounded inside window A")
     }
 
-    /// **The drag-out that lands on the parent's frame.** `dragOutVerdict` compares FRAMES, and its own
-    /// comment concedes the two cases are indistinguishable that way — a dragged-out tab starts at its
-    /// parent's frame. So a tab torn out and dropped back over its parent reads as a tab switch, and the
-    /// verdict is final ("same frame ⇒ stop checking"): the new window stays in the group and is hidden as a
-    /// tab of it.
+    /// **The drag-out that lands on the parent's frame.** By frames alone the two cases are
+    /// indistinguishable — a dragged-out tab starts at its parent's frame — so a tab torn out and dropped
+    /// back over its parent reads as a tab switch, and "same frame" is final: the new window would stay in
+    /// the group, hidden as a tab of it.
     ///
     /// The pair separates them without looking at frames at all. A tab SWITCH is a join matched by the
     /// outgoing tab's leave on that Space. A drag-OUT is a join with no leave — the parent's active tab
     /// never went anywhere, which is exactly the state below (`prevRep` still holds Space 1, un-tabbed).
-    /// Note the fix is not only this kernel: "no leave arrived" is only true once the pairing window has
-    /// elapsed, so the caller's re-check (`armDragOutCheck`, which already carries an attempt count) is what
-    /// has to feed that fact in. This pins the decision the kernel would then make.
+    /// "No leave arrived" is only true once the pairing window has elapsed, which the caller's re-check
+    /// (`dragOutCheck`) feeds in as `pairingWindowElapsed`.
     func testDragOutIsDecidedByTheMissingLeaveNotTheFrame() {
         let joiner = tw(wid: 1, spaceIds: [1])                       // torn out, dropped at the parent's frame
         let prevRep = tw(wid: 2, spaceIds: [1])                      // never left: no 1326 ever paired with it
@@ -937,7 +933,7 @@ final class TabGroupResolverTests: XCTestCase {
     func testRepresentativePrefersTheMostRecentlyFocusedOnScreenMember() {
         // Mid-switch interleaving: TWO members are on-screen un-tabbed (the outgoing tab's 1326 hasn't
         // landed). Focus decides — the most recently focused member is the active tab by definition,
-        // whichever order the AX reads landed in (rec18).
+        // whichever order the AX reads landed in.
         let older = tw(wid: 1, spaceIds: [1], tabbedSiblingWids: [1, 2], lastFocusOrder: 1)
         let fresher = tw(wid: 2, spaceIds: [1], tabbedSiblingWids: [1, 2], lastFocusOrder: 0)
         XCTAssertEqual(TabGroupResolver.groupRepresentative([older, fresher]), 2)
@@ -979,7 +975,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testHoldsWhenAMintedTabSwitchAnnouncedItselfViaAnUntrackedSpaceJoin() {
-        // rec24: Finder mints a brand-new wid per tab switch and emits NO create for it — only a 1325 onto
+        // Finder mints a brand-new wid per tab switch and emits NO create for it — only a 1325 onto
         // the visible Space, one beat before the outgoing tab's 1326. That join is as much a replacement
         // signal as an 811; without this leg the outgoing rep went phantom and the tile vanished ~800ms
         // until the minted wid's discovery re-claimed the group.
@@ -1020,7 +1016,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testReplacementMustBeTheSameWindowsNextTab() {
-        // rec13's lesson, as a rule: the held tab (133,89) must NOT be released because a DIFFERENT window of
+        // The held tab (133,89) must NOT be released because a DIFFERENT window of
         // the same app has a tile. Same app, same size, on-screen, drawable — but its own frame, so it can't
         // show this window's content, and releasing would leave this group with nothing.
         let held = tw(wid: 1, size: CGSize(width: 920, height: 436), position: CGPoint(x: 133, y: 89),
@@ -1039,7 +1035,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testAnotherFullscreenWindowIsNotAReplacement() {
-        // rec27 (live): bursting ⌘T inside a FULLSCREEN Finder window while a second fullscreen Finder window
+        // Live: bursting ⌘T inside a FULLSCREEN Finder window while a second fullscreen Finder window
         // sat on another Space made the first window's tile go out and come back. Every fullscreen window is
         // screen-sized at 0,0, so `sameFrame` — which normally proves "same window", since separate windows
         // of one app are cascaded 29px apart — matched the unrelated window on Space 4594 and released the
@@ -1054,12 +1050,10 @@ final class TabGroupResolverTests: XCTestCase {
         XCTAssertTrue(TabGroupResolver.hasPresentableReplacement(for: held, among: [held, ownNextTab]))
     }
 
-    /// rec27, the transcribed live flicker: the held tab is Space-LESS — that is what being held MEANS, its
-    /// 1326 just landed — so "is the candidate settled somewhere else?" cannot be answered against the held
-    /// window's current Space. It has to be answered against the Space it just LEFT (`lastLeftSpaceId`).
-    /// Getting this wrong is not academic: the first version of this guard compared against
-    /// `held.spaceIds`, which is empty in exactly the case that matters, so it never fired and the tile went
-    /// on vanishing.
+    /// The live flicker: the held tab is Space-LESS — that is what being held MEANS, its 1326 just landed —
+    /// so "is the candidate settled somewhere else?" cannot be answered against the held window's current
+    /// Space (`held.spaceIds` is empty in exactly the case that matters). It has to be answered against the
+    /// Space it just LEFT (`lastLeftSpaceId`).
     func testReplacementIsJudgedAgainstTheSpaceTheHeldTabJustLeft() {
         var held = tw(wid: 91409, size: CGSize(width: 1440, height: 900), position: .zero, spaceIds: [])
         held.lastLeftSpaceId = 5335
@@ -1159,4 +1153,8 @@ final class TabGroupResolverTests: XCTestCase {
         XCTAssertTrue(t.membersByGroup.isEmpty)
     }
     // Real captured Terminal/Finder scenarios live in RealWorldScenariosTests (the shared corpus), not here.
+}
+
+extension GeometryGroup {
+    var siblingWids: [CGWindowID] { [visibleWid] + backgroundWids }
 }

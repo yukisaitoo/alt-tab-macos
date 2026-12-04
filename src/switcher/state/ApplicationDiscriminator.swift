@@ -28,9 +28,9 @@ class ApplicationDiscriminator {
         "Application \(rejectionReason == nil ? "accepted" : "rejected") (pid:\(processIdentifier) \(bundleIdentifier ?? "nil"))\(rejectionReason == nil ? "" : " because \(rejectionReason!)")"
     }
 
-    /// A process's type is fixed for its whole life, but this verdict was re-bought every time: the refusal
-    /// memo in `Applications` only short-circuits `.discovery`, so every `.attention` lookup for a pid already
-    /// classified paid two Carbon IPCs again. Memoised per pid, guarded by the bundle id for the same reason
+    /// A process's type is fixed for its whole life, and the refusal memo in `Applications` only
+    /// short-circuits `.discovery`, so without this every `.attention` lookup for a pid already classified
+    /// pays two Carbon IPCs again. Memoised per pid, guarded by the bundle id for the same reason
     /// `RefusedApplication` is: macOS reuses pids, and an answer that outlived its process would classify the
     /// process that inherited the number. Entries are dropped in `Applications.removeRunningApplications`.
     ///

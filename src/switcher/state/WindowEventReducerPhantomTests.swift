@@ -13,28 +13,13 @@ final class WindowEventReducerPhantomTests: XCTestCase {
 
     /// Slack's real window, on the current Space, latched phantom by an earlier CGS pass.
     ///
-    /// `isOrderedIn` is what the CGS "visible" list used to stand in for. The kernel reads the WindowServer
-    /// bit now, so a test that means "this window is on screen" says so on the window rather than by putting
-    /// its wid in a list argument.
+    /// The kernel reads the WindowServer's ordered-in bit, so a test that means "this window is on screen"
+    /// says so on the window (`isOrderedIn`) rather than by putting its wid in a list argument.
     private func slackWindow(latchedPhantom: Bool = true, lastFocusOrder: Int = 0,
                              isOrderedIn: Bool = false) -> TrackedWindow {
-        TrackedWindow(id: "wid-\(Self.slackWid)", wid: Self.slackWid, pid: Self.slackPid, title: "Slack",
+        trackedWindow(Self.slackWid, Self.slackPid, "Slack", order: lastFocusOrder,
             size: CGSize(width: 2056, height: 1204), position: CGPoint(x: 0, y: 40),
-            spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-            isWindowlessApp: false, cgsPhantomLatch: latchedPhantom, isOrderedIn: isOrderedIn,
-            lastFocusOrder: lastFocusOrder, creationOrder: 1, hasThumbnail: true)
-    }
-
-    /// Another app's window, so the MRU has somewhere to shift a bump to (`applyFocusAndBump` is a no-op on
-    /// a one-window list) and so "not frontmost" has a plausible owner.
-    private func otherAppWindow(order: Int) -> TrackedWindow {
-        TrackedWindow(id: "wid-\(Self.otherWid)", wid: Self.otherWid, pid: Self.otherPid, title: "Chrome",
-            size: CGSize(width: 2056, height: 1204), position: CGPoint(x: 0, y: 40),
-            spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
-            creationOrder: 2, hasThumbnail: true)
+            cgsPhantomLatch: latchedPhantom, isOrderedIn: isOrderedIn, creationOrder: 1)
     }
 
     private func state(_ windows: [TrackedWindow], appIsActive: Bool = false) -> TrackedWindowState {
@@ -49,7 +34,6 @@ final class WindowEventReducerPhantomTests: XCTestCase {
                                     localizedName: "Google Chrome", isHidden: false),
             isActive: false)
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1]
         s.frontmostPid = appIsActive ? Self.slackPid : nil
         return s
@@ -82,7 +66,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(dropsPlaceholder(effects))
     }
 
-    /// The same flip, on the input that now carries it. The window coming back on screen is a WindowServer
+    /// The same flip, on the order-in. The window coming back on screen is a WindowServer
     /// order-in, which lands ~250ms before the CGS pass would have run — so the placeholder must be dropped
     /// from THERE, or Slack keeps a real tile and a windowless one at the same time (#5849).
     func testOrderInUnphantomsAndDropsThePlaceholder() {
@@ -133,9 +117,8 @@ final class WindowEventReducerPhantomTests: XCTestCase {
     /// still holding MRU slot 0, and the switcher's "previously-focused window" default skips a window and
     /// lands on the wrong app.
     ///
-    /// This used to be a FOCUS exemption, which meant threading "front of the MRU and its app is frontmost"
-    /// into a pure kernel and made the verdict depend on window order — the coupling that made three
-    /// separate attempts at #5954 regress. The ordered-in bit answers it as a fact about the window.
+    /// Not a FOCUS exemption: threading "front of the MRU and its app is frontmost" into a pure kernel makes
+    /// the verdict depend on window order. The ordered-in bit answers it as a fact about the window.
     func testOnScreenWindowSurvivesTheOrderedOutSignal() {
         var s = state([slackWindow(latchedPhantom: false, lastFocusOrder: 0, isOrderedIn: true)],
                       appIsActive: true)
@@ -153,8 +136,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertTrue(s.isPhantom(s.windows[0]))
     }
 
-    /// And with the app in the background, which is where the old focus exemption did not apply either —
-    /// kept so the two halves of that former rule are both still pinned.
+    /// And with the app in the background: frontmost or not, an ordered-out window is a phantom.
     func testOrderedOutWindowOfBackgroundAppIsFlagged() {
         var s = state([slackWindow(latchedPhantom: false, lastFocusOrder: 3)], appIsActive: false)
         _ = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
@@ -208,13 +190,13 @@ final class WindowEventReducerPhantomTests: XCTestCase {
 
     /// Reopening Slack from the Dock reaches the front through an activation that names only the process.
     /// The attention model uses Slack's cached answer or requests one bounded focused-window read. That answer
-    /// used to bump the MRU straight from the shell, so the latch survived: summoning the switcher 130 ms
-    /// later hid the window the user was looking at while it held slot 0, and the default pick skipped past
-    /// the previous window onto a third
+    /// must clear the latch: left latched, summoning the switcher 130 ms later hid the window the user was
+    /// looking at while it held slot 0, and the default pick skipped past the previous window onto a third
     /// app (System Settings, in the capture).
     func testTheReopenedWindowsLatchIsCleared() {
-        var s = state([slackWindow(latchedPhantom: true, lastFocusOrder: 1), otherAppWindow(order: 0)],
-            appIsActive: true)
+        // Another app's window in front gives the MRU somewhere to shift the bump to.
+        var s = state([slackWindow(latchedPhantom: true, lastFocusOrder: 1),
+            trackedWindow(Self.otherWid, Self.otherPid, "Chrome", order: 0)], appIsActive: true)
         XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched phantom")
         let effects = WindowEventReducer.reduce(&s, .attentionCommitted(wid: Self.slackWid,
             observed: Self.slackWid, at: 10.0))
@@ -225,11 +207,10 @@ final class WindowEventReducerPhantomTests: XCTestCase {
 
     // MARK: - E. An app whose last window turns phantom gets its placeholder in the SAME pass (#5849)
 
-    /// The other half of the placeholder's lifecycle, which had no owner: the app is now windowless, so the
-    /// icon tile must appear with this verdict. It used to come from the shell's per-app sweep, which runs
-    /// BEFORE the verdicts are applied and therefore judged the previous latch — so closing Slack's window
-    /// gave three different switchers in three consecutive summons (open window / nothing at all / closed-app
-    /// icon).
+    /// The other half of the placeholder's lifecycle: the app is now windowless, so the icon tile must appear
+    /// with this verdict. The shell's per-app sweep runs BEFORE the verdicts are applied and judges the
+    /// previous latch — left to it, closing Slack's window gave three different switchers in three
+    /// consecutive summons (open window / nothing at all / closed-app icon).
     func testLastWindowTurningPhantomEmitsAddWindowlessPlaceholder() {
         var s = state([slackWindow(latchedPhantom: false)])
         let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(

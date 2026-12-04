@@ -5,8 +5,6 @@ import ShortcutRecorder
 class TilesView {
     static var scrollView: ScrollView!
     static var contentView: EffectView!
-    static var currentEffectViewKind: EffectViewKind?
-    private static var cachedEffectViews: [EffectViewKind: EffectView] = [:]
     static var noWindowLabel = NSTextField(labelWithString: NSLocalizedString("No Window", comment: ""))
     static var rows = [[TileView]]()
     static var recycledViews = [TileView]()
@@ -23,7 +21,7 @@ class TilesView {
         updateBackgroundView()
         initialized = true
         growPoolToCoverWindows()
-        Self.updateCachedSizes()
+        layoutCache.labelHeight = labelLineHeight()
     }
 
     static func growPoolToCoverWindows() {
@@ -39,10 +37,9 @@ class TilesView {
     }
 
     /// A title label is always drawn on one line, so its height is a property of the FONT and of nothing
-    /// else. Measuring it off a tile's own label made it a property of that window's title instead:
-    /// `NSCell.cellSize.height` grows by one line height per line break in the string, so a single window
-    /// titled with a multi-line string made every tile in the grid that much taller and pushed the
-    /// thumbnails down inside them (#6010). `WindowTitle` keeps such a string out of the model; this keeps
+    /// else. Measured off a tile's own label it would depend on that window's title: `NSCell.cellSize.height`
+    /// grows by one line height per line break in the string, so one window titled with a multi-line string
+    /// makes every tile in the grid that much taller (#6010). `WindowTitle` keeps such a string out of the model; this keeps
     /// the metric out of reach of whatever does get in.
     private static let labelHeightProbe = TileTitleView(font: Appearance.font)
 
@@ -52,15 +49,8 @@ class TilesView {
         return labelHeightProbe.cell!.cellSize.height
     }
 
-    static func updateCachedSizes() {
-        layoutCache.labelHeight = labelLineHeight()
-        TileFontIconView.symbolCache.removeAll()
-    }
-
     static func updateBackgroundView() {
-        let kind = requiredEffectViewKind()
-        contentView = cachedEffectView(for: kind)
-        currentEffectViewKind = kind
+        updateEffectView()
         let host = contentView.hostView
         scrollView?.removeFromSuperview()
         scrollView = ScrollView()
@@ -68,32 +58,16 @@ class TilesView {
         host.addSubview(noWindowLabel)
     }
 
-    static func swapBackgroundViewIfNeeded() {
-        guard contentView != nil else { return }
-        let desired = requiredEffectViewKind()
-        guard desired != currentEffectViewKind else { return }
-        let newView = cachedEffectView(for: desired)
-        currentEffectViewKind = desired
-        let host = newView.hostView
-        host.addSubview(scrollView)
-        host.addSubview(noWindowLabel)
-        contentView = newView
-        TilesPanel.shared.contentView = newView
-    }
-
-    private static func cachedEffectView(for kind: EffectViewKind) -> EffectView {
-        if let cached = cachedEffectViews[kind] {
-            cached.updateAppearance()
-            return cached
+    /// Made once and reused, so anything that varies with size is re-applied by `updateAppearance()`.
+    private static func updateEffectView() {
+        guard contentView != nil else {
+            contentView = makeEffectView()
+            return
         }
-        let view = makeEffectView(for: kind)
-        cachedEffectViews[kind] = view
-        return view
+        contentView.updateAppearance()
     }
 
     static func reset() {
-        // it would be nicer to remove this whole "reset" logic, and instead update each component to check Appearance properties before showing
-        // Maybe in some Appkit willDraw() function that triggers before drawing it
         NSScreen.updatePreferred()
         Appearance.update()
         // thumbnails are captured continuously. They will pick up the new size on the next cycle
@@ -106,16 +80,14 @@ class TilesView {
         }
         updateBackgroundView()
         TilesPanel.shared.contentView = contentView
-        // Reuse the pooled tiles instead of reallocating them: recreating freed the tooltip-owning
-        // subviews while NSToolTipManager still referenced them, crashing when an in-flight tooltip
-        // timer fired. reapplyAppearance() refreshes the construction-time appearance state in place.
+        // Reuse the pooled tiles instead of reallocating them; see `TileView.reapplyAppearance`.
         for view in TilesView.recycledViews {
             view.reapplyAppearance()
         }
         thumbnailUnderLayer = TileUnderLayer()
         thumbnailOverView = TileOverView()
         thumbnailOverView.scrollView = scrollView
-        Self.updateCachedSizes()
+        layoutCache.labelHeight = labelLineHeight()
     }
 
     static func highlight(_ indexInRecycledViews: Int) {
@@ -232,7 +204,7 @@ class TilesView {
                 continue
             }
             let window = Windows.list[index]
-            guard Windows.shouldDisplay(window) else {
+            guard window.shouldShowTheUser else {
                 view.frame = .zero
                 continue
             }
@@ -332,7 +304,7 @@ class TilesView {
         if let hoveredWindowIndex = session?.hoveredIndex,
            hoveredWindowIndex >= 0,
            hoveredWindowIndex < Windows.list.count,
-           Windows.shouldDisplay(Windows.list[hoveredWindowIndex]) {
+           Windows.list[hoveredWindowIndex].shouldShowTheUser {
             TilesView.highlight(hoveredWindowIndex)
             if thumbnailOverView.isShowingWindowControls {
                 thumbnailOverView.showWindowControls(for: TilesView.recycledViews[hoveredWindowIndex])

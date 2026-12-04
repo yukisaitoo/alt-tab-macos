@@ -8,8 +8,7 @@ import XCTest
 /// it does not repopulate is empty at the start of every input — anything written by one event and read by
 /// the next silently never fires. `TestReducerRunner` threads ONE state through a whole scenario and never
 /// round-trips it through the bridge, so every replay test stays green while the feature does nothing in the
-/// app. Eight fields shipped that way (`offScreen` plus the whole minted-tab handover chain) with 817 tests
-/// passing; it took a live capture to notice, twice.
+/// app.
 ///
 /// So every stored property of `TrackedWindowState` must be CLASSIFIED here, and the class it is put in is a
 /// claim about how it survives between dispatches:
@@ -21,14 +20,14 @@ import XCTest
 ///   - `perDispatch` — deliberately fresh each input. Only `now`, which is stamped by the shell.
 ///
 /// Adding a field to `TrackedWindowState` without deciding which of the three it is fails this test. That is
-/// the entire point: the decision is cheap, and getting it wrong by DEFAULT is what cost the live iterations.
+/// the entire point: the decision is cheap, and getting it wrong by DEFAULT is silent.
 final class TrackedWindowStateFieldsTests: XCTestCase {
 
     /// Rebuilt from the live model by `snapshot()`. If you add one here, add the matching line to BOTH
     /// `snapshot()` and `apply()` — a projection is only as good as the two sides that copy it.
     private static let projections: Set<String> = [
         "windows", "apps", "groups", "held", "recentlyCreated", "pendingSpaceRemoval", "pendingFocusPromotion",
-        "visibleSpaces", "currentSpaceId", "spaceIndexById", "frontmostPid",
+        "visibleSpaces", "spaceIndexById", "frontmostPid",
     ]
 
     /// Stamped fresh per dispatch, on purpose.

@@ -1,19 +1,18 @@
 # macOS development
 - Don't use xcode directly to develop
 - Use pure swift 5.8 code to make the app. No interface builder. No SwiftUI.
-- Aim for compact code. Within methods, don't have groups of statements separated with newlines. No inline comments for simple code. Instead, split statements into sub-methods.
+- Aim for compact code. Within methods, don't have groups of statements separated with newlines. When a block needs a comment to be followable, split it into a named sub-method instead, but don't wrap a single call in a one-caller helper.
 - Use guard closes as much as possible to separate the happy-path under them
 - Organize source files into folders. Folders should group files that change together, at the same pace (e.g. one feature)
-- When possible, follow the triad pattern: specs in *Specs.md, unit-tests in *Tests.swift, and *swift for the implementation. Document features and their edge-cases this way
+- Put decision logic in pure, dependency-free code tested in a sibling `*Tests.swift`. Write a `*Specs.md` beside it only when the feature has behaviour rules or edge cases worth stating in prose; don't list test names in it.
 - Favor low latency and responsiveness. Reuse objects, avoid wasting memory or I/O. Use observer APIs; don't poll.
 
 # Main-thread IPC
-Ordinary AppKit calls can be a synchronous XPC round trip, so they can hang for as long as the other process takes. `searchField.stringValue = ""` froze a user's main thread for 3.0s (#5981): it resigned first responder, which deactivates the system text-input context, which timed out. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process.
-- Everything under `NSResponder` and `NSCell` (so `NSWindow`, `NSView`, `NSControl`, `NSTextField`, `NSApplication`) plus `NSTextInputContext` is main-thread-only, and AppKit asserts on it at runtime. For those the levers are ordering and deferral, not dispatch: the three off-main schedulers (`AXCallScheduler`, `CGSCallScheduler`, `ProcessCallScheduler`) can't take them.
-- `NSWorkspace` and `NSRunningApplication` are the documented exception: their headers state they are thread safe, so LaunchServices reads (`runningApplications`, `frontmostApplication`, `bundleURL`, `icon`, `activate`) may run off-main, and `Application.fetchAppIcon` already relies on that. Don't "fix" them back onto main. `src/main-thread-ipc.md` has the audited call sites and the evidence for both halves of this.
-- On the latency-critical paths (summoning, a keystroke while cycling or searching, dismissal with focus), nothing that can stall may run before the work the user is waiting for. Put the visible work first; put the bookkeeping after it.
-- A CoreAnimation transaction commits when the runloop turn ENDS. Setting `alphaValue` or calling `orderOut` does not reach the screen before that, so blocking later in the same turn keeps the old frame up. Defer with `DispatchQueue.main.async` and re-check the state in the block.
-- `MainThreadStall.step()` at the top of a main-thread function names it in the log when it runs long. Use it to measure rather than guessing; temporarily lower `thresholdInMs` and add marks around single statements to attribute a cost.
+Ordinary AppKit calls can be a synchronous XPC round trip: `searchField.stringValue = ""` froze a user's main thread for 3.0s (#5981) by resigning first responder. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process. Evidence and audited call sites: `src/main-thread-ipc.md`.
+- `NSResponder`/`NSCell` subclasses and `NSTextInputContext` are main-thread-only (AppKit asserts it), so the levers are ordering and deferral, not the off-main schedulers. `NSWorkspace` and `NSRunningApplication` are documented thread-safe and may run off-main; don't move them back.
+- On the latency-critical paths (summoning, a keystroke while cycling, dismissal with focus), put the visible work first and the bookkeeping after it.
+- A CoreAnimation transaction commits when the runloop turn ends, so `alphaValue`/`orderOut` don't reach the screen before that. Defer anything that can stall with `DispatchQueue.main.async` and re-check the state in the block.
+- `MainThreadStall.step()` at the top of a main-thread function names it in the log when it runs long. Measure with it rather than guessing.
 
 # Comments
 A wrong comment costs several times more than a missing one, for humans and agents alike. So write for low drift, not for low line count. A correct, non-obvious comment can be as long as it needs to be.
@@ -25,7 +24,5 @@ A wrong comment costs several times more than a missing one, for humans and agen
 - Run `/rework-comments` to audit or rework comments across a file, a folder, or all of `src/`.
 
 # Workflow
-- Copy commands from ai/build.sh and run them, to confirm compilation works after you're done with implementing a change
-- Run the unit tests with ai/test.sh
-- In a git worktree, copy `config/local.xcconfig` over from the main checkout before building. It's gitignored, so a fresh worktree doesn't have it, and `debug.xcconfig` / `release.xcconfig` `#include?` it. Without it the build dies at CodeSign ("no identity found") on a dependency framework, BEFORE the app target's own Swift compile — so it looks like the code compiled when nothing of `src/` was checked. `ai/test.sh` doesn't cover that either: the `unit-tests` target has its own source list and never builds the app target
+- After a change, run `bash ai/build.sh` (the app) and `bash ai/test.sh` (unit tests). Run both: the `unit-tests` target has its own source list and never builds the app target.
 - Commit messages are one short, plain line describing the change for a user (e.g. "Remove Settings search and add a Debug snapshot mode for checking the UI"). The owner makes the commits; propose a message rather than committing

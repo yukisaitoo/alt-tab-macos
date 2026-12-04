@@ -15,14 +15,11 @@ class Menubar {
         })
 
     @discardableResult
-    static func addMenuItem(_ title: String, _ action: Selector, _ keyEquivalent: String, _ symbolName: String?, _ color: NSColor? = nil, _ target: AnyObject? = nil) -> NSMenuItem {
+    static func addMenuItem(_ title: String, _ action: Selector, _ keyEquivalent: String, _ symbolName: String?, _ target: AnyObject? = nil) -> NSMenuItem {
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: keyEquivalent)
         item.target = target
         if #available(macOS 26.0, *), let symbolName {
             item.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-            if let color {
-                item.image = item.image?.withSymbolConfiguration(.init(paletteColors: [color]))
-            }
         }
         return item
     }
@@ -32,8 +29,8 @@ class Menubar {
         menu.title = App.name // perf: prevent going through expensive code-path within appkit
         menu.delegate = menuDelegate
         addPermissionCallout()
-        addMenuItem(NSLocalizedString("Settings", comment: "Menubar option"), #selector(App.showSettingsWindow), "", "gear", nil, App.self)
-        addMenuItem(NSLocalizedString("About", comment: "Menubar option"), #selector(App.showAboutWindow), "", "info.circle", nil, App.self)
+        addMenuItem(NSLocalizedString("Settings", comment: "Menubar option"), #selector(App.showSettingsWindow), "", "gear", App.self)
+        addMenuItem(NSLocalizedString("About", comment: "Menubar option"), #selector(App.showAboutWindow), "", "info.circle", App.self)
         menu.addItem(NSMenuItem.separator())
         addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
         isInitialized = true

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Add Swift files to the AltTab pbxproj.
 usage: pbx_add.py project.pbxproj [--app] [--test] src/path/to/File.swift ...
-Groups along the path (under the root `src` group) are created when missing."""
+At least one of --app and --test is required. Groups along the path (under the root `src` group) are created
+when missing. A file already in its group is skipped with a message."""
 import random
 import re
 import sys
@@ -12,10 +13,17 @@ SRC_GROUP = 'D04BA6251F309645757C6000'
 
 args = sys.argv[1:]
 path = args.pop(0)
-app = '--app' in args
-test = '--test' in args
+flags = {a for a in args if a.startswith('--')}
 files = [a for a in args if not a.startswith('--')]
+if flags - {'--app', '--test'} or not flags or not files:
+    sys.exit(__doc__)
+app = '--app' in flags
+test = '--test' in flags
 t = open(path).read()
+
+
+def quoted(name):
+    return name if re.match(r'^[A-Za-z0-9_.]+$', name) else '"' + name + '"'
 
 
 def new_id():
@@ -38,6 +46,12 @@ def child_group(parent, name):
     return None
 
 
+def has_child_file(parent, name):
+    m = group_block(parent)
+    return any(re.search(r'^\t\t' + cid + r' /\* .*? \*/ = \{isa = PBXFileReference;', t, re.M)
+               for cid in re.findall(r'([0-9A-Z]{24}) /\* ' + re.escape(name) + r' \*/', m.group(1)))
+
+
 def add_child(parent, cid, name):
     global t
     m = group_block(parent)
@@ -56,6 +70,7 @@ def add_to_phase(phase, bid, name):
     t = t[:m.end()] + '\t\t\t\t' + bid + ' /* ' + name + ' in Sources */,\n' + t[m.end():]
 
 
+added = 0
 for f in files:
     parts = f.split('/')
     assert parts[0] == 'src'
@@ -64,17 +79,21 @@ for f in files:
         g = child_group(parent, d)
         if not g:
             g = new_id()
-            insert_section('PBXGroup', '\t\t' + g + ' /* ' + d + ' */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t);\n\t\t\tpath = ' + (d if re.match(r'^[A-Za-z0-9_.]+$', d) else '"' + d + '"') + ';\n\t\t\tsourceTree = "<group>";\n\t\t};')
+            insert_section('PBXGroup', '\t\t' + g + ' /* ' + d + ' */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t);\n\t\t\tpath = ' + quoted(d) + ';\n\t\t\tsourceTree = "<group>";\n\t\t};')
             add_child(parent, g, d)
         parent = g
     name = parts[-1]
+    if has_child_file(parent, name):
+        print('already in the project, skipped:', f, file=sys.stderr)
+        continue
     ref = new_id()
-    insert_section('PBXFileReference', '\t\t' + ref + ' /* ' + name + ' */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ' + name + '; sourceTree = "<group>"; };')
+    insert_section('PBXFileReference', '\t\t' + ref + ' /* ' + name + ' */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ' + quoted(name) + '; sourceTree = "<group>"; };')
     add_child(parent, ref, name)
     for enabled, phase in ((app, APP_SOURCES), (test, TEST_SOURCES)):
         if enabled:
             bid = new_id()
             insert_section('PBXBuildFile', '\t\t' + bid + ' /* ' + name + ' in Sources */ = {isa = PBXBuildFile; fileRef = ' + ref + ' /* ' + name + ' */; };')
             add_to_phase(phase, bid, name)
+    added += 1
 open(path, 'w').write(t)
-print('added', len(files))
+print('added', added)

@@ -51,16 +51,12 @@ enum AppsToShowPreference: CaseIterable, MacroPreference {
     case all
     case active
     case nonActive
-    case underCursor
-    case appUnderCursor
 
     var localizedString: LocalizedString {
         switch self {
             case .all: return NSLocalizedString("All apps", comment: "")
             case .active: return NSLocalizedString("Active app", comment: "")
             case .nonActive: return NSLocalizedString("Non-active apps", comment: "")
-            case .underCursor: return NSLocalizedString("Windows under the cursor", comment: "")
-            case .appUnderCursor: return NSLocalizedString("App under the cursor", comment: "")
         }
     }
 }
@@ -117,10 +113,8 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Mirrors `showTabsAsWindows` as a 2-case enum so the Controls UI renders a dropdown rather
-/// than a switch. Persistence is by index (`"0"` / `"1"`), so `singleWindow` MUST stay at index 0
-/// and `separateWindows` at index 1 — the migration that converts the old `"true"`/`"false"` Bool
-/// strings relies on that mapping (true → separateWindows = "1", false → singleWindow = "0").
+/// Stored by index under the `showTabsAsWindows` key, so `singleWindow` must stay at index 0 and
+/// `separateWindows` at index 1 for saved values to keep their meaning.
 enum GroupTabsPreference: CaseIterable, MacroPreference {
     case singleWindow
     case separateWindows
@@ -202,10 +196,21 @@ enum ExceptionIgnorePreference: String/* required for jsonEncode */, CaseIterabl
     }
 }
 
-// MacroPreference are collection of values derived from a single key
-// we don't want to store every value in UserDefaults as the user could change them and contradict the macro
+/// A preference with a fixed set of choices, stored as the index of the chosen case.
 protocol MacroPreference {
     var localizedString: LocalizedString { get }
+}
+
+/// SF Symbol names, drawn with `NSImage.fromSymbol`.
+enum Symbols: String {
+    case plus = "plus"
+    case minus = "minus"
+    case minusCircleFill = "minus.circle.fill"
+    case cursorarrowRays = "cursorarrow.rays"
+    case pauseRectangle = "pause.rectangle"
+    case moonphaseWaningGibbousInverse = "moonphase.waning.gibbous.inverse"
+    case moonphaseLastQuarterInverse = "moonphase.last.quarter.inverse"
+    case moonphaseWaningCrescentInverse = "moonphase.waning.crescent.inverse"
 }
 
 protocol SfSymbolMacroPreference: MacroPreference {

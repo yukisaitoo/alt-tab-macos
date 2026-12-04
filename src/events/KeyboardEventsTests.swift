@@ -122,7 +122,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogSeparatesTwoPairsButKeepsTwoTabsUnderOneHoldTogether() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
         ModifierReleaseLog.record([])
@@ -132,7 +132,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertTrue(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
         XCTAssertTrue(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
 
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
@@ -144,11 +144,11 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogDoesNotClaimAKeyDownFromBeforeRegistrationChanged() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
         ModifierReleaseLog.record([])
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
         XCTAssertFalse(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
@@ -157,7 +157,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogDoesNotLetALateKeyDownPoisonTheNextGesture() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         XCTAssertFalse(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
         ModifierReleaseLog.recordKeyDown(48, [.option])
@@ -171,7 +171,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogIgnoresAutoRepeatsSoAHeldTabDoesNotShiftLaterPairs() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         // a held ⌥⇥: one press, then the OS's repeats, then the release. Carbon fires once and claims once
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
@@ -192,7 +192,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogForgetsAKeyDownCarbonNeverReportedSoLaterPairsStayAligned() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         // another app swallowed this ⌥⇥ after our tap saw it: Carbon never reports it
         ModifierReleaseLog.record([.option])
         let dead = try XCTUnwrap(ModifierReleaseLog.recordKeyDown(48, [.option]))
@@ -217,9 +217,9 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogOldExpiryCannotForgetAPressAfterRegistrationChanged() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         let old = try XCTUnwrap(ModifierReleaseLog.recordKeyDown(48, [.option]))
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.recordKeyDown(48, [.option])
         ModifierReleaseLog.record([])
         ModifierReleaseLog.forgetUnreported(old)
@@ -229,7 +229,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogDropsAnUnmatchedClaimAtTheGestureRelease() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         XCTAssertFalse(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
         ModifierReleaseLog.record([])
@@ -242,7 +242,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogRecordsOnlySwitchingChordsSoTypingCannotEvictADelayedHotkey() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option])
         ModifierReleaseLog.recordKeyDown(48, [.option])
         ModifierReleaseLog.record([])
@@ -258,7 +258,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
     func testInputLogMatchesTheChordWithCapsLockLit() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
-        ModifierReleaseLog.setSwitchingChords([tab])
+        ModifierReleaseLog.setSwitchingChord(tab)
         ModifierReleaseLog.record([.option, .capsLock])
         ModifierReleaseLog.recordKeyDown(48, [.option, .capsLock])
         ModifierReleaseLog.record([.capsLock])

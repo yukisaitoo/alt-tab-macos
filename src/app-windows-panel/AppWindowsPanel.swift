@@ -11,6 +11,7 @@ final class AppWindowsPanel: NSPanel {
     private var pid: pid_t?
     private var anchor = AppWindowsPanelAnchor.centered(screen: .zero)
     private var listedWindowIds = Set<CGWindowID>()
+    private var shownWindowIds = Set<CGWindowID>()
     private var clickMonitor: Any?
     private static let fadeInDuration = 0.12
 
@@ -80,6 +81,7 @@ final class AppWindowsPanel: NSPanel {
         guard pid != nil else { return }
         pid = nil
         listedWindowIds = []
+        shownWindowIds = []
         removeClickMonitor()
         orderOut(nil)
         windowsView.releaseImages()
@@ -101,15 +103,20 @@ final class AppWindowsPanel: NSPanel {
         }
     }
 
+    /// A window can move into a slot after the panel opened (one shown before it was closed or minimized), and it
+    /// gets captured then.
     private func requestRefresh() {
         repaintCoalescer.request { [weak self] in
             guard let self, self.isVisible else { return }
-            self.refresh()
+            let wasShown = self.shownWindowIds
+            let newlyShown = self.refresh().filter { !wasShown.contains($0.cgWindowId ?? 0) }
+            guard !newlyShown.isEmpty else { return }
+            WindowThumbnails.refreshAsync(newlyShown, .refreshUiAfterExternalEvent, force: true)
         }
     }
 
-    /// Re-reads the app's windows, redraws, and resizes the panel. Hides it once the app is gone or has no window
-    /// left to list.
+    /// Re-reads the app's windows, redraws, and resizes the panel, and returns the windows it shows. Hides it once
+    /// the app is gone or has no window left to list.
     @discardableResult
     private func refresh() -> [Window] {
         guard let pid, let application = Applications.list.first(where: { $0.pid == pid }) else {
@@ -123,12 +130,16 @@ final class AppWindowsPanel: NSPanel {
             dismiss()
             return []
         }
+        // Every listed window, shown or not: closing one that didn't fit changes the "+N more" count.
         listedWindowIds = Set(windows.compactMap { $0.cgWindowId })
         Logger.debug { "app windows panel pid:\(pid) windows:\(windows.map { "\($0.title)\($0.isMinimized ? " (minimized)" : "")\($0.thumbnail == nil ? " (no thumbnail)" : "")" })" }
-        let size = windowsView.update(application, windows, widthMax: screenFrame.width * AppWindowsPanelLayout.maxWidthRatio)
+        let (size, shownCount) = windowsView.update(application, windows,
+            widthMax: screenFrame.width * AppWindowsPanelLayout.maxWidthRatio, heightMax: AppWindowsPanelLayout.heightMax(anchor: anchor))
         let newFrame = NSRect(origin: AppWindowsPanelLayout.panelOrigin(panelSize: size, anchor: anchor), size: size)
         if frame != newFrame { setFrame(newFrame, display: true) }
-        return windows
+        let shown = Array(windows.prefix(shownCount))
+        shownWindowIds = Set(shown.compactMap { $0.cgWindowId })
+        return shown
     }
 
     private var screenFrame: CGRect {

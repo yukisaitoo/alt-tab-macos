@@ -2,7 +2,7 @@
 import Cocoa
 import ScreenCaptureKit
 
-/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About window, logs layout problems, then quits. Lets an agent
+/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About panel, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Each step saves two pictures into `<dir>`: `<name>.png`, drawn by
 /// the app (`cacheDisplay`, in light mode; glass, blur, shadows and some layer contents come out blank), and
 /// `<name>-screen.png`, what is really on screen around the window. The switcher and the panel are also shown
@@ -21,7 +21,8 @@ enum UiSnapshots {
 
     static func start(_ path: String) {
         directory = URL(fileURLWithPath: path, isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch { Logger.error { "snapshot: can't create \(path): \(error)" } }
         savedPointer = CGEvent(source: nil)?.location
         parkPointer()
         steps.append(("", { App.showUi(); return nil }))
@@ -59,15 +60,18 @@ enum UiSnapshots {
         runNext()
     }
 
-    /// The panel for the app with the most windows, in both Space scopes, then a check that summoning the
-    /// switcher hides it and that it never becomes a switcher window.
+    /// The panel for the app with the most windows, in both Space scopes, then squeezed to one row so its
+    /// "+N more" label shows, then a check that summoning the switcher hides it and that it never becomes a
+    /// switcher window.
     private static func addAppWindowsPanelSteps() {
         let originalScope = Preferences.appWindowsPanelSpaces
         steps.append(("", { showAppWindowsPanelForBusiestApp(); return nil }))
         steps.append(("app-windows-panel", { AppWindowsPanel.shared?.contentView }))
         steps.append(("", { setAppWindowsPanelScope(.currentSpace); return nil }))
         steps.append(("app-windows-panel-current-space", { AppWindowsPanel.shared?.contentView }))
-        steps.append(("", { setAppWindowsPanelScope(originalScope); App.showUi(); return nil }))
+        steps.append(("", { setAppWindowsPanelScope(originalScope); showAppWindowsPanelForBusiestApp(anchor: oneRowAnchor()); return nil }))
+        steps.append(("app-windows-panel-overflow", { checkOneRowPanel(); return AppWindowsPanel.shared?.contentView }))
+        steps.append(("", { App.showUi(); return nil }))
         steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
     }
 
@@ -86,7 +90,21 @@ enum UiSnapshots {
         App.resetPreferencesDependentComponents()
     }
 
-    private static func showAppWindowsPanelForBusiestApp() {
+    /// One row tall, and wide enough for one tile plus the "+N more" label: an app whose windows don't fit in one
+    /// row shows that label.
+    private static func oneRowAnchor() -> AppWindowsPanelAnchor {
+        let visible = NSScreen.screens[0].visibleFrame
+        let height = AppWindowsPanelLayout.tileHeight + 2 * AppWindowsPanelLayout.gridPadding
+        return .centered(screen: CGRect(x: visible.minX, y: visible.midY - height / 2, width: 640, height: height))
+    }
+
+    private static func checkOneRowPanel() {
+        guard let panel = AppWindowsPanel.shared, panel.isVisible else { return Logger.error { "snapshot: one-row app windows panel not shown" } }
+        let cap = AppWindowsPanelLayout.heightMax(anchor: oneRowAnchor())
+        if panel.frame.height > cap { Logger.error { "snapshot: one-row app windows panel is \(panel.frame.height)pt tall, over its \(cap)pt" } }
+    }
+
+    private static func showAppWindowsPanelForBusiestApp(anchor: AppWindowsPanelAnchor? = nil) {
         let listed = { (app: Application) in
             AppWindowsSelection.select(Windows.list, pid: app.pid, currentSpaceOnly: false, visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }.count
         }
@@ -94,7 +112,7 @@ enum UiSnapshots {
             Logger.error { "snapshot: no app with windows for the app windows panel" }
             return
         }
-        AppWindowsPanel.show(application, anchor: .centered(screen: NSScreen.screens[0].visibleFrame))
+        AppWindowsPanel.show(application, anchor: anchor ?? .centered(screen: NSScreen.screens[0].visibleFrame))
     }
 
     private static func setAppWindowsPanelScope(_ scope: AppWindowsPanelSpaces) {

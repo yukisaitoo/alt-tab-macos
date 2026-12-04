@@ -1,16 +1,6 @@
 import Foundation
 import CoreGraphics
 
-/// What the click channel saw. Only `clickActivation` has ever been observed firing — see `AttentionSubtype`,
-/// where 18 (`clickReactivation`) and 19 (`commandBacktick`) are decoded and dead. They stay named because
-/// the decoder still distinguishes them and a future OS may start emitting them.
-enum DirectedAttentionKind: Equatable {
-    case clickActivation
-    // periphery:ignore - never constructed today; kept for the reason above
-    case clickReactivation
-    case commandBacktick
-}
-
 /// An AX semantic answer stamped when it enters the main-thread model, before burst settling or discovery
 /// can delay it. The sequence therefore expresses observation order, not timer completion order.
 struct SemanticAttentionOffer: Equatable {
@@ -46,8 +36,6 @@ struct AttentionDriver {
     struct Outcome: Equatable {
         /// the window to put in front, or nil when nothing should move
         var wid: CGWindowID?
-        /// why, for telemetry: `front`, `recorded`, `needsRead`, `none`, or `ignored.<reason>`
-        var reason = "noInput"
         /// the window the provider NAMED, before the tab mapping — see `ReducerInput.attentionCommitted`
         var observedWid: CGWindowID?
         /// the one factless activation that needs an off-main `kAXFocusedWindow` read
@@ -60,6 +48,9 @@ struct AttentionDriver {
     /// and lands after whatever the app said in the meantime, so it has to carry the sequence it was ISSUED
     /// at — that is the one place per-process monotonicity has teeth.
     private var readIssuedAt = [ProcessGeneration: IngressSequence]()
+    /// Each process's latest AX answer, waiting out its settle timer (`AttentionEngine.axSemanticFocus`).
+    /// Per process: one app's burst must not delay another's answer.
+    private var pendingSemantic = [pid_t: SemanticAttentionOffer]()
 
     /// One reducer dispatch, decided.
     mutating func decide(_ input: ReducerInput, context: Context) -> Outcome {
@@ -72,27 +63,36 @@ struct AttentionDriver {
                 result = reduceAttention([.windowInvalidated(observed), .frontProcessChanged(process)])
             }
         }
-        return Outcome(wid: result.wid, reason: result.reason, observedWid: observed,
-            readPid: result.readProcess?.pid)
+        return Outcome(wid: result.wid, observedWid: observed, readPid: result.readProcess?.pid)
     }
 
     /// A click naming its target. The strongest evidence in the system and the earliest: it lands before the
-    /// app has reacted, and it is right even when the app never reacts at all. In practice this is always the
-    /// cross-app click — see `AttentionSubtype`, where 18 and 19 are decoded but never observed.
+    /// app has reacted, and it is right even when the app never reacts at all.
     mutating func decideDirected(pid: pid_t, wid: CGWindowID, context: Context) -> Outcome {
         guard let process = register(pid, context), let identity = identity(wid, process, context) else {
-            return Outcome(wid: nil, reason: "unknownProcess", observedWid: wid, readPid: nil)
+            return Outcome(wid: nil, observedWid: wid, readPid: nil)
         }
         let result = reduceAttention([.named(.click, observed: identity.observed,
             representative: identity.representative, nextAttention())])
-        return Outcome(wid: result.wid, reason: result.reason, observedWid: wid, readPid: nil)
+        return Outcome(wid: result.wid, observedWid: wid, readPid: nil)
     }
 
-    /// Stamp an AX answer at ingress. Settling may delay when it is reduced, but never redates it.
+    /// Stamp an AX answer at ingress. Settling may delay when it is reduced, but never redates it. It
+    /// supersedes whatever this process had pending.
     mutating func offerSemantic(pid: pid_t, wid: CGWindowID, context: Context) -> SemanticAttentionOffer? {
         syncFrontmost(context)
         guard let process = register(pid, context) else { return nil }
-        return SemanticAttentionOffer(process: process, wid: wid, sequence: nextAttention())
+        let offer = SemanticAttentionOffer(process: process, wid: wid, sequence: nextAttention())
+        pendingSemantic[pid] = offer
+        return offer
+    }
+
+    /// An offer's settle timer fired. True only if it is still its process's latest answer: a timer armed by
+    /// a superseded answer must commit nothing, or a burst commits once per member after all.
+    mutating func takeSettled(_ offer: SemanticAttentionOffer) -> Bool {
+        guard pendingSemantic[offer.process.pid] == offer else { return false }
+        pendingSemantic[offer.process.pid] = nil
+        return true
     }
 
     /// Reduce the already-stamped answer. A click that arrived during the settle interval has a later
@@ -101,15 +101,16 @@ struct AttentionDriver {
         syncFrontmost(context)
         guard context.generation(offer.process.pid) == offer.process,
               let identity = identity(offer.wid, offer.process, context) else {
-            return Outcome(wid: nil, reason: "unknownProcess", observedWid: offer.wid, readPid: nil)
+            return Outcome(wid: nil, observedWid: offer.wid, readPid: nil)
         }
         let result = reduceAttention([.named(.app, observed: identity.observed,
             representative: identity.representative, offer.sequence)])
-        return Outcome(wid: result.wid, reason: result.reason, observedWid: offer.wid, readPid: nil)
+        return Outcome(wid: result.wid, observedWid: offer.wid, readPid: nil)
     }
 
     mutating func processExited(_ generation: ProcessGeneration) {
         readIssuedAt[generation] = nil
+        pendingSemantic[generation.pid] = nil
         _ = AttentionModel.reduce(&attention, .processExited(generation))
     }
 
@@ -119,37 +120,6 @@ struct AttentionDriver {
         switch input {
         case let .axFocusedWindowRead(_, wid, _): return wid
         default: return nil
-        }
-    }
-
-    /// Which input produced a decision, for telemetry. `ws808`/`ws815` are named because they are exactly the
-    /// two the architecture refuses as attention, so seeing them here at all is a finding.
-    static func reason(for input: ReducerInput) -> String {
-        switch input {
-        case .windowFocused: return "ws808"
-        case .windowOrderedIn: return "ws815"
-        case .windowOrderedOut: return "ws816"
-        case .windowCreated: return "wsCreate"
-        case .windowDestroyed: return "wsDestroy"
-        case .windowMovedOrResized: return "wsGeometry"
-        case .appActivated: return "activation"
-        case .spaceMembershipChanged, .spaceTransitionStarted, .spaceChangeSettled: return "space"
-        case .discoveryLanded: return "discovery"
-        case .titleAndTabsRead: return "titleAndTabs"
-        case .windowServerStateRead: return "wsStateRead"
-        case .spacesSynced: return "spacesSynced"
-        case .axFocusedWindowRead(_, _, let viaActivationRead):
-            return viaActivationRead ? "axActivationRead" : "axFocusedRead"
-        case .axFocusedWindowReadFailed: return "axReadFailed"
-        case .livenessConfirmedDead: return "livenessDead"
-        case .axElementEnded: return "axElementEnded"
-        case .axElementReconciled: return "axElementReconciled"
-        case .cgsWindowListsRead: return "phantomScan"
-        case .zOrderRead: return "zOrderSeed"
-        case .attentionCommitted: return "attentionCommitted"
-        case .holdReleaseCheck: return "holdRelease"
-        case .dragOutCheck: return "dragOut"
-        case .standaloneTabCheck: return "standaloneTab"
         }
     }
 
@@ -188,12 +158,10 @@ struct AttentionDriver {
         }
     }
 
-    /// Reduces and reports: the last window the model put in front, or why it put none there. A
-    /// `readFocusedWindow` decision is where the bounded read fires, so its issue sequence is remembered here
-    /// for the answer to carry back.
+    /// Reduces and reports the last window the model put in front. A `readFocusedWindow` decision is where
+    /// the bounded read fires, so its issue sequence is remembered here for the answer to carry back.
     private mutating func reduceAttention(_ inputs: [AttentionModelInput])
-        -> (wid: CGWindowID?, observedWid: CGWindowID?, reason: String,
-            readProcess: ProcessGeneration?) {
+        -> (wid: CGWindowID?, observedWid: CGWindowID?, readProcess: ProcessGeneration?) {
         var decisions = [AttentionModelDecision]()
         var readProcess: ProcessGeneration?
         for input in inputs {
@@ -211,18 +179,7 @@ struct AttentionDriver {
             return target
         }.last
         let observed = front.flatMap { attention.focusedWindow[$0.process]?.observed.wid }
-        return (front?.wid, observed, front == nil ? describe(decisions) : "front", readProcess)
-    }
-
-    private func describe(_ decisions: [AttentionModelDecision]) -> String {
-        guard let last = decisions.last else { return "noInput" }
-        switch last {
-        case .front: return "front"
-        case .recorded: return "recorded"
-        case .readFocusedWindow: return "needsRead"
-        case .none: return "none"
-        case let .ignored(reason): return "ignored.\(reason.telemetryName)"
-        }
+        return (front?.wid, observed, readProcess)
     }
 
     private mutating func nextAttention() -> IngressSequence {
@@ -232,8 +189,8 @@ struct AttentionDriver {
 
     /// **Seed the model's idea of the front app from the world, not only from transitions it happened to
     /// witness.** It learns "frontmost" from activations, and an app that was already frontmost when AltTab
-    /// started produced none — so every answer that app gave was about a process the model did not think was
-    /// in front, and Cmd+` inside it moved nothing.
+    /// started produces none, so without this its answers would be about a process the model does not think
+    /// is in front, and Cmd+` inside it would move nothing.
     private mutating func syncFrontmost(_ context: Context) {
         guard let pid = context.frontmostPid(), let process = context.generation(pid) else { return }
         guard attention.frontProcess != process else { return }
@@ -255,15 +212,5 @@ struct AttentionDriver {
         let observed = WindowIdentity(process: process, wid: wid)
         guard let representativeWid = context.representativeOf(wid) else { return (observed, nil) }
         return (observed, WindowIdentity(process: process, wid: representativeWid))
-    }
-}
-
-extension AttentionIgnoreReason {
-    var telemetryName: String {
-        switch self {
-        case .staleGeneration: return "staleGeneration"
-        case .staleSequence: return "staleSequence"
-        case .ineligible: return "ineligible"
-        }
     }
 }

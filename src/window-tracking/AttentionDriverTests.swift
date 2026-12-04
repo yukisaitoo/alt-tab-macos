@@ -26,13 +26,15 @@ final class AttentionDriverTests: XCTestCase {
     func testPhysicalEventsAreNotAttention() {
         var driver = AttentionDriver()
         activated(&driver, pid)
+        let before = driver.attention
         for input: ReducerInput in [.windowFocused(wid: 5, now: 1),
                                     .windowOrderedIn(wid: 5, now: 1, inSpaceTransition: false),
                                     .windowOrderedOut(wid: 5, inSpaceTransition: false),
                                     .zOrderRead(widsTopFirst: [5])] {
             let outcome = driver.decide(input, context: context())
             XCTAssertNil(outcome.wid, "\(input) moved the front")
-            XCTAssertEqual(outcome.reason, "noInput")
+            XCTAssertNil(outcome.readPid)
+            XCTAssertEqual(driver.attention, before, "\(input) reached the model")
         }
     }
 
@@ -40,18 +42,19 @@ final class AttentionDriverTests: XCTestCase {
         var driver = AttentionDriver()
         let outcome = driver.decide(.spacesSynced(windowToSpaces: [:], queried: [],
             answered: [], placedByWindowServer: [], topologyChanged: false), context: context())
-        XCTAssertEqual(outcome.reason, "noInput")
+        XCTAssertNil(outcome.wid)
+        XCTAssertNil(outcome.readPid)
+        XCTAssertEqual(driver.attention, AttentionModelState())
     }
 
     // MARK: the two levels
 
-    /// An activation of an app nobody has answered for is where the bounded read fires. R6: it is the one
+    /// An activation of an app nobody has answered for is where the bounded read fires. It is the one
     /// hole nothing else fills, because a plain activation names no window from any source.
     func testActivationWithNoFactAsksForARead() {
         var driver = AttentionDriver()
         let outcome = driver.decide(.appActivated(pid: pid, now: 0), context: context())
         XCTAssertNil(outcome.wid)
-        XCTAssertEqual(outcome.reason, "needsRead")
         XCTAssertEqual(outcome.readPid, pid)
     }
 
@@ -63,7 +66,7 @@ final class AttentionDriverTests: XCTestCase {
         let second = driver.decide(.appActivated(pid: pid, now: 1), context: context())
         XCTAssertEqual(first.readPid, pid)
         XCTAssertNil(second.readPid)
-        XCTAssertEqual(second.reason, "needsRead")
+        XCTAssertNil(second.wid)
     }
 
     /// An app's own answer puts its window in front once that app is the front process.
@@ -73,7 +76,6 @@ final class AttentionDriverTests: XCTestCase {
         let outcome = driver.decide(.axFocusedWindowRead(pid: pid, wid: 2, viaActivationRead: false),
             context: context())
         XCTAssertEqual(outcome.wid, 2)
-        XCTAssertEqual(outcome.reason, "front")
     }
 
     func testSemanticAnswerKeepsIngressOrderAcrossSettleDelay() {
@@ -84,11 +86,10 @@ final class AttentionDriverTests: XCTestCase {
             context: context()).wid, 2)
         let late = driver.decideSemantic(offer, context: context())
         XCTAssertNil(late.wid)
-        XCTAssertEqual(late.reason, "ignored.staleSequence")
         XCTAssertEqual(driver.attention.visibleFront?.wid, 2)
     }
 
-    /// R2, every namer writes a fact and never a command: an answer from an app the user is NOT in records
+    /// Every namer writes a fact and never a command: an answer from an app the user is NOT in records
     /// the fact and moves nothing. It is not refused, and it is not thrown away.
     func testAnAnswerFromABackgroundAppIsRecordedAndMovesNothing() {
         var driver = AttentionDriver()
@@ -96,7 +97,7 @@ final class AttentionDriverTests: XCTestCase {
         let outcome = driver.decide(.axFocusedWindowRead(pid: otherPid, wid: 9, viaActivationRead: false),
             context: context())
         XCTAssertNil(outcome.wid)
-        XCTAssertEqual(outcome.reason, "recorded")
+        XCTAssertEqual(driver.attention.focusedWindow[ProcessGeneration(pid: otherPid, generation: 1)]?.observed.wid, 9)
     }
 
     /// ...and activating that app later lands on the window it named, with no read needed.
@@ -108,7 +109,6 @@ final class AttentionDriverTests: XCTestCase {
         let outcome = driver.decide(.appActivated(pid: otherPid, now: 1),
             context: context())
         XCTAssertEqual(outcome.wid, 9)
-        XCTAssertEqual(outcome.reason, "front")
         XCTAssertNil(outcome.readPid)
     }
 
@@ -177,7 +177,7 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertEqual(outcome.observedWid, 8, "the tile is what moves; the wid the app named is reported")
     }
 
-    /// R5, unknown is a value: an app that cannot say which of its windows is focused does not get one
+    /// Unknown is a value: an app that cannot say which of its windows is focused does not get one
     /// guessed for it from stacking order. The bounded read coming back empty is the one input that says so.
     func testAnAppThatCannotAnswerMovesNothing() {
         var driver = AttentionDriver()
@@ -186,13 +186,49 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertNil(outcome.wid)
     }
 
+    // MARK: settling an app's answers
+
+    /// #5974: Chrome raises its four windows 29ms apart while already frontmost, answering once per window,
+    /// and ends on the window it started on. Every timer fires, and only the last answer gets through.
+    func testARunOfAnswersCommitsOnceWithTheLastWindow() {
+        var driver = AttentionDriver()
+        let offers = [CGWindowID(1), 2, 3, 1].map { driver.offerSemantic(pid: pid, wid: $0, context: context())! }
+        XCTAssertEqual(offers.filter { driver.takeSettled($0) }.map(\.wid), [1],
+                       "the run committed more than its final answer")
+    }
+
+    /// One answer with nothing behind it is not a burst: it commits, once.
+    func testAQuietAnswerCommitsItself() {
+        var driver = AttentionDriver()
+        let offer = driver.offerSemantic(pid: pid, wid: 7, context: context())!
+        XCTAssertTrue(driver.takeSettled(offer))
+        XCTAssertFalse(driver.takeSettled(offer), "the answer committed twice")
+    }
+
+    /// A talkative app must not hold up a quiet one's answer.
+    func testTwoAppsSettleIndependently() {
+        var driver = AttentionDriver()
+        let quiet = driver.offerSemantic(pid: otherPid, wid: 100, context: context())!
+        _ = driver.offerSemantic(pid: pid, wid: 1, context: context())
+        _ = driver.offerSemantic(pid: pid, wid: 2, context: context())
+        XCTAssertTrue(driver.takeSettled(quiet), "one app's burst swallowed another app's answer")
+    }
+
+    /// A pending answer names a window of a process that has gone. A reused pid must not inherit it.
+    func testAProcessExitDropsItsPendingAnswer() {
+        var driver = AttentionDriver()
+        let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())!
+        driver.processExited(ProcessGeneration(pid: pid, generation: 1))
+        XCTAssertFalse(driver.takeSettled(offer))
+    }
+
     // MARK: process generations
 
     /// An app already running when AltTab started must not answer as a stale generation.
     func testUnseenPidIsRegisteredBeforeItsEvent() {
         var driver = AttentionDriver()
         let outcome = driver.decide(.appActivated(pid: pid, now: 0), context: context())
-        XCTAssertEqual(outcome.reason, "needsRead")
+        XCTAssertEqual(outcome.readPid, pid)
     }
 
     /// A relaunched pid does not inherit the dead process's facts.
@@ -208,18 +244,19 @@ final class AttentionDriverTests: XCTestCase {
             answerPending: { _ in false })
         let outcome = driver.decide(.appActivated(pid: pid, now: 1),
             context: relaunched)
-        XCTAssertEqual(outcome.reason, "needsRead", "the new generation starts with no fact of its own")
+        XCTAssertNil(outcome.wid)
+        XCTAssertEqual(outcome.readPid, pid, "the new generation starts with no fact of its own")
     }
 
-    /// R1, per-process monotonicity: the bounded read's answer carries the sequence it was ISSUED at, so an
+    /// Per-process monotonicity: the bounded read's answer carries the sequence it was ISSUED at, so an
     /// app that spoke for itself in the meantime keeps the last word.
     func testTheBoundedReadLosesToAnAnswerThatOvertookIt() {
         var driver = AttentionDriver()
         let outcome = driver.decide(.appActivated(pid: pid, now: 0), context: context())
-        XCTAssertEqual(outcome.reason, "needsRead")
+        XCTAssertEqual(outcome.readPid, pid)
         _ = driver.decide(.axFocusedWindowRead(pid: pid, wid: 3, viaActivationRead: false), context: context())
         let late = driver.decide(.axFocusedWindowRead(pid: pid, wid: 1, viaActivationRead: true), context: context())
-        XCTAssertEqual(late.reason, "ignored.staleSequence")
+        XCTAssertNil(late.wid)
         XCTAssertEqual(driver.attention.visibleFront?.wid, 3)
     }
 
@@ -228,7 +265,7 @@ final class AttentionDriverTests: XCTestCase {
     func testAFailedReadDoesNotCauseAnotherReadAfterTheAppAnswers() {
         var driver = AttentionDriver()
         XCTAssertEqual(driver.decide(.appActivated(pid: pid, now: 0),
-            context: context()).reason, "needsRead")
+            context: context()).readPid, pid)
         _ = driver.decide(.axFocusedWindowReadFailed(pid: pid), context: context())
         _ = driver.decide(.axFocusedWindowRead(pid: pid, wid: 3, viaActivationRead: false), context: context())
         XCTAssertEqual(driver.attention.visibleFront?.wid, 3)
@@ -245,7 +282,7 @@ final class AttentionDriverTests: XCTestCase {
         _ = driver.decide(.axFocusedWindowRead(pid: pid, wid: 3, viaActivationRead: true), context: context())
         _ = driver.decide(.windowDestroyed(wid: 3), context: context())
         let next = driver.decide(.appActivated(pid: pid, now: 1), context: context())
-        XCTAssertEqual(next.reason, "needsRead")
+        XCTAssertNil(next.wid)
         XCTAssertEqual(next.readPid, pid)
     }
 
@@ -258,23 +295,5 @@ final class AttentionDriverTests: XCTestCase {
         let outcome = driver.decideSemantic(offer, context: context())
         XCTAssertEqual(outcome.wid, 9)
         XCTAssertEqual(driver.attention.visibleFront?.process.pid, otherPid)
-    }
-
-    // MARK: reason codes
-
-    /// Every input maps to a reason code, so nothing can be attributed to "focus" in general.
-    func testEveryInputHasADistinctReasonCode() {
-        let inputs: [ReducerInput] = [
-            .windowFocused(wid: 1, now: 0),
-            .windowOrderedIn(wid: 1, now: 0, inSpaceTransition: false),
-            .appActivated(pid: 1, now: 0),
-            .axFocusedWindowRead(pid: 1, wid: 1, viaActivationRead: false),
-            .axFocusedWindowRead(pid: 1, wid: 1, viaActivationRead: true),
-            .axFocusedWindowReadFailed(pid: 1),
-            .zOrderRead(widsTopFirst: []),
-        ]
-        let reasons = inputs.map { AttentionDriver.reason(for: $0) }
-        XCTAssertEqual(reasons, ["ws808", "ws815", "activation", "axFocusedRead", "axActivationRead",
-                                 "axReadFailed", "zOrderSeed"])
     }
 }

@@ -32,10 +32,10 @@ enum WsWindowState {
     static let visibleAttribute: UInt64 = 0x2
     /// `tags` bit set exactly while the window is MINIMIZED, and cleared the moment it is restored.
     ///
-    /// This replaced the AX `kAXMinimized` read, which was the only source until 2026-08-04 — not because AX
-    /// was wrong but because it is a call INTO the window's own app, so it stalls for as long as that app is
-    /// busy (~500ms measured mid-animation, and unboundedly for a beach-balling one). This is a field of the
-    /// batched WindowServer query we already issue, so it costs nothing extra and cannot be blocked by an app.
+    /// Preferred over AX `kAXMinimized`, which is a call INTO the window's own app and stalls for as long as
+    /// that app is busy (~500ms measured mid-animation, and unboundedly for a beach-balling one). This is a
+    /// field of the batched WindowServer query we already issue, so it costs nothing extra and cannot be
+    /// blocked by an app.
     ///
     /// Proven SPECIFIC, not merely correlated (see `WsWindowStateSpecs.md` for the full state matrix): it
     /// stays clear for an `orderOut:` window, an alpha=0 window, an app-hidden window, a fullscreen window

@@ -15,20 +15,8 @@ final class SwitcherSession {
     var isFirstSummon: Bool = true
     var forceDoNothingOnRelease: Bool = false
 
-    /// `systemUptime` at which the panel's pixels actually reached the screen this summon — set when our own
-    /// panel's WindowServer `orderedIn` arrives (WindowServerEvents), which can lag the show's main-thread work
-    /// by ~500ms when the WindowServer is busy settling a Space transition. The artificial key-repeat
-    /// (`KeyRepeatTimer`) measures its initial-delay grace from here, not from arm time, so a slow show can't
-    /// consume the grace and auto-advance the selection before the user has even seen the switcher.
-    ///
-    /// **Not set today**, and `panelShownAt` exists because of it: order-in is only delivered for wids in the
-    /// per-window opt-in set (`WindowServerEvents.wsWindows`), which the panel is not in, and putting it there
-    /// would feed our own panel's events into the reducer. Kept as the accurate correction should that change.
-    var panelBecameVisibleAt: TimeInterval?
-    /// `systemUptime` at which `TilesPanel.show()` ordered the panel front this summon. The anchor for the
-    /// key-repeat grace that cannot go missing, where `panelBecameVisibleAt` can and does — without it every
-    /// tick fell through to the 1s `missedVisibleSignalBudget` and hold-to-cycle started 1377ms in instead of
-    /// the system's 417ms.
+    /// `systemUptime` at which `TilesPanel.show()` ordered the panel front this summon: the key-repeat grace
+    /// anchor that cannot go missing.
     var panelShownAt: TimeInterval?
 
     var selectedIndex: Int = 0
@@ -60,21 +48,12 @@ final class SwitcherSession {
     /// already choosing among, so it can never be a "newcomer" the default pick steps over, however its
     /// focus moves afterwards.
     ///
-    /// Gaining focus is NOT enough on its own, which cost a live bug: a tab group re-elected its
-    /// representative mid-session (one tab of a window handing off to another tab of the SAME window), the
-    /// incoming tab was focused and therefore stepped over, and the pick slid one tile further — repeatedly,
-    /// so the selection walked away from where the user was aiming. No tile appeared; only which member of
-    /// an existing group was drawn changed. Presence at the summon is what tells a genuine newcomer from a
-    /// reshuffle of what was already on screen.
+    /// Gaining focus is NOT enough on its own: a tab group re-electing its representative mid-session focuses
+    /// another tab of the SAME window, and stepping over it slides the pick one tile further each time. Presence
+    /// at the summon is what tells a genuine newcomer from a reshuffle of what was already on screen.
     var windowIdsAtSummon = Set<String>()
     /// How many windows were DRAWN when the shortcut was pressed, measured on the first selection pass of the
     /// summon (see `Windows.selectionInputs`). Newcomers only push the default pick along while the list is
     /// longer than this — one that merely took the tile of a window that left it moved nothing.
     var visibleWindowCountAtSummon: Int?
-    /// Where the pointer was at the press, in Quartz coordinates. The cursor scopes filter against it for the
-    /// whole session: read again at a repaint, it would follow the pointer onto the switcher's own tiles.
-    let cursorAtSummon = CGEvent(source: nil)?.location
-    /// What `Windows.pidUnderCursor` found at `cursorAtSummon`: `nil` until a shortcut scoped to the app
-    /// under the cursor first asks, `.some(nil)` when no window was drawn there.
-    var pidUnderCursorAtSummon: pid_t??
 }

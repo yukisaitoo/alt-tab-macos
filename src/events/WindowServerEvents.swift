@@ -28,12 +28,12 @@ class WindowServerEvents {
     /// backstop is `cap × this`, so changing this silently rescales those caps — keep the two in view together.
     static let recheckInterval: TimeInterval = 0.4
     /// Space switches emit storms of transient animation/snapshot windows; ignore create/destroy briefly
-    /// around a Space transition so they aren't mistaken for real windows (RE "transition noise").
+    /// around a Space transition so they aren't mistaken for real windows.
     private static var spaceTransitionUntil: TimeInterval = 0
     /// Also read by the switcher's show path, which re-reads the topology while this holds — see
     /// `Windows.updatesBeforeShowing`.
     static var inSpaceTransition: Bool { ProcessInfo.processInfo.systemUptime < spaceTransitionUntil }
-    /// debounces the 1329/1401 Space-change burst into one settled handler (replaces SpacesEvents)
+    /// Debounces the 1329/1401 Space-change burst into one settled handler.
     private static var spaceChangeWorkItem: DispatchWorkItem?
 
     static func observe() {
@@ -133,7 +133,7 @@ class WindowServerEvents {
             // The same clock that mutes the transition's window storm also names the burst's LEADING edge:
             // "not already in a transition" is the first 1329/1401 of this switch. That edge gets the cheap
             // half of the reaction (`WindowEventReducer.spaceTransitionStarted`); `route` below debounces
-            // the expensive half to the trailing edge, as it always has.
+            // the expensive half to the trailing edge.
             let isLeadingEdge = !inSpaceTransition
             spaceTransitionUntil = ProcessInfo.processInfo.systemUptime + 0.5
             if isLeadingEdge { TrackedWindowStateBridge.dispatch(.spaceTransitionStarted) }
@@ -147,24 +147,15 @@ class WindowServerEvents {
             unsubscribe(w0)
             WindowSurfaceInventory.remove(w0)
         case .windowOrderedIn:
-            // Our own panel's orderedIn is the true "pixels on screen" moment — it can trail the show's
-            // main-thread work by ~500ms while the WindowServer settles a Space transition. Anchor the
-            // key-repeat grace to it (see `SwitcherSession.panelBecameVisibleAt`).
-            if let session = SwitcherSession.current, session.panelBecameVisibleAt == nil,
-               let panel = TilesPanel.shared, panel.windowNumber > 0, w0 == CGWindowID(panel.windowNumber) {
-                session.panelBecameVisibleAt = ProcessInfo.processInfo.systemUptime
-            }
             missionControlSurfaceChanged(w0)
         case .windowOrderedOut:
             missionControlSurfaceChanged(w0)
         default:
             break
         }
-        // The raw notification is NOT logged here. Every one of them routes to the reducer, which logs the
-        // input plus everything it decided as a single line (`TrackedWindowStateBridge.dispatch`), so a line
-        // here just doubled every event — and that duplication is what made `--logs=debug` the firehose a
-        // second log channel was invented to escape. The one notification that reaches no reducer input is
-        // the Space transition, which is debounced; it logs below.
+        // The raw notification is NOT logged here: the reducer logs the input plus everything it decided as
+        // one line (`TrackedWindowStateBridge.dispatch`). The Space transition reaches no reducer input, so it
+        // logs in `route`.
         route(n, w0, space, widInSpace, at)
     }
 
@@ -177,8 +168,8 @@ class WindowServerEvents {
         MissionControl.surfacesChanged()
     }
 
-    /// Turn a WindowServer notification into a `ReducerInput` and dispatch it through the reducer — which owns
-    /// every decision this switch used to make inline (`WindowEventReducer.reduce`). Window events key off
+    /// Turn a WindowServer notification into a `ReducerInput` and dispatch it through the reducer, which owns
+    /// every decision (`WindowEventReducer.reduce`). Window events key off
     /// `w0` (the wid); Space-membership events (1325/1326) key off `widInSpace`/`space` from the payload.
     /// Runs on main.
     private static func route(_ n: WsEventRouting.Notification, _ w0: CGWindowID, _ space: CGSSpaceID,
@@ -205,10 +196,8 @@ class WindowServerEvents {
             guard !isOwnWindow(w0) else { return }
             TrackedWindowStateBridge.dispatch(.windowCreated(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
         case .spaceTransition:
-            // 1329/1401 fire during the transition (manuallyRefreshAllWindows above stays muted ~0.5s to
-            // ignore the create/destroy storm). Debounce, then refresh topology + reconcile once it settles.
-            // The half of that reaction a summon can't wait 250ms for already ran on the leading edge, in
-            // `handle` above.
+            // 1329/1401 fire several times per transition. Debounce, then refresh topology + reconcile once
+            // it settles. The half a summon can't wait 250ms for already ran on the leading edge, in `handle`.
             Logger.debug { "WS \(n) space=\(space)" }
             scheduleSpaceChangeHandling()
         }
@@ -223,8 +212,8 @@ class WindowServerEvents {
 
     /// Arm the hold-release re-check (the reducer's `scheduleHoldReleaseCheck` effect): the shell owns the
     /// timer (`recheckInterval`), the reducer owns the release decision (`.holdReleaseCheck`). Re-checking rather than
-    /// waiting a fixed delay is what makes the hold last exactly as long as a discovery is actually pending
-    /// — a hardcoded delay expired mid-gap on a slow/busy OS and the tile vanished anyway.
+    /// waiting a fixed delay makes the hold last exactly as long as a discovery is pending: a fixed delay can
+    /// expire mid-gap on a slow OS and drop the tile.
     static func armHoldReleaseCheck(_ wid: CGWindowID, attempt: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval) {
             TrackedWindowStateBridge.dispatch(.holdReleaseCheck(wid: wid, attempt: attempt))
@@ -327,7 +316,6 @@ class WindowServerEvents {
         note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
     }
 
-    /// Replaces AX's kAXApplicationHidden/Shown: "hidden" is an AppKit state the WindowServer doesn't own.
     private static func applicationVisibilityChanged(_ pid: pid_t, hidden: Bool) {
         guard let app = Applications.list.first(where: { $0.pid == pid }) else { return }
         // Timestamped so a capture can place the hide/unhide against the per-window AX end it races (#6020).
@@ -339,12 +327,8 @@ class WindowServerEvents {
     private static func requestNotifications() {
         var list = Array(wsWindows)
         guard !list.isEmpty else { return }
-        // The WHOLE set goes out every time, not the delta. `SLSRequestNotificationsForWindows` REPLACES this
-        // connection's watch list; it does not add to it. Sending only the new wids left exactly one window
-        // watched and every previously-watched one deaf: measured live, 0 order-outs, 0 destroys and
-        // 0 focus events arrived (vs 91 / 143 / 51 for the same tests with the full array), while the
-        // connection-wide creates/moves kept coming, so the app looked alive and simply never removed a
-        // closed window, never noticed a minimize, and never updated the MRU.
+        // The WHOLE set goes out every time, not the delta: the call REPLACES this connection's watch list
+        // (measured; see `SLSRequestNotificationsForWindows`).
         SLSRequestNotificationsForWindows(CGS_CONNECTION, &list, Int32(list.count))
         // How many wids we can hear from at all. A window missing from the switcher with no event trail in a
         // capture is either not enumerated or not opted in; this separates the two.
@@ -356,13 +340,13 @@ class WindowServerEvents {
     /// of closing it (Electron: QQ, WeChat, Notion, Slack) also tears down its a11y tree, so the sweep can
     /// acquire no element and rejects the window — and if rejection also meant "unsubscribed", the re-show
     /// would be silent (it emits no `windowCreated`; the per-window events are the ONLY signal it is back) and
-    /// the window stayed invisible until the next switcher-show sweep, seconds later (#5785). Subscribing is a
+    /// the window would stay invisible until the next switcher-show sweep (#5785). Subscribing is a
     /// WindowServer fact (CGS lists this wid at an app window level); being tracked is an AX one. Coalesced so
     /// a sweep sends one request.
     ///
     /// "App-level" is a precondition, not a formality: both callers gate on it (the sweep filters its
     /// enumeration, `Applications.discoverWindow` runs `WindowAdmissionResolver.shouldAcquireSemantics`
-    /// first). Subscribing before that verdict is what put every menu, tooltip and Dock indicator on this
+    /// first). Subscribing before that verdict puts every menu, tooltip and Dock indicator on this
     /// connection's per-window stream.
     static func subscribe(_ wid: CGWindowID) {
         guard wsWindows.insert(wid).inserted else { return }
@@ -371,10 +355,7 @@ class WindowServerEvents {
 
     /// Drop a wid from the opt-in set. Only for a wid the OS confirmed gone: the destroy event (804), or the
     /// phantom sweep's CGS existence check. Our own model removals never unsubscribe — see `subscribe`.
-    /// Dropping IS the unsubscribe, since the next request carries the set as it stands and the call
-    /// replaces the watch list; SkyLight exports no explicit counterpart (re-checked with `dyld_info
-    /// -exports` on macOS 26.5: no `SLSRemoveNotificationsForWindows` / `SLSStopNotificationsForWindows`).
-    /// No request is sent from here: a dead window has nothing left to tell us, and the next real
+    /// Dropping the wid is the unsubscribe (see `SLSRequestNotificationsForWindows`). No request is sent from here: a dead window has nothing left to tell us, and the next real
     /// subscribe carries the shortened set anyway.
     static func unsubscribe(_ wid: CGWindowID) {
         wsWindows.remove(wid)
@@ -387,8 +368,8 @@ class WindowServerEvents {
     ///
     /// Dropping a wid here is a real unsubscribe, not just bookkeeping: the next request carries the set as
     /// it stands, and the call replaces the watch list. So the enumeration alone must NOT decide — a window
-    /// it happens to miss (an inactive tab, an other-Space window CGS omits, #1324) would go silently deaf,
-    /// which is the same failure the delta request caused. Anything still in the model is kept whatever the
+    /// it happens to miss (an inactive tab, an other-Space window CGS omits, #1324) would go silently deaf.
+    /// Anything still in the model is kept whatever the
     /// enumeration says; what's left to drop is a wid that is neither listed by the OS nor tracked by us.
     static func pruneSubscriptions(_ alive: Set<CGWindowID>) {
         let before = wsWindows.count

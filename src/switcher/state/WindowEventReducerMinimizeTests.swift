@@ -1,7 +1,7 @@
 import XCTest
 
 /// Pins what a WindowServer order-in means for a window the model believes is MINIMIZED: the flag clears,
-/// and the restore earns the MRU front the un-minimize gave it. See WindowEventReducerMinimizeSpecs.md.
+/// and the MRU does not move. See WindowEventReducerMinimizeSpecs.md.
 final class WindowEventReducerMinimizeTests: XCTestCase {
 
     private static let chromePid: pid_t = 638
@@ -10,15 +10,12 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     private static let siblingWid: CGWindowID = 16      // Chrome's other window, focused while it was away
     private static let finderWid: CGWindowID = 30767
 
-    private func window(_ wid: CGWindowID, _ pid: pid_t, order: Int, isMinimized: Bool = false,
-                        spaceIds: [UInt64] = [1], size: CGSize = CGSize(width: 1470, height: 923),
-                        position: CGPoint = CGPoint(x: 0, y: 33)) -> TrackedWindow {
-        TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: "w\(wid)",
-            size: size, position: position,
-            spaceIds: spaceIds, spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: isMinimized,
-            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
-            creationOrder: Int(wid), hasThumbnail: true)
+    private static let chromeSize = CGSize(width: 1470, height: 923)
+    private static let chromePosition = CGPoint(x: 0, y: 33)
+
+    private func chromeWindow(_ wid: CGWindowID, order: Int, spaceIds: [UInt64] = [1]) -> TrackedWindow {
+        trackedWindow(wid, Self.chromePid, order: order, spaceIds: spaceIds, size: Self.chromeSize,
+            position: Self.chromePosition)
     }
 
     /// The reporter's desktop: two Chrome windows and a Finder window on one Space, Chrome frontmost.
@@ -33,7 +30,6 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
             isActive: frontmost == Self.finderPid)
         s.frontmostPid = frontmost
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1]
         return s
     }
@@ -46,11 +42,10 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         state.window(wid)?.isMinimized
     }
 
-    /// What the batched WindowServer query reports for a window — the source of `isMinimized` since the
-    /// `tags` bit-60 mapping replaced the AX `kAXMinimized` read.
+    /// What the batched WindowServer query reports for a window — the source of `isMinimized` (the `tags`
+    /// bit-60 mapping).
     private func snapshot(_ wid: CGWindowID, isMinimized: Bool) -> WsWindowSnapshot {
-        WsWindowSnapshot(wid: wid, position: CGPoint(x: 0, y: 33),
-            size: CGSize(width: 1470, height: 923), isFullscreen: false,
+        WsWindowSnapshot(wid: wid, position: Self.chromePosition, size: Self.chromeSize, isFullscreen: false,
             isVisible: !isMinimized, isMinimized: isMinimized)
     }
 
@@ -69,10 +64,10 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
 
     private func desktop(frontmost: pid_t = WindowEventReducerMinimizeTests.chromePid) -> TrackedWindowState {
         state([
-            window(Self.restoredWid, Self.chromePid, order: 0),
-            window(Self.finderWid, Self.finderPid, order: 1, size: CGSize(width: 920, height: 436),
+            chromeWindow(Self.restoredWid, order: 0),
+            trackedWindow(Self.finderWid, Self.finderPid, order: 1, size: CGSize(width: 920, height: 436),
                 position: CGPoint(x: 275, y: 155)),
-            window(Self.siblingWid, Self.chromePid, order: 2),
+            chromeWindow(Self.siblingWid, order: 2),
         ], frontmost: frontmost)
     }
 
@@ -93,9 +88,9 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         XCTAssertTrue(runner.violations.isEmpty, runner.violations.joined(separator: "\n"))
     }
 
-    /// The flag is cleared from the EVENT, not from the AX read — so it clears even when the read never
-    /// lands at all. This is the half that no timing can rescue: the app's `kAXMinimized` stays `true` for
-    /// ~530ms after a Dock restore, and nothing re-reads it until the next switcher show.
+    /// The flag is cleared from the EVENT, not from a read — so it clears even when no read lands at all.
+    /// This is the half that no timing can rescue: after a Dock restore the app's `kAXMinimized` stays `true`
+    /// for ~530ms and the WindowServer's bit for ~644ms.
     func testTheOrderInAloneClearsTheMinimizedFlag() {
         let runner = TestReducerRunner(initial: desktop())
         runner.run(dockRestoreSteps())
@@ -135,8 +130,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// Reported 2026-08-06: minimize a window with the panel's "m" shortcut (the panel stays open),
     /// un-minimize it, and the tile keeps showing the minimized indicator until the panel is closed and
     /// reopened. The model is right — only the repaint is missing, and on this event nothing else asks for
-    /// one: our panel holds the key window, so the restored window's app is NOT frontmost and the MRU bump
-    /// below is skipped. The un-minimize has to request the repaint itself.
+    /// one (an 815 moves no MRU). The un-minimize has to request the repaint itself.
     func testUnMinimizingRepaintsASwitcherThatIsAlreadyOpen() {
         let runner = TestReducerRunner(initial: desktop(frontmost: Self.finderPid))
         runner.run([.input(.windowOrderedOut(wid: Self.restoredWid, inSpaceTransition: false)),
@@ -150,7 +144,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
 
     /// The counterfactual that keeps that repaint narrow: a Space switch orders in every window of the
     /// Space it brings back, and repainting on each of those would be a burst of full re-layouts for a
-    /// panel whose tiles did not change. The repaint keys on the un-minimize, like the front does.
+    /// panel whose tiles did not change. The repaint keys on the un-minimize.
     func testAnOrderInThatIsNotAnUnMinimizeRepaintsNothing() {
         let runner = TestReducerRunner(initial: desktop(frontmost: Self.finderPid))
         runner.run([.input(.windowOrderedOut(wid: Self.siblingWid, inSpaceTransition: false))])
@@ -191,7 +185,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         let backgroundTabWid: CGWindowID = 30719
         var initial = desktop()
         // a background tab: same frame as its active tab, on no Space (CGS lists no background tab anywhere)
-        initial.windows.append(window(backgroundTabWid, Self.chromePid, order: 3, spaceIds: []))
+        initial.windows.append(chromeWindow(backgroundTabWid, order: 3, spaceIds: []))
         initial.formGroup([Self.restoredWid, backgroundTabWid], representative: Self.restoredWid,
             reason: "fixture")
         let runner = TestReducerRunner(initial: initial)
@@ -207,11 +201,11 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     // MARK: - E. The on-screen bit that tab-grouping reads (#5954)
 
     /// Every path that can move the bit, pinned: without these, each line carrying it from the OS to the
-    /// kernel could be deleted with the whole suite still green, which is how it shipped the first time.
+    /// kernel could be deleted with the whole suite still green.
     /// The rule it feeds lives in `TabGroupResolver` (an on-screen window is nobody's background tab); here
     /// we only prove the fact reaches it.
     func testOrderInSetsTheOnScreenBitAndOrderOutClearsIt() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: 1, now: 10, inSpaceTransition: false))
         XCTAssertTrue(s.windows[0].isOrderedIn)
         _ = WindowEventReducer.reduce(&s, .windowOrderedOut(wid: 1, inSpaceTransition: false))
@@ -223,7 +217,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// window being dragged said it had left the screen — and entering fullscreen is a resize storm, i.e.
     /// exactly the moment the rule has to hold.
     func testAMoveOrResizeLeavesTheOnScreenBitAlone() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: 1, now: 10, inSpaceTransition: false))
         _ = WindowEventReducer.reduce(&s, .windowMovedOrResized(wid: 1, inSpaceTransition: false))
         XCTAssertTrue(s.windows[0].isOrderedIn)
@@ -232,11 +226,10 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// The batched WindowServer query re-syncs the bit, which is the only correction for a window whose
     /// order events we missed.
     func testTheWindowServerQueryResyncsTheOnScreenBit() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: 1, now: 10, inSpaceTransition: false))
         _ = WindowEventReducer.reduce(&s, .windowServerStateRead([WsWindowSnapshot(wid: 1,
-            position: CGPoint(x: 0, y: 33), size: CGSize(width: 1470, height: 923),
-            isFullscreen: false, isVisible: false)]))
+            position: Self.chromePosition, size: Self.chromeSize, isFullscreen: false, isVisible: false)]))
         XCTAssertFalse(s.windows[0].isOrderedIn)
     }
 
@@ -244,7 +237,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// order event ever fires for a window that was already open, so without this seed the rule is unarmed
     /// exactly when a whole desktop of same-frame windows arrives at once.
     func testDiscoverySeedsTheOnScreenBit() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .discoveryLanded(wid: 1, accepted: true, newlyTracked: true,
             adoptedAsInactiveTab: false, queriedSpaceIds: [1], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil))
         XCTAssertTrue(s.windows[0].isOrderedIn)
@@ -253,7 +246,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// ...except for a window discovery already knows is a background tab: its row is stale, and we know the
     /// answer. Same reasoning as the Space it is forced to give up.
     func testAnAdoptedInactiveTabIsNeverSeededOnScreen() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .discoveryLanded(wid: 1, accepted: true, newlyTracked: true,
             adoptedAsInactiveTab: true, queriedSpaceIds: [1], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil))
         XCTAssertFalse(s.windows[0].isOrderedIn)
@@ -262,7 +255,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// The projection is the last link in the chain: the kernels see `TabWindow`, so a bit the projection
     /// drops is a bit the rule never reads, and no kernel test can tell.
     func testTheKernelProjectionCarriesTheOnScreenBit() {
-        var s = state([window(1, Self.chromePid, order: 0)], frontmost: Self.chromePid)
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: 1, now: 10, inSpaceTransition: false))
         XCTAssertTrue(s.tabWindow(s.windows[0]).isOrderedIn)
     }

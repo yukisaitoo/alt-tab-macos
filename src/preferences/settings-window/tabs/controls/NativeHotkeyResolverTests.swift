@@ -4,36 +4,33 @@ import Carbon.HIToolbox.Events
 /// Pins `NativeHotkeyResolver.resolve` against the configurations that historically tripped
 /// issue #5653 (intermittent native ⌘⇥ override on launch).
 ///
-/// Groups: A repro case (⌘⇥ + ⌘⇧⇥ with hold ⌘ + ⌘⇧) · B single ⌘⇥ pairing ·
+/// Groups: A repro case (⌘⇥ + ⌘⇧⇥ with hold ⌘⇧) · B single ⌘⇥ pairing ·
 /// C ⌘\` only (nothing to disable) · D default option · E empty.
 final class NativeHotkeyResolverTests: XCTestCase {
     private func snap(_ mods: Int, _ key: Int) -> ShortcutSnapshot {
         ShortcutSnapshot(modifiers: UInt32(mods), keyCode: UInt32(key))
     }
 
-    // MARK: - A. Issue #5653 — ⌘⇥ + ⌘⇧⇥ with hold ⌘ + ⌘⇧
+    // MARK: - A. Issue #5653 — ⌘⇥ + ⌘⇧⇥ with hold ⌘⇧
 
-    /// With both ⌘⇥ and ⌘⇧⇥ bound (and the matching ⌘ + ⌘⇧ hold-shortcuts present), both native
+    /// With both ⌘⇥ and ⌘⇧⇥ bound (and a ⌘⇧ hold), both native
     /// switchers must be disabled — even though the ⌘⇥ snapshot matches *two* native predicates
-    /// (`.commandTab` exact, `.commandShiftTab` via combined hold). The pre-fix `.first { … }`
-    /// over the predicate dictionary would intermittently drop `.commandTab` here.
+    /// (`.commandTab` exact, `.commandShiftTab` via combined hold).
     func testCommandTabAndCommandShiftTabBothDisableNativeSwitchers() {
         let result = NativeHotkeyResolver.resolve(
             shortcuts: [snap(cmdKey, kVK_Tab), snap(cmdKey | shiftKey, kVK_Tab)],
-            holdShortcutModifiers: [UInt32(cmdKey), UInt32(cmdKey | shiftKey)])
+            holdShortcutModifiers: UInt32(cmdKey | shiftKey))
         XCTAssertEqual(result.disable, [.commandTab, .commandShiftTab])
         XCTAssertEqual(result.enable, [])
     }
 
     /// Within one process the result must be stable across repeated calls on identical inputs.
-    /// (The original cross-process flakiness — different Swift dictionary hash seeds picking a
-    /// different `.first` predicate per launch — was the user-visible bug.)
     func testResolutionIsDeterministicAcrossRepeatedCalls() {
         let shortcuts = [snap(cmdKey, kVK_Tab), snap(cmdKey | shiftKey, kVK_Tab)]
-        let holds = [UInt32(cmdKey), UInt32(cmdKey | shiftKey)]
-        let first = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: holds)
+        let hold = UInt32(cmdKey | shiftKey)
+        let first = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: hold)
         for _ in 0..<50 {
-            let r = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: holds)
+            let r = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: hold)
             XCTAssertEqual(r.disable, first.disable)
             XCTAssertEqual(r.enable, first.enable)
         }
@@ -46,7 +43,7 @@ final class NativeHotkeyResolverTests: XCTestCase {
     func testCommandTabAloneAlsoDisablesReverseSwitcher() {
         let result = NativeHotkeyResolver.resolve(
             shortcuts: [snap(cmdKey, kVK_Tab)],
-            holdShortcutModifiers: [UInt32(cmdKey)])
+            holdShortcutModifiers: UInt32(cmdKey))
         XCTAssertEqual(result.disable, [.commandTab, .commandShiftTab])
         XCTAssertEqual(result.enable, [])
     }
@@ -58,7 +55,7 @@ final class NativeHotkeyResolverTests: XCTestCase {
     func testCommandKeyAboveTabAloneDisablesNothing() {
         let result = NativeHotkeyResolver.resolve(
             shortcuts: [snap(cmdKey, kVK_ANSI_Grave)],
-            holdShortcutModifiers: [UInt32(cmdKey)])
+            holdShortcutModifiers: UInt32(cmdKey))
         XCTAssertEqual(result.disable, [])
         XCTAssertEqual(result.enable, [.commandTab, .commandShiftTab])
     }
@@ -70,7 +67,7 @@ final class NativeHotkeyResolverTests: XCTestCase {
     func testOptionTabDoesNotOverrideNativeSwitchers() {
         let result = NativeHotkeyResolver.resolve(
             shortcuts: [snap(optionKey, kVK_Tab)],
-            holdShortcutModifiers: [UInt32(optionKey)])
+            holdShortcutModifiers: UInt32(optionKey))
         XCTAssertEqual(result.disable, [])
         XCTAssertEqual(result.enable, [.commandTab, .commandShiftTab])
     }
@@ -79,7 +76,7 @@ final class NativeHotkeyResolverTests: XCTestCase {
 
     /// Defensive: with no shortcuts configured, no native hotkey is disabled.
     func testEmptyConfigReleasesAllNativeHotkeys() {
-        let result = NativeHotkeyResolver.resolve(shortcuts: [], holdShortcutModifiers: [])
+        let result = NativeHotkeyResolver.resolve(shortcuts: [], holdShortcutModifiers: nil)
         XCTAssertEqual(result.disable, [])
         XCTAssertEqual(result.enable, [.commandTab, .commandShiftTab])
     }

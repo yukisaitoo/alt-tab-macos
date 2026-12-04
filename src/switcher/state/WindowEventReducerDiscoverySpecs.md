@@ -9,7 +9,7 @@ The first untracked move reserves discovery immediately. Further moves of that w
 emit nothing, including while discovery is still in flight. Later movement retries with fresh evidence;
 there is no timer or permanent rejection cache. Only move-triggered discovery is limited.
 
-`WindowEventReducerDiscoveryTests` pins:
+Rules:
 
 - A rejected popup moving at 60Hz discovers three times in three seconds; in-flight requests have the same cap.
 - Creation does not spend the first move, so a 0×0-created window can finish setup. Resize always bypasses

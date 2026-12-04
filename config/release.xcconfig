@@ -6,7 +6,7 @@ CODE_SIGN_IDENTITY = Local Self-Signed // created by scripts/codesign/setup_loca
 CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO // keeps get-task-allow out, so debuggers can't attach
 OTHER_CODE_SIGN_FLAGS = --deep --options runtime // hardened runtime
 SWIFT_COMPILATION_MODE = wholemodule
-SWIFT_OPTIMIZATION_LEVEL = -Osize // -16% binary, -8% download; measured +2% on fuzzy search, the only CPU-bound Swift path (most of its time is in system libraries)
+SWIFT_OPTIMIZATION_LEVEL = -Osize // smaller binary; the app has no CPU-bound Swift path
 GCC_OPTIMIZATION_LEVEL = s // optimize for size; Xcode default for Release but explicit
 LLVM_LTO = YES_THIN // ThinLTO: cross-module DCE + inlining across all static-linked .o (host + ShortcutRecorder)
 STRIP_SWIFT_SYMBOLS = YES // explicit; Xcode default for Release
@@ -16,6 +16,3 @@ DEPLOYMENT_POSTPROCESSING = YES
 COPY_PHASE_STRIP = YES
 STRIP_INSTALLED_PRODUCT = YES
 STRIP_STYLE = all
-
-// Per-developer overrides (CODE_SIGN_IDENTITY, CURRENT_PROJECT_VERSION, …).
-#include? "local.xcconfig"

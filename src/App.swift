@@ -38,7 +38,7 @@ class App: ExceptionGuardApplication {
         fatalError("Class only supports programmatic initialization")
     }
 
-    /// we put application code here which should be executed on init() and Preferences change
+    /// Rebuilds what depends on Preferences, the screens or the system appearance.
     /// The switcher UI only exists once permissions are granted, so this bails until it is built
     /// (`TilesView.reset` traps on `TilesPanel.shared`).
     static func resetPreferencesDependentComponents() {
@@ -82,10 +82,9 @@ class App: ExceptionGuardApplication {
     }
 
     /// Reset session state now; AppKit cleanup waits until the panel has given the keyboard back.
-    private static func endHideUi(didSwitchWindow: Bool = false) {
+    private static func endHideUi() {
         MainThreadStall.step()
         ContextMenuEvents.toggle(false)
-        OnboardingPopover.switcherWasDismissed()
         TilesPanel.shared.whenOrderedOut(finishHideUi)
     }
 
@@ -168,16 +167,6 @@ class App: ExceptionGuardApplication {
         if PermissionsWindow.shared == nil { _ = PermissionsWindow() }
     }
 
-    /// A new user's unfinished first launch resumes the onboarding popover. The popover leads
-    /// into Settings once the shortcut was used; regranting permissions alone does not replay it.
-    private static func endFirstLaunchWithPopoverOrSettings() {
-        let isNewUsersFirstLaunch = !Preferences.settingsWindowShownOnFirstLaunch && Preferences.isFreshInstall
-        guard isNewUsersFirstLaunch, OnboardingPopover.show() else {
-            showSettingsWindowOnFirstLaunchIfNeeded()
-            return
-        }
-    }
-
     private static func showSettingsWindowOnFirstLaunchIfNeeded() {
         guard !Preferences.settingsWindowShownOnFirstLaunch else { return }
         showAndCenterSettingsWindowOnFirstLaunch()
@@ -223,7 +212,7 @@ class App: ExceptionGuardApplication {
         let missionControl = MissionControl.state()
         let window = missionControl == .inactive || missionControl == .showDesktop ? selectedWindow : nil
         guard beginHideUi(focusing: window) else { return } // already hidden
-        endHideUi(didSwitchWindow: window != nil)
+        endHideUi()
     }
 
     static func refreshOpenUiAfterExternalEvent(_ windowsToScreenshot: [Window], windowRemoved: Bool = false,
@@ -238,12 +227,6 @@ class App: ExceptionGuardApplication {
         if immediately { switcherUiRepaintCoalescer.requestImmediately(repaint) }
         else { switcherUiRepaintCoalescer.request(repaint) }
     }
-
-    #if DEBUG
-    static func deferRepaintsForQa(_ milliseconds: Int) {
-        switcherUiRepaintCoalescer.deferRepaints(milliseconds: milliseconds)
-    }
-    #endif
 
     static func refreshUi(_ preserveScrollPosition: Bool = false) {
         MainThreadStall.step()
@@ -263,7 +246,6 @@ class App: ExceptionGuardApplication {
         guard !StartupRecovery.isRecovering else { return }
         MainThreadStall.step()
         if !SwitcherSession.isActive { DismissalInput.cancel() }
-        OnboardingPopover.switcherWasSummoned()
         AppWindowsPanel.hide()
         let session = SwitcherSession.current ?? {
             let new = SwitcherSession()
@@ -286,8 +268,8 @@ class App: ExceptionGuardApplication {
                 isVeryFirstSummon = false
             }
             session.isFirstSummon = false
-            // Hides a panel still fading out from the previous session, so the rebuild is invisible.
-            // `TilesPanel.show()` flips alpha back to 1 once everything is in its final state.
+            // Keeps the rebuild invisible; `TilesPanel.show()` flips alpha back to 1 once everything is in its
+            // final state.
             TilesPanel.shared.alphaValue = 0
             if !Windows.updatesBeforeShowing() { hideUi(); return }
             Windows.setInitialSelectedAndHoveredWindowIndex()
@@ -324,8 +306,6 @@ class App: ExceptionGuardApplication {
         // expired, and the group opened unfolded as 3 tiles, then folded a beat later (measured live).
         if listChangedSincePress, !Windows.updatesBeforeShowing() { hideUi(); return }
         Appearance.update()
-        guard SwitcherSession.isActive else { return }
-        TilesView.swapBackgroundViewIfNeeded()
         guard SwitcherSession.isActive else { return }
         refreshUi()
         guard SwitcherSession.isActive else { return }
@@ -368,11 +348,8 @@ class App: ExceptionGuardApplication {
 
     private static var didContinueAppLaunch = false
 
-    /// Exactly once, whatever asks. `SystemPermissions` polls every 500ms while the permissions window is
-    /// up and hops its "granted" verdict to main, where `preStartupPermissionsPassed` is set, so a
-    /// main-thread stall longer than one tick queues this function twice. A second run starts a second
-    /// input-events thread while the first keeps running (the old RunLoop still retains the old taps'
-    /// sources, so both threads get every event).
+    /// Exactly once, whatever asks. A second run starts a second input-events thread while the first keeps
+    /// running (the old RunLoop still retains the old taps' sources, so both threads get every event).
     static func continueAppLaunchAfterPermissionsAreGranted() {
         guard !didContinueAppLaunch, !StartupRecovery.isRecovering else {
             Logger.warning { "launch continuation asked for twice; ignoring" }
@@ -405,10 +382,8 @@ class App: ExceptionGuardApplication {
         // to have run (the sweep bails on an empty Space list). Deferred a beat so it doesn't compete with the
         // rest of launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            // The seed is NOT fired on the next line any more. This refresh is asynchronous: measured
-            // 2026-08-25, its windows land ~280ms later, so a seed here ranked an empty model and the
-            // first-summon call was left doing the whole job, after that summon had already drawn.
-            // `Windows.reseedZOrderDuringStartup` re-makes the guess as the windows actually arrive.
+            // Asynchronous: its windows land ~280ms later (measured), so the z-order guess can't be seeded
+            // here. `Windows.reseedZOrderDuringStartup` makes it as the windows arrive.
             Applications.manuallyRefreshAllWindows()
         }
         KeyboardEvents.addEventHandlers()
@@ -430,12 +405,11 @@ class App: ExceptionGuardApplication {
         #if DEBUG
         BenchmarkRunner.startIfNeeded()
         #endif
-        endFirstLaunchWithPopoverOrSettings()
+        showSettingsWindowOnFirstLaunchIfNeeded()
         if pendingShowSettingsWindow {
             pendingShowSettingsWindow = false
             showSettingsWindow()
         }
-        StartupRecovery.becameReady()
         Logger.info { "Finished launching AltTab" }
     }
 }
@@ -450,16 +424,15 @@ extension App: NSApplicationDelegate {
         #endif
         Logger.info { "Launching AltTab \(App.version)" }
         // Create the background queues first, before anything that can pump the main run loop re-entrantly
-        // (the "move to /Applications" modal below, the WindowServer tap's discovery). Window.init reads
+        // (the WindowServer tap's discovery). Window.init reads
         // BackgroundWork.screenshotsQueue (an implicitly-unwrapped optional) via Application.fetchAppIcon, so
         // if a queued discovery block drains re-entrantly before this runs, it traps on the nil queue (#5819).
         // preStart just allocates queues and depends on nothing, so it's safe at the very top.
         BackgroundWork.preStart()
         // Same reasoning as the queues above: a preference the user never changed lives only in the
         // registration domain, so reading one before `registerDefaults()` traps on the force-unwrap in
-        // `CachedUserDefaults.getThenConvertOrReset`. Migrations must keep running before
-        // `registerDefaults()` (they read raw plist values), which `initialize()` already guarantees.
-        // This only touches UserDefaults + TIS (main-thread), so it depends on nothing below.
+        // `CachedUserDefaults.getThenConvertOrReset`. This only touches UserDefaults + TIS (main-thread),
+        // so it depends on nothing below.
         Preferences.initialize()
         #if DEBUG
         UserDefaults.standard.set(true, forKey: "NSConstraintBasedLayoutVisualizeMutuallyExclusiveConstraints")

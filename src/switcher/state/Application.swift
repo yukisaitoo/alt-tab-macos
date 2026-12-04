@@ -15,11 +15,6 @@ class Application: NSObject {
     var bundleURL: URL?
     var executableURL: URL?
     var icon: CGImage?
-    /// Pixel width of the representation `NSImage` handed us for `icon`. When it is below the
-    /// requested source width, `appIconWithoutPadding` had to upscale, and the tile looks soft.
-    /// Reported in the debug profile: it is the only way to tell a blurry icon caused by a
-    /// low-res source apart from one caused by an undersized `maxPossibleAppIconSize`.
-    var iconSourcePixels: Int?
     var dockLabel: String?
     /// Mirrors of the two `NSRunningApplication` properties this class reads repeatedly. Reading either one
     /// off `runningApplication` triggers a full LaunchServices dynamic-property refresh, and
@@ -35,7 +30,7 @@ class Application: NSObject {
     var debugId: String
 
     /// Forwards every `ApplicationState` field by name — `app.pid` resolves to `state.pid`,
-    /// `app.isHidden = true` writes through. Replaces a stack of one-per-field computed properties.
+    /// `app.isHidden = true` writes through.
     subscript<T>(dynamicMember keyPath: WritableKeyPath<ApplicationState, T>) -> T {
         get { state[keyPath: keyPath] }
         set { state[keyPath: keyPath] = newValue }
@@ -57,9 +52,7 @@ class Application: NSObject {
     ///   * icon.draw() -> returns nil for some users (could never reproduce it locally)
     ///   * icon.bestRepresentation() > bestRep.draw(in:) -> returns nil for some users (could never reproduce it locally)
     /// MacOS Big Sur also introduced a constant padding around app icons. It was later increased with Tahoe. We have to crop it
-    /// Returns the cropped icon, plus the pixel width of the source representation `NSImage` gave us
-    /// (below `sourceWidth` means we upscaled, i.e. the tile will look soft).
-    static func appIconWithoutPadding(_ icon: NSImage?) -> (image: CGImage, sourcePixels: Int)? {
+    static func appIconWithoutPadding(_ icon: NSImage?) -> CGImage? {
         guard let icon else { return nil }
         let finalWidth = max(TilesPanel.maxPossibleAppIconSize.width, TilesPanel.maxPossibleAppIconSize.height)
         // we hardcode cropping values based on a reference 1024 icon, and depending on the macOS version
@@ -76,8 +69,7 @@ class Application: NSObject {
               let context = CGContext(data: nil, width: Int(finalWidth), height: Int(finalWidth), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue).union(.byteOrder32Little).rawValue) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(origin: .zero, size: NSSize(width: finalWidth, height: finalWidth)))
-        guard let result = context.makeImage() else { return nil }
-        return (result, cgImage.width)
+        return context.makeImage()
     }
 
     init(_ runningApplication: NSRunningApplication, pid: pid_t) {
@@ -93,14 +85,13 @@ class Application: NSObject {
         executableURL = runningApplication.executableURL
         debugId = "(pid:\(state.pid) \(state.bundleIdentifier ?? bundleURL?.absoluteString ?? executableURL?.absoluteString ?? state.localizedName))"
         super.init()
-        // debug, not info: this fires for EVERY running process AltTab tracks, so at launch it printed ~50
-        // lines of daemons and agents that can never appear in the switcher (PowerChime, loginwindow,
-        // AXVisualSupportAgent…). A process listing is not what a bug report needs; `DebugProfile` already
-        // reports the count, and `RunningApplicationsEvents` logs launches and quits.
+        // debug, not info: this fires for EVERY running process AltTab tracks, ~50 at launch, mostly daemons
+        // and agents that can never appear in the switcher (PowerChime, loginwindow, AXVisualSupportAgent…).
+        // `RunningApplicationsEvents` logs launches and quits.
         Logger.debug { self.debugId }
         // Here rather than at a call site: a process reaches the model through `Applications.createActualApp`
         // AND through the synchronous `findOrCreate` an AX/WindowServer event for an unknown pid takes, and
-        // hooking only the first left every app discovered by the second with no AX observer at all.
+        // hooking only the first leaves every app discovered by the second with no AX observer at all.
         AttentionEngine.processStarted(state.pid)
         trackingGeneration = AttentionEngine.generation(of: state.pid)
         AxObserverRegistry.shared.processStarted(state.pid)
@@ -164,11 +155,8 @@ class Application: NSObject {
         guard icon == nil else { return }
         BackgroundWork.screenshotsQueue.addOperation { [weak self] in
             guard let self, self.icon == nil else { return }
-            let r = Application.appIconWithoutPadding(self.runningApplication.icon)
-            DispatchQueue.main.async { [weak self] in
-                self?.icon = r?.image
-                self?.iconSourcePixels = r?.sourcePixels
-            }
+            let icon = Application.appIconWithoutPadding(self.runningApplication.icon)
+            DispatchQueue.main.async { [weak self] in self?.icon = icon }
         }
     }
 
@@ -182,8 +170,7 @@ class Application: NSObject {
         TrackedWindowStateBridge.apply(state)
         focusedWindow = nil
         // The add/remove pair is logged because the placeholder's LIFECYCLE was the #5849 bug: it is added
-        // while an app's only window looks phantom, and one un-phantom path forgot to remove it, so the app
-        // showed two tiles forever. Nothing recorded either step, so it had to be inferred from the tiles.
+        // while an app's only window looks phantom, and a path that misses the removal shows the app twice.
         Logger.debug { "windowless + \(self.runningApplication.localizedName ?? "?") pid=\(self.pid) (no non-phantom window)" }
         App.refreshOpenUiAfterExternalEvent([])
         return window

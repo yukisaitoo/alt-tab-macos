@@ -141,7 +141,7 @@ class DebugLogsWindow: NSPanel {
         Logger.setTap { [weak self] level, message, emittedAt in
             DispatchQueue.main.async { self?.appendEntry(level, message, emittedAt) }
         }
-        // Capture every level, including tab-detection decisions, regardless of the CLI log level.
+        // Capture every level, including tab-detection decisions, regardless of the `--logs=` level.
         Logger.minLevel = .debug
         isListening = true
     }

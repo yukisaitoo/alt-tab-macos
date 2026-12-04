@@ -5,9 +5,8 @@
 `WsEventRouting` is the pure decision layer for incoming WindowServer notifications: it decodes a raw
 notification id into a known `Notification`, maps each to the model `Action` it implies, and exposes one
 fact the dispatcher needs (whether the payload carries a Space id). It
-holds no state and does no IPC — `WindowServerEvents` turns these decisions into model mutations. Same
-pure-decision-kernel pattern as `SelectionResolver`; it superseded the AX event-routing layer that mapped
-AX notifications to these same actions before WindowServer became the source of window state.
+holds no state and does no IPC — `WindowServerEvents` turns these decisions into model mutations. Any id
+outside the confirmed map (heartbeats such as 1502/1503/1322) decodes to nil.
 
 ## Reverse-engineered id map (the evidence)
 
@@ -21,22 +20,11 @@ focused/front window changed (confirmed cross-app and intra-app)**, 1325/1326 ad
 - **Created (811) ⇒ `acquireAndDiscriminate`** — the wid may be untracked; we must obtain its AX element
   and run `WindowAdmissionResolver` before showing it.
 
-## Test scenarios
+## Ingress coalescing (`WsEventIngress`)
 
-Mirrors `WsEventRoutingTests.swift` 1:1.
-
-### A. Notification decoding
-- **testKnownIdsDecode** — each confirmed id decodes to its `Notification` case.
-- **testUnknownIdsAreNil** — heartbeat/other ids (1502, 1503, 1322, 0, 999) decode to nil.
-
-### B. Action mapping
-- **testActionForEachNotification** — created→acquireAndDiscriminate, destroyed→remove, moved/resized→updateGeometry, focused→noteFocusEvent, orderedIn/orderedOut→refreshVisibility, added/removed-Space→updateSpaceMembership, current/active-Space→spaceTransition.
-
-### C. Ingress coalescing
-- **testGeometryBurstKeepsOnlyTheLatestEventPerWindow** — repeated move/resize reports for one wid collapse to
-  the latest report, while another wid keeps its own slot.
-- **testSemanticEdgePreventsGeometryFromCrossingIt** — focus, order, lifecycle and Space events split the
-  coalescing segment, preserving the exact sequence on both sides.
-- **testDrainResetsTheCoalescingSegment** — a drained batch cannot absorb a later event.
-- **testMoveAfterResizeRetainsResizeEvidenceAndLatestPayload** — a coalesced batch retains the resize
-  classification with the last payload/time, so a following move cannot hide the discovery bypass.
+- Repeated move/resize reports for one wid collapse to the latest report; another wid keeps its own slot.
+- Focus, order, lifecycle and Space events split the coalescing segment, preserving the exact sequence on
+  both sides: geometry never crosses a semantic edge.
+- A drained batch cannot absorb a later event.
+- A coalesced batch retains the resize classification with the last payload and time, so a following move
+  cannot hide the discovery bypass a resize earns.

@@ -8,7 +8,7 @@ class CustomRecorderControlTestable {
            candidateShortcut.carbonKeyCode == currentShortcutWithSameId.carbonKeyCode && candidateShortcut.carbonModifierFlags == currentShortcutWithSameId.carbonModifierFlags {
             return .accepted
         }
-        if candidateId.starts(with: "holdShortcut") && candidateShortcut.keyCode != .none {
+        if candidateId == "holdShortcut" && candidateShortcut.keyCode != .none {
             return .modifiersOnlyButContainsKeycode
         }
         let newCombos = newCombinationsFromCandidate(candidateId, candidateShortcut)
@@ -24,54 +24,44 @@ class CustomRecorderControlTestable {
         return .accepted
     }
 
+    private static func isTrigger(_ id: String) -> Bool {
+        id == "holdShortcut" || id == "nextWindowShortcut"
+    }
+
     static func newCombinationsFromCandidate(_ candidateId: String, _ candidateShortcut: Shortcut) -> [(String, Shortcut)] {
         var combos = [(String, Shortcut)]()
         for atShortcut in ControlsTab.shortcuts.values {
             guard atShortcut.id != candidateId
-                      && !((candidateId.starts(with: "holdShortcut") || candidateId.starts(with: "nextWindowShortcut")) && (atShortcut.id.starts(with: "holdShortcut") || atShortcut.id.starts(with: "nextWindowShortcut")) && Preferences.nameToIndex(candidateId) != Preferences.nameToIndex(atShortcut.id))
                       && !(atShortcut.shortcut.keyCode == .none && atShortcut.shortcut.modifierFlags == []) else { continue }
-            // candidate is holdShortcut
-            if candidateId.starts(with: "holdShortcut") {
+            if candidateId == "holdShortcut" {
                 // combine the candidate's (new) hold modifiers with a local shortcut, which is stored raw
-                if !atShortcut.id.starts(with: "holdShortcut") && !atShortcut.id.starts(with: "nextWindowShortcut") {
+                if !isTrigger(atShortcut.id) {
                     combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
-                // combine with the nextWindowShortcut of the same index. That shortcut is stored COMBINED
-                // with the CURRENT (old) hold, so strip the old hold before applying the candidate's new
-                // hold — otherwise changing the hold (e.g. ⌘→⌥) leaks the old modifier (⌥⌘⇥ instead of
-                // ⌥⇥) and a real conflict is missed. (No-op when nextWindow is stored raw, e.g. in tests.)
-                } else if atShortcut.id.starts(with: "nextWindowShortcut") && Preferences.nameToIndex(candidateId) == Preferences.nameToIndex(atShortcut.id) {
-                    let oldHoldModifiers = ControlsTab.shortcuts[Preferences.indexToName("holdShortcut", Preferences.nameToIndex(candidateId))]?.shortcut.modifierFlags ?? []
+                // nextWindowShortcut is stored COMBINED with the CURRENT (old) hold, so strip the old hold
+                // before applying the candidate's new hold — otherwise changing the hold (e.g. ⌘→⌥) leaks the
+                // old modifier (⌥⌘⇥ instead of ⌥⇥) and a real conflict is missed. (No-op when nextWindow is
+                // stored raw, e.g. in tests.)
+                } else {
+                    let oldHoldModifiers = ControlsTab.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
                     combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags.subtracting(oldHoldModifiers)], characters: nil, charactersIgnoringModifiers: nil)))
                 }
-            // candidate is nextWindowShortcut
-            } else if candidateId.starts(with: "nextWindowShortcut") {
-                // combine with holdShortcut of same index
-                if (atShortcut.id.starts(with: "holdShortcut") && Preferences.nameToIndex(candidateId) == Preferences.nameToIndex(atShortcut.id)) {
-                    combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
-                }
-            // candidate is a local shortcut
-            } else {
-                // combine with every holdShortcut
-                if atShortcut.id.starts(with: "holdShortcut") {
-                    combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
-                }
+            // the press and every local shortcut combine with the hold
+            } else if atShortcut.id == "holdShortcut" {
+                combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
             }
         }
         return combos
     }
 
     /// Whether `existingId`'s chords are already represented in `newCombinationsFromCandidate`,
-    /// so it must be left out of the "old" combos. For the candidate's same-index trigger pair:
-    /// the `nextWindowShortcut` always (its chord is what's being recomputed, whether the candidate
-    /// is the hold or the press), but the `holdShortcut` only when the candidate replaces it. A
-    /// press edit keeps its hold, and that hold still combines with the local shortcuts (arrows,
-    /// statics), so press=→ conflicts under its own hold
-    /// (`testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold`).
+    /// so it must be left out of the "old" combos. When the candidate is the hold or the press:
+    /// the `nextWindowShortcut` always (its chord is what's being recomputed), but the
+    /// `holdShortcut` only when the candidate replaces it. A press edit keeps its hold, and that
+    /// hold still combines with the local shortcuts (arrows, statics), so press=→ conflicts under
+    /// its own hold (`testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold`).
     static func isRecomputedInNewCombinations(_ candidateId: String, _ existingId: String) -> Bool {
-        guard (candidateId.starts(with: "holdShortcut") || candidateId.starts(with: "nextWindowShortcut"))
-                  && (existingId.starts(with: "holdShortcut") || existingId.starts(with: "nextWindowShortcut"))
-                  && Preferences.nameToIndex(candidateId) == Preferences.nameToIndex(existingId) else { return false }
-        return existingId.starts(with: "nextWindowShortcut") || candidateId.starts(with: "holdShortcut")
+        guard isTrigger(candidateId) && isTrigger(existingId) else { return false }
+        return existingId == "nextWindowShortcut" || candidateId == "holdShortcut"
     }
 
     static func oldCombinationsExcludingTargetOfCandidate(_ candidateId: String) -> [(String, Shortcut)] {
@@ -91,7 +81,7 @@ class CustomRecorderControlTestable {
         for atShortcut in ControlsTab.shortcuts.values {
             guard !isExcluded(atShortcut.id)
                       && !(atShortcut.shortcut.keyCode == .none && atShortcut.shortcut.modifierFlags == []) else { continue }
-            if atShortcut.id.starts(with: "holdShortcut") {
+            if atShortcut.id == "holdShortcut" {
                 holds.append(atShortcut)
             } else {
                 nonHolds.append(atShortcut)
@@ -100,7 +90,6 @@ class CustomRecorderControlTestable {
         var combos = [(String, Shortcut)]()
         for hold in holds {
             for nonHold in nonHolds {
-                guard !nonHold.id.starts(with: "nextWindowShortcut") || Preferences.nameToIndex(nonHold.id) == Preferences.nameToIndex(hold.id) else { continue }
                 combos.append((nonHold.id, Shortcut(code: nonHold.shortcut.keyCode, modifierFlags: [hold.shortcut.modifierFlags, nonHold.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
             }
         }
@@ -161,9 +150,8 @@ enum ShortcutAcceptance: Equatable {
     }
 }
 /// Hard-set Force-Quit chords. macOS reserves these and they cannot be unbound, so AltTab refuses
-/// to assign them. (`⌘⎋` was previously listed here for Game Overlay; it's been removed because
-/// the cghid event tap in `KeyboardEvents` intercepts at HID level, before Game Overlay's hook —
-/// see #5585.)
+/// to assign them. ⌘⎋ (Game Overlay) is not one of them: the cghid event tap in `KeyboardEvents`
+/// intercepts Esc at HID level, before Game Overlay's hook (#5585).
 struct MacOsShortcuts {
     static let forceQuitApplicationsDialog = Shortcut(code: KeyCode.escape, modifierFlags: [.command, .option], characters: nil, charactersIgnoringModifiers: nil)
     static let forceQuitActiveApp = Shortcut(code: KeyCode.escape, modifierFlags: [.command, .option, .shift], characters: nil, charactersIgnoringModifiers: nil)

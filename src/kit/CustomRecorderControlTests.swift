@@ -57,11 +57,9 @@ final class CustomRecorderControlTests: XCTestCase {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
     }
 
-    // Issue #5585: previously, binding holdShortcut to ⌘ was rejected on macOS 26+ because
-    // ⌘+cancelShortcut(=⎋) collided with Game Overlay. With the cghid event tap in
-    // KeyboardEvents absorbing Esc at HID level (before Game Overlay's hook), we can bind ⌘⎋
-    // freely.
-    func testIsShortcutAcceptable_cmdHoldShortcutNoLongerBlockedByGameOverlay() {
+    // #5585: a ⌘ hold is accepted on macOS 26+ although ⌘+cancelShortcut(=⎋) is Game Overlay's: the
+    // cghid event tap in KeyboardEvents absorbs Esc at HID level, before Game Overlay's hook.
+    func testIsShortcutAcceptable_cmdHoldShortcutIsAcceptedDespiteGameOverlay() {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘")!), .accepted)
     }
 }

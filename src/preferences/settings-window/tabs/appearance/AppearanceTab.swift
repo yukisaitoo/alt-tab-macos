@@ -38,7 +38,7 @@ class AppearanceTab: NSObject {
 
     private static func makeMultipleScreensView() -> NSView {
         let table = TableGroupView(title: NSLocalizedString("Multiple screens", comment: ""), width: SettingsWindow.contentWidth)
-        _ = table.addRow(leftText: NSLocalizedString("Show on", comment: ""),
+        table.addRow(leftText: NSLocalizedString("Show on", comment: ""),
             rightViews: LabelAndControl.makeDropdown("showOnScreen", ShowOnScreenPreference.allCases))
         return table
     }

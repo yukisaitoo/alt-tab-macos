@@ -2,18 +2,16 @@ import Foundation
 
 // queues and dedicated threads to observe background events such as keyboard inputs, or Mission Control's accessibility notifications
 class BackgroundWork {
-    // we use Threads when the APIs we observe require a RunLoop (e.g. CGEvent.tapCreate, AXObserverGetRunLoopSource, CFMessagePortCreateRunLoopSource)
+    // we use Threads when the APIs we observe require a RunLoop (e.g. CGEvent.tapCreate, AXObserverGetRunLoopSource)
     // when possible, we prefer OperationQueues
-    static var keyboardAndMouseAndTrackpadEventsThread: BackgroundThreadWithRunLoop!
+    static var inputEventsThread: BackgroundThreadWithRunLoop!
     static var missionControlThread: BackgroundThreadWithRunLoop!
-    static var cliEventsThread: BackgroundThreadWithRunLoop!
     static var axSemanticsThread: BackgroundThreadWithRunLoop!
 
     // we use an OperationQueue for most tasks, especially when we need to call blocking APIs in parallel
     static var repeatingKeyQueue: LabeledOperationQueue!
     static var screenshotsQueue: LabeledOperationQueue!
     static var accessibilityCommandsQueue: LabeledOperationQueue!
-    static var crashReportsQueue: LabeledOperationQueue!
     static var permissionsCheckQueue: LabeledOperationQueue!
     static var permissionsSystemCallsQueue: LabeledOperationQueue!
 
@@ -35,70 +33,20 @@ class BackgroundWork {
         // we time key repeat on a background queue. We handle their consequence on the main-thread
         repeatingKeyQueue = LabeledOperationQueue("repeatingKey", .userInteractive, 1)
         // we listen to as any keyboard events as possible on a background thread, as it's more available/reliable than the main thread
-        keyboardAndMouseAndTrackpadEventsThread = BackgroundThreadWithRunLoop("inputDevices", .userInteractive)
-        // we main Mission Control state on a background thread. We protect reads from main-thread with an NSLock
+        inputEventsThread = BackgroundThreadWithRunLoop("inputDevices", .userInteractive)
+        // we keep Mission Control state on a background thread. We protect reads from main-thread with an NSLock
         missionControlThread = BackgroundThreadWithRunLoop("missionControl", .userInteractive)
-        // we listen to CLI commands (CFMessagePort events)
-        if cliEventsThread == nil { cliEventsThread = BackgroundThreadWithRunLoop("cliMessages", .userInteractive) }
         // ONE runloop for every app's AXObserver, however many apps are running. Per-app runloops would put
         // the thread budget in each user's app count; per-window sources are what leaked in #5612.
         axSemanticsThread = BackgroundThreadWithRunLoop("axSemantics", .userInteractive)
     }
 
-    static func startCrashReportsQueue() {
-        if crashReportsQueue == nil {
-            // crash reports can be sent off the main thread
-            crashReportsQueue = LabeledOperationQueue("crashReports", .utility, 1)
-        }
-    }
-
     static func addPotentialThreadCount(_ additionalCount: Int) {
         totalPotentialThreadCount += additionalCount
         // a macos process has a soft limit of 64 threads. We need to be careful to don't spawn too many threads through DispatchQueues.
-        // budget: BackgroundWork (~21) + AXCallScheduler (20: 8+6+6) + CGSCallScheduler (4) + ProcessCallScheduler (2) + crashReports (1) = 48
+        // budget: BackgroundWork (18) + AXCallScheduler (20: 8+6+6) + CGSCallScheduler (4) + ProcessCallScheduler (2) = 44
         assert(totalPotentialThreadCount <= 50)
     }
-
-    #if DEBUG
-    // dev-only helpers to inspect thread count / queue depth; call from lldb when diagnosing
-    private static func logQueues() -> Void {
-        let queues = [screenshotsQueue, accessibilityCommandsQueue, AXCallScheduler.shared.axQueryFirstTryQueue, AXCallScheduler.shared.axQueryScanQueue, AXCallScheduler.shared.axQueryRetryQueue, CGSCallScheduler.debugQueue, ProcessCallScheduler.debugQueue, crashReportsQueue].compactMap { $0 }
-        var map = [String:Int]()
-        for queue in queues {
-            map[queue.underlyingQueue!.label] = queue.operations.reduce(0) { $1.isExecuting ? $0 + 1 : $0 }
-        }
-        let prettyPrintMap = map.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
-        Logger.debug { prettyPrintMap }
-    }
-
-    private static func logThreads() -> Void {
-        var count: mach_msg_type_number_t = 0
-        var threadList: thread_act_array_t?
-        let kr = task_threads(mach_task_self_, &threadList, &count)
-        guard kr == KERN_SUCCESS, let threads = threadList else { return }
-        var namedThreads = [String]()
-        var unnamedThreadsCount = 0
-        for i in 0..<Int(count) {
-            let thread = threads[i]
-            if let pth = pthread_from_mach_thread_np(thread) {
-                var nameBuffer = [CChar](repeating: 0, count: 64)
-                if pthread_getname_np(pth, &nameBuffer, nameBuffer.count) == 0 {
-                    let name = String(cString: nameBuffer)
-                    if !name.isEmpty {
-                        namedThreads.append(name)
-                    } else {
-                        unnamedThreadsCount += 1
-                    }
-                }
-            }
-        }
-        vm_deallocate(mach_task_self_,
-            vm_address_t(bitPattern: threads),
-            vm_size_t(count) * vm_size_t(MemoryLayout<thread_t>.size))
-        Logger.info { "\(namedThreads.count) named threads:\(namedThreads.sorted())" }
-        Logger.info { "\(unnamedThreadsCount) unnamed threads (e.g. from GCD queues)" }
-    }
-    #endif
 
     class BackgroundThreadWithRunLoop: Thread {
         var runLoop: CFRunLoop?

@@ -13,24 +13,24 @@ class ShortcutsWhenActiveSheet: SheetWindow {
 
     override func makeContentView() -> NSView {
         let focusWindowShortcut = TableGroupView.Row(leftTitle: Self.labelFocus,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelFocus, "focusWindowShortcut", Preferences.focusWindowShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("focusWindowShortcut", Preferences.focusWindowShortcut)])
         let cancelShortcut = TableGroupView.Row(leftTitle: Self.labelCancel,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelCancel, "cancelShortcut", Preferences.cancelShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("cancelShortcut", Preferences.cancelShortcut)])
         let closeWindowShortcut = TableGroupView.Row(leftTitle: Self.labelClose,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelClose, "closeWindowShortcut", Preferences.closeWindowShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("closeWindowShortcut", Preferences.closeWindowShortcut)])
         let minDeminWindowShortcut = TableGroupView.Row(leftTitle: Self.labelMinDemin,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelMinDemin, "minDeminWindowShortcut", Preferences.minDeminWindowShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("minDeminWindowShortcut", Preferences.minDeminWindowShortcut)])
         let toggleFullscreenWindowShortcut = TableGroupView.Row(leftTitle: Self.labelFullscreen,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelFullscreen, "toggleFullscreenWindowShortcut", Preferences.toggleFullscreenWindowShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("toggleFullscreenWindowShortcut", Preferences.toggleFullscreenWindowShortcut)])
         let hideShowAppShortcut = TableGroupView.Row(leftTitle: Self.labelHideShow,
-            rightViews: [LabelAndControl.makeLabelWithRecorder(Self.labelHideShow, "hideShowAppShortcut", Preferences.hideShowAppShortcut, labelPosition: .right)[0]])
+            rightViews: [LabelAndControl.makeRecorder("hideShowAppShortcut", Preferences.hideShowAppShortcut)])
         let table = TableGroupView(title: Self.title, width: SheetWindow.width)
-        _ = table.addRow(focusWindowShortcut)
-        _ = table.addRow(cancelShortcut)
-        _ = table.addRow(closeWindowShortcut)
-        _ = table.addRow(minDeminWindowShortcut)
-        _ = table.addRow(toggleFullscreenWindowShortcut)
-        _ = table.addRow(hideShowAppShortcut)
+        table.addRow(focusWindowShortcut)
+        table.addRow(cancelShortcut)
+        table.addRow(closeWindowShortcut)
+        table.addRow(minDeminWindowShortcut)
+        table.addRow(toggleFullscreenWindowShortcut)
+        table.addRow(hideShowAppShortcut)
         return table
     }
 }

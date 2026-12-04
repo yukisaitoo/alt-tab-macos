@@ -25,9 +25,8 @@ enum ShortcutActions {
     /// Acting on a tile is a commitment to THAT window, so from here the selection follows it by id rather
     /// than being re-derived as the default pick. Every one of these actions reorders the list under the
     /// open switcher — fullscreen moves the window to its own Space, minimize/hide move the MRU — and
-    /// the default pick means "the second visible window", so it stayed on the SLOT while the window the
-    /// user aimed at slid out of it. Live: F fullscreened the selected window, the list reordered, and a
-    /// second F to undo fullscreened a different app's window instead (measured live).
+    /// the default pick means "the second visible window", so it would stay on the SLOT while the window the
+    /// user aimed at slid out of it (a second F to undo fullscreen hit a different app's window).
     private static func onSelectedWindow(closesOneTab: Bool = false, _ act: (Window) -> Void) {
         guard let window = Windows.selectedWindow() else { return }
         Windows.commitToActionTarget(window, closesOneTab: closesOneTab)

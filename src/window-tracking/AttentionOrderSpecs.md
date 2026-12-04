@@ -12,7 +12,7 @@ lets AltTab's own request back in through some other surface.
     NSWorkspace activation ─┐
     kAXFocusedWindow reads ─┴─→ TrackedWindowStateBridge.dispatch ─→ AttentionEngine.dispatched ─┐
                                                                                                  │
-    the app's AXObserver ─→ AxObserverRegistry ─→ AttentionEngine.axSemanticFocus (60ms settle) ─┤
+    the app's AXObserver ─→ AxObserverRegistry ─→ AttentionEngine.axSemanticFocus (settled) ─────┤
                                                                                                  │
     the click (type 13) ──→ WindowAttentionEvents ─→ AttentionEngine.directedAttention ──────────┤
                                                                                                  ▼
@@ -28,7 +28,6 @@ lets AltTab's own request back in through some other surface.
 - **`AttentionDriver`** translates the reducer's vocabulary into the model's, and allocates arrival
   sequences (`AttentionDriverSpecs.md`).
 - **`AttentionEngine`** is the impure shell: process generations, the per-process settle, the commit.
-- **`TrackingTelemetryRecorder`** only observes. Switching it off cannot change what AltTab does.
 
 The model also exposes a read-only current user context for downstream UX: unknown, front application only,
 or exact represented window. Active-screen placement, initial selection, fullscreen shortcut protection and
@@ -41,8 +40,7 @@ one-window-per-app representation consume this statement. Unknown is never inter
 - **not AltTab's own switch.** Picking a tile asks the OS to focus a window; the order moves when the OS
   reports that it did (the activation, then the app's answer or the read made after the focus operation).
   A focus that did not take would otherwise leave the order claiming a window the user never reached, and
-  nothing corrects that: the app that kept focus emits nothing (#6055,
-  `testAFocusThatDidNotTakeLeavesTheFrontAlone`). The activation it provokes is not a way back in either: it
+  nothing corrects that: the app that kept focus emits nothing (#6055). The activation it provokes is not a way back in either: it
   names an app, and that app's cached answer is about the window being LEFT, so while AltTab is still
   awaiting the read it made after the operation, the activation moves nothing and the read is what moves it.
   An app that never answers that read therefore keeps the last confirmed front, which is the degradation
@@ -99,14 +97,20 @@ wedged app likewise names only its process; the model preserves its last confirm
 
 ## Timing bounds
 
-`AttentionSettlePolicy.settle` (60ms) collapses an app's burst of answers to its last one — an app raising
-all its windows answers once per window, each answer true, and the run ends where it started (#5974). It is
-the only arbitration delay in the attention path. The AX answer's process generation and ingress sequence
-are captured before that delay; the timer changes commit time, never evidence order. Thus an exact click
-arriving while AX settles remains newer when the timer fires. Widening the settle is not free: it delays
-every genuine switch by the same amount, against a measured floor of 219ms for the fastest human action ever captured.
-Raises spaced wider than the settle commit separately and #5974's shape returns; the live runs watch that limit
-in amber rather than asserting it away.
+An app's accessibility answers are settled per process, and only the last one commits. An app raising all
+its windows moves its key window to each in turn and the channel reports every step (#5974: 29ms apart);
+each answer is true, and the run ends where it started, so committing each one would scramble the order. The last
+answer is right both for that and for a genuine switch, so the rule is "wait until the app stops talking",
+with nothing guessed in advance and taken back. One app's burst never delays another app's answer, and a
+process exit drops its pending answer.
+
+The wait is 60ms when a key or mouse event happened in the last 500ms (user navigation, a little over the
+measured 29ms spacing), and 200ms otherwise (a programmatic raise, covering a measured 150ms sequence).
+These are the only arbitration delays in the attention path. The AX answer's process generation and ingress
+sequence are captured before the wait; the timer changes commit time, never evidence order, so an exact
+click arriving while AX settles remains newer when the timer fires. Widening the wait is not free: it delays
+every genuine switch by the same amount, against a measured floor of 219ms for the fastest human action ever
+captured. Raises spaced wider than the wait commit separately and #5974's shape returns.
 
 The factless-activation read has a separate 250ms messaging timeout. It is a blocking-IPC safety bound, not
 an arbitration delay: it runs off-main and only when the model has no per-process fact.

@@ -32,8 +32,8 @@ giving either source universal authority.
    turn the panel into a switch destination.
 6. A non-auxiliary AXWindow marked `kAXMain` is a destination.
 7. `AXStandardWindow` is a destination. A titled `AXDialog` is a destination; an untitled one remains latent.
-8. A substantial, titled AXWindow root is a custom-toolkit destination. This generic rule replaces app-name
-   exceptions for Steam, Wine, presentation windows and similar unconventional apps.
+8. A substantial, titled AXWindow root is a custom-toolkit destination. This one generic rule covers Steam,
+   Wine, presentation windows and similar unconventional apps, with no app-name exceptions.
 9. Size is an acquisition prior, never a rejection gate: level-zero surfaces are inspected even when small,
    substantial surfaces are inspected at every level, and exact attention bypasses the optimization.
 10. A result is recomputed whenever semantic evidence is refreshed. No acceptance or rejection is permanent.

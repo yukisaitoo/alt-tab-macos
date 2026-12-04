@@ -11,7 +11,7 @@ class TileView: FlippedView {
     var appIcon = LightImageLayer()
     private let restingButtons = TileOverView.buttonTypes.map { _ in noAnimation { CALayer() } }
     var label = TileTitleView(font: Appearance.font)
-    var dockLabelIcon = TileFontIconView(badgeSize: TileFontIconView.badgeBaseSize(forIconSize: TileView.iconSize().width))
+    var dockLabelIcon = DockBadgeView(badgeSize: DockBadgeView.badgeBaseSize(forIconSize: TileView.iconSize().width))
     /// The thumbnail area shows the app's icon: a windowless app, or a window not captured yet.
     private var showsIcon = false
     private var fullTitle = ""
@@ -32,8 +32,8 @@ class TileView: FlippedView {
     // _windowChangedKeyState marks NSControl subviews needsDisplay; _layoutSubtreeWithOldSize: drives
     // the autoresize layout pass. The switcher positions its tile views explicitly in
     // TilesView.updateItemsAndLayout, so both walks are pure overhead on this subtree. Override as
-    // no-ops to stop the recursion at the tile boundary. AppKit-native subviews (NSSearchField,
-    // NSTextField labels) that live outside the tile subtree still get their normal passes.
+    // no-ops to stop the recursion at the tile boundary. Views outside the tile subtree still get their
+    // normal passes.
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _windowChangedKeyState() {}
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
@@ -107,11 +107,10 @@ class TileView: FlippedView {
     }
 
     /// Re-apply every appearance-baked value on the long-lived subviews so a recycled tile can be
-    /// reused across an appearance/screen/size change instead of being reallocated. Reallocating used
-    /// to be how `TilesView.reset()` picked up these changes, but it freed the tooltip-owning label out from
-    /// under NSToolTipManager, which crashed when an in-flight tooltip timer later fired. Reusing the objects
-    /// retires that whole class of bug. Per-show layout (`updateRecycledCellWithNewContent`) already refreshes
-    /// frames and content; this only covers the state baked at construction time.
+    /// reused across an appearance/screen/size change instead of being reallocated. Reallocating frees the
+    /// tooltip-owning label out from under NSToolTipManager, which crashes when an in-flight tooltip timer
+    /// later fires. Per-show layout (`updateRecycledCellWithNewContent`) already refreshes frames and content;
+    /// this only covers the state baked at construction time.
     func reapplyAppearance() {
         label.reapplyAppearance()
         rebuildDockLabelIcon()
@@ -132,7 +131,7 @@ class TileView: FlippedView {
     /// current one (or hides) right away.
     private func rebuildDockLabelIcon() {
         dockLabelIcon.removeFromSuperview()
-        dockLabelIcon = TileFontIconView(badgeSize: TileFontIconView.badgeBaseSize(forIconSize: badgeIconSize()))
+        dockLabelIcon = DockBadgeView(badgeSize: DockBadgeView.badgeBaseSize(forIconSize: badgeIconSize()))
         addSubview(dockLabelIcon)
         TileView.disableImplicitLayerAnimations(on: dockLabelIcon)
         dockLabelIcon.shadow = TileView.makeShadow(Appearance.imagesShadowColor)
@@ -166,7 +165,7 @@ class TileView: FlippedView {
 
     /// The badge is sized from the icon it sits on: the small icon, or a windowless app's enlarged one.
     private func rebuildDockLabelIconIfIconSizeChanged() {
-        guard dockLabelIcon.symbolSize != TileFontIconView.badgeBaseSize(forIconSize: badgeIconSize()) else { return }
+        guard dockLabelIcon.badgeSize != DockBadgeView.badgeBaseSize(forIconSize: badgeIconSize()) else { return }
         rebuildDockLabelIcon()
     }
 

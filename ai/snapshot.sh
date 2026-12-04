@@ -8,7 +8,12 @@
 # it runs. Quit the installed AltTab first.
 
 out=${1:?usage: ai/snapshot.sh <output dir>}
+# The app is launched by LaunchServices with `/` as its working directory, so it needs an absolute path.
+case $out in /*) ;; *) out=$PWD/$out ;; esac
 cd "$(dirname "$0")/.."
+# `rm -rf` below must reach neither the repo's own folders nor a folder that holds the repo.
+case $out/ in "$PWD"/*) echo "Pick an output dir outside the repo, e.g. a scratch directory" >&2; exit 1 ;; esac
+case $PWD/ in "$out"/*) echo "Pick an output dir that doesn't contain the repo" >&2; exit 1 ;; esac
 rm -rf "$out" "$out.log" && mkdir -p "$out"
 open -n --stdout "$out.log" --stderr "$out.log" -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" \
   --args --logs=debug --benchmark snapshot "$out"

@@ -15,9 +15,9 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
   user-visible title, tab detection, the initial per-app focus seed, and the one factless activation. AX
   actions (raise/minimize/close/fullscreen) also remain. Focused/main selects a known group's representative;
   it does not prove full tab membership, which remains a composite of AXTabGroup reads and physical fallback.
-- **Window order → the attention model.** `NSWorkspace` names the front process; AX, the type-13 cross-app
-  click, and AltTab's own intent name a window inside a process. Only a committed attention decision or a
-  structural repair may write MRU.
+- **Window order → the attention model.** `NSWorkspace` names the front process; AX and the type-13
+  cross-app click name a window inside a process. AltTab's own switch names nothing until the OS reports it.
+  Only a committed attention decision or a structural repair may write MRU.
 - **Accessibility permission is still required** — focusing another app's window is permission-gated
   regardless of AX-vs-SLS. The win here is reliability and no observer churn, not fewer permissions.
 
@@ -27,9 +27,11 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
 |---|---|---|
 | `../events/WindowServerEvents.swift` | impure | installs the SLS notify-proc tap; the physical-state source |
 | `WsEventRouting` (triad) | pure | WindowServer notification id → the model action it implies |
-| `WsWindowState` (triad) | pure | decode raw SLS fields (attrs/level/spaceMask) → on-screen/fullscreen/app-level |
-| `WindowAcquisitionPolicy.swift` | pure | names the two AX-element acquisition routes (current-Space vs other-Space) |
+| `WsWindowState` (triad) | pure | decode raw SLS fields (attrs/tags/spaceMask) → on-screen/minimized/fullscreen |
 | `WindowServerQuery.swift` | impure | the "one big SLS call": batch-query the WindowServer → `[WsRawWindow]` |
+| `WindowSurfaceInventory` (triad) | pure | every WindowServer surface from the latest snapshot, including non-switchable ones, and which surface represents a window |
+| `PublishedWindows` (triad) | pure | the attributes of the one batched AX window read per app, and how its three answers fold together |
+| `WindowElementAcquisition.swift` | impure | resolves an AX element for a wid, current-Space or by brute force |
 
 ## Why there is no wid → AXUIElement shortcut (and what we do instead)
 

@@ -1,9 +1,8 @@
 import Cocoa
 
 /// Side-effect dispatcher for preference changes. Each branch of `preferenceChanged(_:)`
-/// calls into a domain-specific owner (Menubar, LoginItem, ControlsTab) rather than implementing
-/// the side effect inline. Over time each call-site
-/// should subscribe directly to its own preference; this file is a transition scaffold.
+/// calls into a domain-specific owner (Menubar, LoginItem, ControlsTab, DockPreviews) rather than
+/// implementing the side effect inline.
 class PreferencesEvents {
     private static var initialized = false
     private static let preferencesRequiringUiReset = [

@@ -4,9 +4,8 @@ class Throttler {
     private let delayInNanoseconds: UInt64
     /// Starts with no last run, so the FIRST call is a leading edge rather than one throttled against the
     /// instant this object happened to be built. Swift builds a static lazily, i.e. inside the first call
-    /// itself, so `now` there meant the first call always paid the whole delay: the launch window inventory
-    /// could not run in AltTab's first second however early it was asked for, and a summon at +0.4s drew an
-    /// empty switcher and filled it 1.3s later.
+    /// itself, so starting at `now` would make the first call pay the whole delay (the launch window
+    /// inventory would wait a full window, and an early summon would draw an empty switcher).
     private var slot = ThrottleSlot<() -> Void>()
 
     init(delayInMs: Int) {

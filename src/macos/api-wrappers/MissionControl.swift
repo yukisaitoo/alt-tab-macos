@@ -39,8 +39,8 @@ class MissionControl {
     /// No round trip in the ordinary case. Every potentially relevant surface change reaches
     /// `surfacesChanged`; AltTab's own surfaces cannot be overlays and are excluded. A cache with nothing
     /// pending is exact whatever its age. The window-list read runs on the caller's thread only while a
-    /// change is inside its settle window, or the cache says a gesture is up (`maxAge`). Initially measured
-    /// at 0.245ms p50 and 0.43ms p95, it reached 22–41ms before focus in macOS 27 QA S-21/S-22.
+    /// change is inside its settle window, or the cache says a gesture is up (`maxAge`). Measured at 0.245ms
+    /// p50 and 0.43ms p95 in isolation, and 22–41ms right before a focus on macOS 27.
     static func state() -> MissionControlState {
         if needsFreshLook() { look() }
         lock.lock()

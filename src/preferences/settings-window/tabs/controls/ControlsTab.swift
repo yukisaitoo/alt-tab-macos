@@ -11,20 +11,17 @@ class ControlsTab {
 
     /// Runtime model of all bound shortcuts, keyed by their identifier (`holdShortcut`,
     /// `nextWindowShortcut`, `closeWindowShortcut`, arrow keys, etc.). Driven by `applyShortcutPreference`.
-    /// Read by KeyboardEvents, KeyRepeatTimer, ATShortcut, TilesView, CustomRecorderControl,
-    /// and the conflict detectors.
     static var shortcuts = [String: ATShortcut]()
 
     /// UI lookup: for any recorder currently displayed in Settings, its (control, label string).
-    /// Populated by `LabelAndControl.makeLabelWithRecorder`.
-    static var shortcutControls = [String: (CustomRecorderControl, String)]()
+    /// Populated by `LabelAndControl.makeRecorder`.
+    static var shortcutControls = [String: CustomRecorderControl]()
 
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
 
     static let triggerLabel = NSLocalizedString("Trigger", comment: "")
     private static let holdLabel = NSLocalizedString("Hold", comment: "")
     private static let andPressLabel = NSLocalizedString("and press", comment: "")
-    private static let selectNextLabel = NSLocalizedString("Select next window", comment: "")
     private static let staticManagedShortcutPreferences = [
         "focusWindowShortcut", "cancelShortcut",
         "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "hideShowAppShortcut",
@@ -53,8 +50,7 @@ class ControlsTab {
 
     static func initTab() -> NSView {
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts when active", comment: ""), target: self, action: #selector(showShortcutsSettings))
-        let tools = StackView([shortcutsButton], .horizontal)
-        let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [tools],
+        let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [shortcutsButton],
             padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
         initializeShortcutRecorderState()
         return view
@@ -69,8 +65,8 @@ class ControlsTab {
 
     /// "Hold [⌘] and press [⇥]". The press recorder only accepts the hold's modifiers on top.
     private static func makeTriggerTable() -> TableGroupView {
-        let hold = LabelAndControl.makeLabelWithRecorder(holdLabel, "holdShortcut", Preferences.holdShortcut, false, labelPosition: .right)[0]
-        let next = LabelAndControl.makeLabelWithRecorder(selectNextLabel, "nextWindowShortcut", Preferences.nextWindowShortcut, labelPosition: .right)[0]
+        let hold = LabelAndControl.makeRecorder("holdShortcut", Preferences.holdShortcut, false)
+        let next = LabelAndControl.makeRecorder("nextWindowShortcut", Preferences.nextWindowShortcut)
         let stack = NSStackView(views: [LabelAndControl.makeLabel(holdLabel), hold, LabelAndControl.makeLabel(andPressLabel), next])
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -109,7 +105,7 @@ class ControlsTab {
     static func preferenceChanged(_ key: String) {
         switch key {
         case "holdShortcut", "nextWindowShortcut":
-            if let control = shortcutControls[key]?.0, control.objectValue != Preferences.shortcut(key) {
+            if let control = shortcutControls[key], control.objectValue != Preferences.shortcut(key) {
                 control.objectValue = Preferences.shortcut(key)
             }
             applyShortcutPreference(key)
@@ -154,8 +150,7 @@ class ControlsTab {
     /// `NativeHotkeyResolverSpecs.md` for the kernel's invariants and #5653's root cause.
     static func toggleNativeCommandTabIfNeeded() {
         let snapshots = shortcuts.values.map { ShortcutSnapshot(modifiers: $0.shortcut.carbonModifierFlags, keyCode: $0.shortcut.carbonKeyCode) }
-        let holdShortcutModifiers = [shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags].compactMap { $0 }
-        let result = NativeHotkeyResolver.resolve(shortcuts: snapshots, holdShortcutModifiers: holdShortcutModifiers)
+        let result = NativeHotkeyResolver.resolve(shortcuts: snapshots, holdShortcutModifiers: shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags)
         setNativeCommandTabEnabled(false, Array(result.disable))
         setNativeCommandTabEnabled(true, Array(result.enable))
     }
@@ -168,7 +163,7 @@ class ControlsTab {
                 return
             }
             addShortcut(.up, .global, shortcut, controlId)
-            if let nextWindowShortcut = shortcutControls["nextWindowShortcut"]?.0 {
+            if let nextWindowShortcut = shortcutControls["nextWindowShortcut"] {
                 nextWindowShortcut.restrictModifiers([(sender as! CustomRecorderControl).objectValue!.modifierFlags])
                 shortcutChangedCallback(nextWindowShortcut)
             }
@@ -186,7 +181,7 @@ class ControlsTab {
     }
 
     private static func restrictModifiersOfHoldShortcut(_ controlId: String, _ modifiers: NSEvent.ModifierFlags) {
-        if controlId == "nextWindowShortcut", let holdShortcut = shortcutControls["holdShortcut"]?.0 {
+        if controlId == "nextWindowShortcut", let holdShortcut = shortcutControls["holdShortcut"] {
             holdShortcut.restrictModifiers(modifiers)
         }
     }
@@ -219,7 +214,7 @@ class ControlsTab {
     static func unassignShortcut(_ id: String) {
         let keyToClear = (id == "holdShortcut" || id == "nextWindowShortcut") ? "nextWindowShortcut" : id
         Preferences.setShortcut(keyToClear, nil)
-        shortcutControls[keyToClear]?.0.objectValue = nil
+        shortcutControls[keyToClear]?.objectValue = nil
     }
 
     /// The prompt a conflicting recording raises: unassign whatever holds the shortcut, or cancel
@@ -302,7 +297,7 @@ class ControlsTab {
     /// the cross-restriction (the press accepts the hold's modifiers) in both directions.
     private static func initializeShortcutRecorderState() {
         ["holdShortcut", "nextWindowShortcut"].forEach { controlId in
-            guard let control = shortcutControls[controlId]?.0 else { return }
+            guard let control = shortcutControls[controlId] else { return }
             control.objectValue = Preferences.shortcut(controlId)
             shortcutChangedCallback(control)
         }
@@ -310,8 +305,8 @@ class ControlsTab {
 
     private static func refreshShortcutControlsDisplay() {
         shortcutControls.values.forEach {
-            $0.0.needsDisplay = true
-            $0.0.invalidateIntrinsicContentSize()
+            $0.needsDisplay = true
+            $0.invalidateIntrinsicContentSize()
         }
     }
 }

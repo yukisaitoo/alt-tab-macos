@@ -1,65 +1,6 @@
 import Cocoa
 import ShortcutRecorder
 
-// Stubs for the `Symbols` enum and `NSImage.fromSymbol`, which live in TileFontIconView.swift and
-// HelperExtensions.swift (app target only). Tests never render an icon, so signatures are enough.
-enum Symbols: String {
-    case stub = ""
-}
-
-extension NSImage {
-    static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, margin: CGFloat = 0) -> NSImage {
-        let image = NSImage()
-        image.isTemplate = true
-        return image
-    }
-}
-
-// Stub so SwitcherSession.swift's Preview-frame cache compiles in the test target. The real enum
-// lives in LightImageView.swift (not in the test target); the session only stores and returns
-// values, so mirroring the cases without the helper methods is enough.
-enum CALayerContents {
-    case cgImage(CGImage?)
-    case pixelBuffer(CVPixelBuffer?)
-}
-
-// Minimal stub so `TableGroupView.swift` / `SidebarList.swift` compile in the test target without
-// dragging in the full `SettingsWindow`. Tests never instantiate it; they only need the symbol to resolve.
-class SettingsWindow: NSWindow {
-    static let contentWidth = CGFloat(700)
-}
-
-// `EventClosure` is declared in `LabelAndControl.swift` (app target only). `TableGroupView`
-// uses it in its row-builder signatures, so mirror the typealias here.
-typealias EventClosure = (NSEvent, NSView) -> Void
-
-// Helpers from `HelperExtensions.swift` (app target only) that `TableGroupView` references. The
-// tests never exercise their visual behavior, so these are functional-but-minimal stand-ins.
-func noAnimation<T: CALayer>(_ make: () -> T) -> T {
-    return make()
-}
-
-func caTransaction(_ body: () -> Void) {
-    body()
-}
-
-// Stand-ins for the `NSColor` extensions in HelperExtensions.swift, which the test target doesn't
-// compile. The tests never inspect these values, only that they resolve.
-extension NSColor {
-    class var systemAccentColor: NSColor { .controlAccentColor }
-    class var tableHoverColor: NSColor { .selectedControlColor }
-}
-
-extension NSView {
-    func addOrUpdateConstraint(_ anchor: NSLayoutDimension, _ constant: CGFloat) {
-        if let constraint = (constraints.first { $0.firstAnchor == anchor && $0.secondAnchor == nil }) {
-            constraint.constant = constant
-        } else {
-            anchor.constraint(equalToConstant: constant).isActive = true
-        }
-    }
-}
-
 class TilesPanelMock {
     var isKeyWindow = false
 }
@@ -102,10 +43,10 @@ class ControlsTab {
 
     static func executeAction(_ action: String) {
         shortcutsActionsTriggered.append(action)
-        if action.starts(with: "holdShortcut") {
+        if action == "holdShortcut" {
             SwitcherSession.current = nil
         }
-        if action.starts(with: "nextWindowShortcut"), SwitcherSession.current == nil {
+        if action == "nextWindowShortcut", SwitcherSession.current == nil {
             SwitcherSession.current = SwitcherSession()
         }
     }
@@ -133,15 +74,6 @@ class Logger {
 
 class Preferences {
     static var shortcutStyle: ShortcutStylePreference = .focusOnRelease
-
-    static func indexToName(_ baseName: String, _ index: Int) -> String {
-        return baseName + (index == 0 ? "" : String(index + 1))
-    }
-
-    static func nameToIndex(_ name: String) -> Int {
-        guard let number = name.last?.wholeNumberValue else { return 0 }
-        return number - 1
-    }
 }
 
 enum ShortcutStylePreference: CaseIterable {
@@ -151,26 +83,4 @@ enum ShortcutStylePreference: CaseIterable {
 
 class ModifierFlags {
     static var current: NSEvent.ModifierFlags = []
-}
-
-/// Scratch `UserDefaults` suite for tests.
-///
-/// `removePersistentDomain` clears a suite's keys but never unlinks its plist,
-/// so a suite named after a fresh UUID leaves one empty 42-byte file in
-/// ~/Library/Preferences per test, per run. That is how a dev machine ended up
-/// with 62k of them. Reuse one fixed suite name per test class and delete the
-/// file on the way out. Safe because the Test scheme sets parallelizable = NO.
-enum TestDefaults {
-    static func make(_ suiteName: String) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
-    }
-
-    static func tearDown(_ defaults: UserDefaults, _ suiteName: String) {
-        defaults.removePersistentDomain(forName: suiteName)
-        UserDefaults.standard.removeSuite(named: suiteName)
-        let plist = NSHomeDirectory() + "/Library/Preferences/\(suiteName).plist"
-        try? FileManager.default.removeItem(atPath: plist)
-    }
 }

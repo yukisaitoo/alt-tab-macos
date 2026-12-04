@@ -3,9 +3,7 @@ import Foundation
 
 /// Generates random-but-VALID `TestScenario`s and shrinks any failing one to a minimal repro.
 ///
-/// The hand-written scenarios cover the races we already thought of; this covers the ones we didn't. That
-/// matters more than it sounds: a far LESS faithful version of the model found two real bugs this way (the
-/// stale `pendingFocusPromotion`, and two fullscreen windows merging on transition), and both had shipped.
+/// The hand-written scenarios cover the races we already thought of; this covers the ones we didn't.
 ///
 /// Determinism is the whole design. A seeded LCG means seed N always yields the same scenario, so the suite
 /// runs a FIXED set of seeds as an ordinary regression test — no flake, no "it failed on CI once". The
@@ -18,8 +16,7 @@ struct TestScenarioGenerator {
         var duplicateTitles: Bool
         var reusesTabWindows: Bool
         /// The tab bar grows the window, so a window's two tabs report different sizes. See
-        /// `TestInteractionModel.tabBarResizesWindow` — swept because the ONE bug that survived a green
-        /// sweep for a month was invisible without it (#5785).
+        /// `TestInteractionModel.tabBarResizesWindow` — swept because #5785 is invisible without it.
         var tabBarResizesWindow: Bool
         /// Window titles composed from more than the tab title, so titles match NOTHING (not merely
         /// collide, which is `duplicateTitles`). See `TestInteractionModel.composedWindowTitles`.
@@ -53,8 +50,8 @@ struct TestScenarioGenerator {
         var fullscreen = Set<Int>()
         // Which Space we are looking at: nil = the shared windowed one, else the fullscreen window we are in.
         // It decides REACHABILITY, and getting that wrong generates scenarios a user cannot perform — you
-        // cannot click a tab in a window sitting on another Space. Those produced failures the app is not
-        // responsible for (seeds 11/15 switched tabs in a window on a Space that wasn't visible).
+        // cannot click a tab in a window sitting on another Space, and such scenarios fail for reasons the
+        // app is not responsible for.
         var onSpaceOf: Int? = nil
         // Minimized windows, by created order. A minimized window is off screen, so you cannot click its
         // tabs, fullscreen it or navigate to it — the only thing you can do is bring it back. Tracking this
@@ -120,14 +117,11 @@ struct TestScenarioGenerator {
                                           composedWindowTitles: c.composedWindowTitles)
     }
 
-    /// Delta-debug: repeatedly try dropping each action, keeping any drop that PRESERVES a failure. Compares
-    /// only that it still fails, not how — a smaller scenario often trips the same bug through a shorter
-    /// path, which is exactly what we want to read.
     /// Can a user actually PERFORM this sequence? You cannot click a tab in a window sitting on a Space you
     /// are not looking at, so `scenario(seed:)` inserts a `switchToSpace` before reaching such a window. The
     /// shrinker drops actions blindly, and dropping one of those inserted hops yields a scenario no user can
-    /// reach — which then "fails" for something the app is not responsible for (the seeds 11/15 class; it also
-    /// cost a full triage of seed 106 after the shrinker minted one). Mirrors the generator's own bookkeeping:
+    /// reach — which then "fails" for something the app is not responsible for. Mirrors the generator's own
+    /// bookkeeping:
     /// an action naming a window that no longer exists is a model no-op and constrains nothing.
     static func isReachable(_ scenario: TestScenario) -> Bool {
         var windowCount = 0
@@ -157,7 +151,7 @@ struct TestScenarioGenerator {
                 guard w < windowCount else { break }
                 minimized.insert(w)
             // Dropping the `minimize` that a `restoreFromDock` answers leaves a restore of a window that was
-            // never minimized — a model no-op, and the shrinker must not mint one (the seeds 11/15 class).
+            // never minimized — a model no-op, and the shrinker must not mint one.
             case .restoreFromDock(let w):
                 guard w >= windowCount || minimized.contains(w) else { return false }
                 minimized.remove(w)
@@ -168,14 +162,17 @@ struct TestScenarioGenerator {
         return true
     }
 
+    /// Delta-debug: repeatedly try dropping each action, keeping any drop that PRESERVES a failure. Compares
+    /// only that it still fails, not how — a smaller scenario often trips the same bug through a shorter
+    /// path, which is exactly what we want to read.
     static func shrink(_ scenario: TestScenario, _ c: Config) -> TestScenario {
         var best = scenario
         var improved = true
         while improved, best.count > 1 {
             improved = false
             // Never drop a TRAILING `show`. The end-of-run property is about a SETTLED state, and a `show` is
-            // what settles one — it carries the discovery of any tab minted by a switch. Dropping it produced
-            // a pile of "failures" that were just scenarios judged mid-flight (six of the first fourteen).
+            // what settles one — it carries the discovery of any tab minted by a switch. Dropping it yields
+            // "failures" that are just scenarios judged mid-flight.
             let droppable = best.last == .show ? best.indices.dropLast() : best.indices[...]
             for i in droppable {
                 var candidate = best
@@ -193,35 +190,23 @@ struct TestScenarioGenerator {
     /// Seeds whose scenarios currently FAIL, so the sweep can stay green while they are triaged one at a
     /// time. This list is the backlog, and it is meant to SHRINK — never add to it to make a red build pass
     /// without first reading the repro and writing down what it is. Each is reproducible on demand:
-    /// `TestScenarioGenerator.scenario(seed:)` then `shrink`. Was 12 of the first 40, then 2 of 200
-    /// (106/125 — the split-generation bug, now fixed and pinned as scenario tests); it is currently EMPTY,
-    /// and 0..<600 was swept clean when it emptied. CHANGING THE GENERATOR RESHUFFLES WHICH SEED PRODUCES
-    /// WHAT, so this list must be recomputed after any edit to `scenario(seed:)` — it names scenarios, not
-    /// bugs. See the triage notes in `TestScenarioSimulatorSpecs.md`.
+    /// `TestScenarioGenerator.scenario(seed:)` then `shrink`. CHANGING THE GENERATOR RESHUFFLES WHICH SEED
+    /// PRODUCES WHAT, so this list must be recomputed after any edit to `scenario(seed:)` — it names
+    /// scenarios, not bugs.
     ///
-    /// The committed sweep runs 0..<150: it was HALVED when the third fuzz axis landed, because each scenario
-    /// now runs 12 interleavings instead of 3 and the same wall-clock budget buys either more seeds or more
-    /// orderings. Orderings win — every bug this generator has found lived in a race, not in an exotic action
-    /// sequence — and 0..<600 was swept clean when the backlog emptied, so the dropped seeds were not
-    /// load-bearing.
+    /// The committed sweep is kept small (`testGeneratedScenariosStayCorrect`) because each scenario runs
+    /// under every interleaving, and the wall-clock budget is better spent on orderings than on seeds: every
+    /// bug this generator has found lived in a race, not in an exotic action sequence.
     ///
     /// When a seed does land here and the cause is in `matchSiblings`, resist bolting on another guard: it is
     /// pinned by several tests and deserves a considered change. In particular, widening the title path to the
     /// full `settledOnAnotherWindowsSpace` rule the geometry path uses breaks
     /// `testTitleReadThatChangesMembershipLeavesAFixedPoint`. The narrow version that did land is
-    /// `belongsToAWindowOnAnotherSpace` (generator seed 30).
-    /// **Backlog, 2026-08-04.** Adding `minimize` / `restoreFromDock` to the model reshuffled every seed, so
-    /// these are newly REACHED scenarios rather than regressions — no app code on their paths changed. The
-    /// eleven that came with them were ONE cause (a just-minimized window latched phantom while the AX
-    /// `kAXMinimized` read was still in flight) and are FIXED: minimized is a WindowServer tag now
-    /// (`WsWindowState.minimizedTag`), so it arrives with the query the order-out already triggers and can no
-    /// longer be outrun. These two are not that bug — both fail under `.prompt`, with no late read involved:
+    /// `belongsToAWindowOnAnotherSpace`.
     ///
+    /// Current entries, both untriaged; both fail under `.prompt`, so neither is a late-read race:
     /// - `94` — `[newWindow, openTab, switchTab, openTab, minimize, show]`: a 3-tab window shows TWO tiles.
-    /// - `132` — no minimize anywhere in it: a fullscreen window shows two tiles after a tab switch. A
-    ///   pre-existing tab-detection bug this reshuffle happened to surface.
-    ///
-    /// Both unread. Neither is a read race, so neither is fixed by anything in the minimized work.
+    /// - `132` — no minimize anywhere in it: a fullscreen window shows two tiles after a tab switch.
     static let knownFailingSeeds: Set<UInt64> = [94, 132]
 
     private struct SweptFailure {

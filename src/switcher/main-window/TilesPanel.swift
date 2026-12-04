@@ -23,7 +23,6 @@ class TilesPanel: NSPanel {
         TilesView.initialize()
         contentView! = TilesView.contentView
         // 2nd highest level possible; this allows the app to go on top of context menus
-        // highest level is .screenSaver but makes drag and drop on top the main window impossible
         level = .popUpMenu
         // for VoiceOver
         setAccessibilityLabel(App.name)
@@ -175,8 +174,8 @@ extension TilesPanel: NSWindowDelegate {
         // Refresh the window model once the main run loop next goes idle after showing — i.e. after AppKit has
         // finished ALL the show's main-thread work for this frame. A one-shot kCFRunLoopBeforeWaiting observer
         // fires only when the loop is about to sleep, so it provably can't preempt the render, yet still runs
-        // ASAP with no timer guess. (Replaces a 0.25s timer, then a CATransaction-commit hook that fired mid
-        // -render and let the reconcile's re-layout race the first frame.)
+        // ASAP with no timer guess. A CATransaction-commit hook fires mid-render instead, and the reconcile's
+        // re-layout then races the first frame.
         let refreshObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 0) { observer, _ in
             if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
             // The show is its own reason to re-read the world, and it does not wait out any quiet period:

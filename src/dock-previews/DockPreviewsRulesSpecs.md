@@ -1,13 +1,9 @@
 # DockPreviewsRules — Specs
 
-## Summary
-
 Hovering an app's icon in the Dock shows the per-app window panel (`AppWindowsPanel`) beside it.
 `DockPreviews` (main thread) drives it; the Dock tells it about hovers through an accessibility notification
 on its icon list (`DockEvents`). `DockPreviewsRules` holds the timings, geometry and decisions as pure
-functions, so they are testable without the Dock. The shell behaviour is listed here too.
-
-## Behavior & edge cases
+functions, so they are testable without the Dock. The shell's behaviour is listed here too.
 
 ### Showing
 - The Dock's "selected children changed" notification restarts a 0.2s wait. When it ends, the Dock is read
@@ -46,46 +42,8 @@ functions, so they are testable without the Dock. The shell behaviour is listed 
 - The list is subscribed when the Dock is discovered (also after a Dock restart) and checked every 5s while
   previews are on; a rebuilt list (display or Dock-setting changes, wake) is subscribed again.
 
-## Test scenarios
+## Checking
 
-Mirrors `DockPreviewsRulesTests.swift` 1:1. The shell is checked end to end by the Debug snapshot mode
-(`--benchmark snapshot <dir>`), which moves the pointer over the Dock: reveal, hover an app, the panel's
-placement, moving to a neighbouring icon without the panel disappearing, into the panel, then away.
-
-### A. Coordinates
-
-- **testAccessibilityFrameIsFlippedAgainstThePrimaryScreen** — a top-left frame becomes bottom-left.
-
-### B. Dock edge
-
-- **testWideDockIsAtTheBottom** — a wider-than-tall list is a bottom Dock.
-- **testTallDockOnTheLeftHalfIsLeft** — a tall list on the left half is a left Dock.
-- **testTallDockOnTheRightHalfIsRight** — a tall list on the right half is a right Dock.
-- **testHiddenSideDocksKeepTheirEdge** — a hidden side Dock, off screen, keeps its edge.
-
-### C. Pointer on an icon
-
-- **testPointerWithinTheSlopIsOnTheIcon** — up to 8pt outside the icon still counts.
-- **testPointerBeyondTheSlopIsOff** — farther out does not.
-
-### D. Keeping the panel open
-
-- **testPointerInThePanelKeepsItOpen** — the pointer in the panel keeps it.
-- **testPointerInTheGapBesideTheIconKeepsItOpen** — the gap between a left Dock's icon and the panel keeps it.
-- **testGapStripsForBottomAndRightDocks** — the gap strip works for bottom and right Docks too.
-- **testPointerElsewhereLetsItClose** — elsewhere, including another Dock icon, lets it close.
-- **testPendingHoverKeepsItOpen** — a pending hover keeps it wherever the pointer is.
-
-### E. Read outcome
-
-- **testRunningAppUnderThePointerShows** — the plain case shows.
-- **testNothingHoveredIsIgnored** — no hovered app is ignored.
-- **testStaleReadIsIgnored** — a read the pointer has left is ignored.
-- **testAlreadyShownAppIsIgnored** — the shown app is ignored, another app shows.
-- **testDismissedAppIsIgnored** — the dismissed app is ignored, another app shows.
-- **testRecentClickDismisses** — a mouse-down within the wait plus 0.3s dismisses.
-- **testHeldButtonDismisses** — a held button dismisses.
-
-### F. Dismissed app
-
-- **testDismissedAppIsKeptWhileThePointerStaysOnItsIcon** — forgotten once the pointer is off its icon.
+The shell is checked end to end by the Debug snapshot mode (`--benchmark snapshot <dir>`), which moves the
+pointer over the Dock: reveal, hover an app, the panel's placement, moving to a neighbouring icon without the
+panel disappearing, into the panel, then away.

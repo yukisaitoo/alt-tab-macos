@@ -10,7 +10,7 @@ subsequent pages while the time budget remains. These are allocation limits, not
 There is no OS batch across elements, so it still costs **one Mach round trip per inspected child**, and a window with no
 tabs pays for all of its direct children before concluding there is no tab bar. An ordinary AppKit window
 exposes several children (window buttons, a toolbar, a split group), so reading every tracked window on
-every show ran to several hundred round trips per summon, spread across as many processes — each able to
+every show runs to several hundred round trips per summon, spread across as many processes — each able to
 stall a bounded worker for the whole 1s messaging timeout.
 
 The 250ms traversal budget is checked before each AX request. It does not shorten the per-request messaging
@@ -18,10 +18,7 @@ timeout: a request already in flight may finish later, but another request will 
 read, elapsed budget, truncated child page, or child count that changes between pages is `unknown`,
 not evidence that the window is standalone. No partial tree is retained across observations.
 
-Pagination tests cover 300 tab children, a tab group beyond direct child 64, deadline exhaustion during
-the count read and during a later page, failed or truncated later pages, and changing child counts.
-
-The per-show read was never the mechanism that keeps tab groups correct. Every real change already
+The per-show read is not the mechanism that keeps tab groups correct. Every real change already
 announces itself:
 
 | change | signal that already exists |
@@ -70,29 +67,3 @@ That second skip makes this policy the **title** backstop as well: for an app th
 elected here are the only ones whose title a show re-reads. The push is the mechanism
 (`AxObserverRegistry.refreshTitle`), and it only trusts a `kAXWindowRole` element: a rename announced on an
 inner node is dropped, so the window is never labelled with that node's empty title (#6011).
-
-## Test scenarios
-
-### A. Always read (rules 1-3)
-- **testNeverReadIsRead** — a window whose tabs have never been read is always read.
-- **testUnknownCapabilityIsRead** — a window of an app we have learned nothing about yet is always read.
-- **testStructuralChangeIsRead** — the app gained or lost a window since this window's last read, so its
-  grouping may be stale.
-
-### B. Settled windows are skipped
-- **testSettledNonTabbingWindowIsSkipped** — a settled window of an app that has never shown tabs is skipped
-  once the backstop budget is spent.
-- **testSettledTabbingWindowIsSkipped** — the same for a tabbing app: capability alone never forces a read,
-  which is the rule that makes Finder and Terminal cheap.
-
-### C. The rolling backstop
-- **testBackstopReadsTheStalestOnly** — exactly `backstopReadsPerPass` windows are re-read, stalest first.
-- **testBackstopPrefersTabbingApps** — among equally stale windows, the ones whose app actually has tabs are
-  re-checked first, so a missed notification is noticed sooner where tabs exist.
-- **testBackstopBudgetLargerThanCandidateSet** — fewer settled windows than the budget means all of them are
-  re-read.
-
-### D. Edges
-- **testEmptyInput** — no candidates, nothing read.
-- **testAllQualifyingNeedsNoBackstop** — when every window already qualifies under rules 1-3, the backstop
-  has nothing left to add.

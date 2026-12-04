@@ -1,8 +1,8 @@
 import Foundation
 
-/// Pure scheduling decisions extracted from `Throttler` / `ThrottlerWithKey` and `AXCallScheduler`, so the
-/// timing logic is unit-testable without real clocks or queues (same pattern as `SelectionResolver` /
-/// `AxQueryRouting`). The owners keep the actual clock reads + queue dispatch; they just branch on these.
+/// Pure scheduling decisions behind `Throttler` / `ThrottlerWithKey` and `AXCallScheduler`, unit-testable
+/// without real clocks or queues. The owners keep the actual clock reads + queue dispatch; they just branch
+/// on these.
 
 /// The coalescing decision for one `throttleOrProceed` call: leading-edge runs immediately; calls within
 /// the window collapse to a single trailing run.
@@ -24,8 +24,8 @@ enum ThrottleDecision: Equatable {
 ///
 /// **The tail runs the LATEST work offered, never the one that scheduled it.** Callers hand in closures that
 /// carry values (`Applications.applyObservedTitle` carries the title an app just announced), so a tail that
-/// kept the closure it was scheduled with applied the second title of a burst and dropped the last one. The
-/// window then kept a stale or empty title until something re-read it (#6047).
+/// kept the closure it was scheduled with would apply the second title of a burst and drop the last one,
+/// leaving a stale or empty title until something re-read it (#6047).
 struct ThrottleSlot<Work> {
     private(set) var lastFireNs: UInt64?
     private var pending: Work?
@@ -70,8 +70,8 @@ struct ThrottleSlot<Work> {
 ///
 /// Trailing edge, not leading: a repaint is scheduled one frame out and everything arriving before it
 /// collapses into it. A leading edge paints on the FIRST event of a burst, which is the one moment the
-/// model is least settled, and then has to paint again for the rest — measured over a QA pass (785
-/// requests), the leading edge cost 392 paints where this costs 361, for 200ms of p90 latency instead of
+/// model is least settled, and then has to paint again for the rest — measured over 785 requests, the
+/// leading edge cost 392 paints where this costs 361, for 200ms of p90 latency instead of
 /// 30ms. Bursts are the normal shape here, not the exception: an app with 34 windows quitting emits all
 /// 34 `windowDestroyed` within 14ms.
 ///
@@ -100,6 +100,17 @@ enum RepaintCoalescingPolicy {
     }
 }
 
+/// Why an AX call produced no answer. Only `.appUnresponsive` is worth retrying. See
+/// `AXUIElement.throwIfNotSuccess`.
+enum AxError: Error {
+    /// `.cannotComplete` — the messaging timeout expired on a busy app. Retryable.
+    case appUnresponsive
+    /// any other AX error — a dead element, an unimplemented attribute, an app refusing the API. Permanent
+    /// for this call: retrying re-asks a question that cannot be answered, and marking the app unresponsive
+    /// for it quarantines a process that is answering fine.
+    case noAnswer
+}
+
 /// Backoff + give-up policy for retrying an AX call against an unresponsive app.
 enum RetryPolicy {
     static let backoffStepsNs: [UInt64] = [200_000_000, 1_000_000_000, 2_000_000_000, 5_000_000_000] // 200ms, 1s, 2s, 5s…
@@ -124,13 +135,10 @@ enum RetryPolicy {
 /// that is what says whether anything has changed since we last looked: a tab getting adopted, opened or closed
 /// moves the count or the titles. A new situation is always eligible.
 ///
-/// **An attempt that adopted nothing must be RETRYABLE, which is where this went wrong.** The situation used to
-/// be recorded before the scan even ran, and once recorded it was refused forever — so a single fruitless
-/// attempt (the app's AX tree not ready yet, the classic at launch) permanently gave up on that situation, with
-/// no retry and no later trigger. Measured live: 82 tab reads named untracked tabs and the scan
-/// adopted nothing at all, while a run where the first attempt happened to land adopted 57.
-///
-/// So a situation gets a small number of attempts rather than exactly one. Bounded, because the fruitless case
+/// **An attempt that adopted nothing must be RETRYABLE**: the first attempt is often fruitless because the
+/// app's AX tree is not ready yet at launch. Measured live with one shot per situation: 82 tab reads named
+/// untracked tabs and the scan adopted nothing, while a run where the first attempt happened to land
+/// adopted 57. So a situation gets a small number of attempts rather than exactly one. Bounded, because the fruitless case
 /// is ORDINARY and not an error: Finder destroys a backgrounded tab's window, so its AXTabGroup routinely names
 /// tabs that have no window to find (`testFinderTabsAllUntracked`) and no number of scans will ever resolve
 /// them. The cap is what keeps that from re-walking the tree on every show forever.
@@ -156,9 +164,9 @@ enum InactiveTabScanPolicy {
 
     /// **Where to begin the brute-force sweep, which is what actually decides whether it finds anything.** The
     /// scan walks AXUIElementIDs one by one under a wall-clock budget, so it covers a WINDOW of the id space,
-    /// never the space — and starting at 0 pointed that window at wherever the app was hours ago. Measured live
-    /// (2026-07-30): three attempts covered ids 0..<30000 and adopted nothing, while Finder's window elements
-    /// sat at ~31000 — stopping just short, every time, forever.
+    /// never the space, and starting at 0 points that window at wherever the app was hours ago. Measured live:
+    /// three attempts from 0 covered ids 0..<30000 and adopted nothing, while Finder's window elements sat at
+    /// ~31000.
     ///
     /// A tab's window element is minted when the tab is, so an app's windows cluster in a narrow band, and a
     /// window we already track names that band. Anchor a margin below it (the tabs we are missing are usually
@@ -174,12 +182,10 @@ enum InactiveTabScanPolicy {
     ///
     /// A sweep stops as soon as it has as many title matches as there are untracked tabs, and the caller then
     /// throws away the ones parked on ANOTHER window of the same app — they are that window's tabs, not the
-    /// requester's. Those are not "nothing here": they are a find for a different requester, and advancing
-    /// the cursor past them is what made two tab groups of one app permanently uncrossable. Measured, cold
-    /// launch, Finder with two 3-tab groups: the sweep for group B's active tab stopped on group A's two
-    /// tabs and dropped them, the cursor moved past their ids, and the sweep for group A's active tab then
-    /// started ABOVE them and found group B's instead — each requester repeatedly finding only the other's
-    /// tabs, six tabs collapsing to the two that were active (measured live).
+    /// requester's. Those are a find for a different requester, and advancing the cursor past them makes two
+    /// tab groups of one app permanently uncrossable: measured on a cold launch with Finder holding two 3-tab
+    /// groups, each requester's sweep kept finding only the other's tabs, and six tabs collapsed to the two
+    /// that were active.
     ///
     /// So a deferred candidate rewinds the cursor to itself: the very next sweep starts on it, and whichever
     /// requester owns it adopts it. The attempt budget above still bounds the whole thing.
@@ -194,12 +200,10 @@ enum InactiveTabScanPolicy {
 /// (`Applications.refreshWindowsViaWindowServer`)? Sibling of `InactiveTabScanPolicy`, same shape and for the
 /// same reason: a bounded, situation-keyed budget over a scan that is expensive and routinely fruitless.
 ///
-/// **The cost this exists to stop, measured live (2026-08-28, a 4-window desktop).** Before inventory
-/// acquisition was batched by process, every WindowServer surface started its own wall-clock-capped remote
-/// token sweep. Twelve non-window surfaces (Dock, Spotlight, Control Center, WallpaperAgent, BetterDisplay,
-/// CopyQ, a Chrome surface, PAH_Extension) therefore occupied the 6-wide pool for ~550ms per show and issued
-/// 82,167 of its 82,221 AX round trips. The inventory now shares one traversal across all eligible wids of a
-/// process, but a repeatedly unresolved set is still ordinary and still needs a finite retry budget.
+/// Measured on a 4-window desktop, twelve WindowServer surfaces with no AX element were not windows at all
+/// (Dock, Spotlight, Control Center, WallpaperAgent, BetterDisplay, CopyQ, a Chrome surface, PAH_Extension).
+/// The inventory shares one wall-clock-capped traversal across all eligible wids of a process, but a
+/// repeatedly unresolved set is ordinary and still needs a finite retry budget.
 ///
 /// **Only the periodic SWEEP is gated, never an event.** A surface that changes state (order-in, move, focus,
 /// Space join) reaches `Applications.discoverWindow` on its own event, and that path uses the cheap

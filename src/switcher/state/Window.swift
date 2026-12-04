@@ -8,10 +8,9 @@ class Window {
     private typealias FocusTarget = (wid: CGWindowID, pid: pid_t, element: AXUIElement?, isMinimized: Bool)
 
     /// **The single backing record for every fact the reducer owns** (`TrackedWindow`), held as ONE value so
-    /// the bridge moves it whole: `TrackedWindowStateBridge.modelWindow` reads it and `adopt(_:)` takes the
+    /// the bridge moves it whole: `TrackedWindowStateBridge.snapshot` reads it and `adopt(_:)` takes the
     /// reduced one back. A field added to `TrackedWindow` therefore crosses in both directions by
-    /// construction — the field-by-field copy this replaces could not promise that, and eight fields once
-    /// shipped inert because one of the two lists was missing them.
+    /// construction; a field-by-field copy cannot promise that.
     ///
     /// Two of its fields must never be read off it directly: `cgsPhantomLatch` holds only the latched CGS
     /// verdict (the user-facing value is the derived `isPhantom` below), and `hasThumbnail` mirrors pixels
@@ -80,9 +79,9 @@ class Window {
     var axTitleIsEmpty = false
 
     /// Forwards every `TrackedWindow` field by name — `window.title` resolves to the backing record,
-    /// `window.isFullscreen = true` writes through. Replaces a stack of one-per-field computed
-    /// properties. The explicit `isTabbed` / `isPhantom` / `cgsPhantomLatch` / `tabbedSiblingWids` members
-    /// above shadow this for the derived facts, so those can't be read stale or written at all.
+    /// `window.isFullscreen = true` writes through. The explicit `isTabbed` / `isPhantom` /
+    /// `cgsPhantomLatch` / `tabbedSiblingWids` members shadow this for the derived facts, so those can't be
+    /// read stale or written at all.
     subscript<T>(dynamicMember keyPath: WritableKeyPath<TrackedWindow, T>) -> T {
         get { tracked[keyPath: keyPath] }
         set { tracked[keyPath: keyPath] = newValue }
@@ -111,7 +110,7 @@ class Window {
         // blocking CGS call and `Window.init` runs on the main thread (#5721). A brand-new window is on the
         // current Space ~always; the rare exception (an app restoring a window onto another Space) is
         // corrected off-main by Applications.syncSpacesState.
-        self.updateSpacesAndScreen([wid: [Spaces.currentSpaceId]])
+        setSpacesAndScreen([Spaces.currentSpaceId])
         updateFromAxAttributes(title, size, position, isFullscreen, isMinimized)
         mirrorAxElementForDestroyMatching()
         debugId = "\(self.application.debugId) (wid:\(cgWindowId) title:\(self.title))"
@@ -159,57 +158,16 @@ class Window {
         self.isFullscreenMirrored = false
     }
 
-    /// DERIVED "phantom" verdict, computed at read time and never latched — so a window whose Space
-    /// membership recovers shows again immediately. (It was a stored flag written monotonically on every
-    /// show, which needed force-clears in three places and flapped with CGS enumeration timing, #5791.)
-    /// Composition, most specific first:
-    /// - a HELD tab (`windowsHeldVisibleForTab`) is never phantom: it just backgrounded as a new tab takes
-    ///   over, and must keep its tile through the ~640ms discovery gap (the "window vanishes, then app icon,
-    ///   then window" gap) until the incoming tab's claim or the hold release settles it;
-    /// - ANY tab-group member is never phantom: a background tab is legitimately Space-less (CGS lists no
-    ///   background tab on any Space), and the representative is the group's chosen tile — visibility inside
-    ///   a group is the `TabGroups` registry's decision, not phantom detection's;
-    /// - otherwise `PhantomWindowDetector.syncVerdict` over the stored record: the strong signal (no Space
-    ///   at all — Joplin / Sprig / `show:false` Electron) evaluated live, OR'd with the latched CGS verdict
-    ///   (`tracked.cgsPhantomLatch`, the only place the weak/alpha=0 case can come from — set by
-    ///   `WindowEventReducer`) — see #5714.
+    /// See `TrackedWindow.isPhantom(app:held:groups:spaceIdsOf:)`. Runs for every window on every show, so
+    /// it reads the live registries in place rather than building a `TrackedWindowState`.
     var isPhantom: Bool {
-        if let wid = cgWindowId {
-            if Windows.windowsHeldVisibleForTab.contains(wid) { return false }
-            // Group members are exempt only while their group has a CLAIM TO THE SCREEN (a member on some
-            // Space, or held mid-swap). Background tabs are legitimately Space-less and the representative
-            // rides its group's claim — but a group whose EVERY member is Space-less is dead remains (Finder
-            // destroys tab windows on switches; a whole generation of corpses stayed grouped, and a blanket
-            // exemption kept their representative visible forever AND shielded them from the dead-window
-            // sweep, rec22). Without the exemption they fall to their own facts: phantom, hidden, sweepable.
-            if let gid = TabGroups.groupId(of: wid), TabGroups.hasScreenClaim(gid) { return false }
-        }
-        return PhantomWindowDetector.syncVerdict(tracked.storedWindowState, application.state,
-            isOrderedIn: self.isOrderedIn, alpha: self.alpha)
+        tracked.isPhantom(app: application.state, held: Windows.windowsHeldVisibleForTab, groups: TabGroups.table,
+            spaceIdsOf: { Windows.byWindowId[$0]?.spaceIds })
     }
 
-    /// The raw latched CGS verdict. Get-only on purpose: the reducer sets it, and clearing goes through
-    /// `clearCgsPhantomLatch` below, which is what keeps the clearing rules in one place. Never read this
-    /// as the user-facing phantom; that's the derived `isPhantom` above.
+    /// Get-only on purpose: shadows the writable `TrackedWindow` field, which only the reducer sets. Never
+    /// read this as the user-facing phantom; that's the derived `isPhantom` above.
     var cgsPhantomLatch: Bool { tracked.cgsPhantomLatch }
-
-    /// Drop a latched CGS verdict. Used when Space membership recovers (a verdict taken mid-transition is
-    /// stale — a weak-signal phantom never loses its Space, so it can't be wrongly cleared here) and when a
-    /// window becomes its group's representative (the group's chosen visible tab is authoritatively not a
-    /// phantom, and a latch taken while it was mid-transition must not outlive the group).
-    func clearCgsPhantomLatch() {
-        tracked.cgsPhantomLatch = false
-    }
-
-    /// A real window that just un-phantomed (its Space membership recovered) may belong to an app still
-    /// showing a windowless icon placeholder — added on a show while the window briefly looked windowless
-    /// (the empty-spaceIds blip during a fullscreen transition). Drop it. Async because the callers run
-    /// inside a Windows.list iteration and removeWindowlessAppWindow mutates that list.
-    private func dropStaleWindowlessPlaceholderIfUnphantomed(_ wasPhantom: Bool) {
-        guard wasPhantom, !self.isPhantom, !self.isWindowlessApp else { return }
-        let app = application
-        DispatchQueue.main.async { app.removeWindowlessAppWindow() }
-    }
 
     func isEqualRobust(_ otherWindowAxUiElement: AXUIElement, _ otherWindowWid: CGWindowID?) -> Bool {
         // the window can be deallocated by the OS, in which case its `CGWindowID` will be `-1`
@@ -400,6 +358,7 @@ class Window {
 
     /// Focusing another app's window reliably takes the steps below. The public APIs alone don't move key
     /// focus across apps (macOS 14 downgraded NSRunningApplication.activate to an advisory "request").
+    ///   0. a minimized target is de-minimized first (an AX write).
     ///   1. _SLPSSetFrontProcessWithOptions fronts the process + the target window (passing the wid raises
     ///      only that window, not all the app's windows). For a cross-Space target it also makes macOS switch
     ///      to a Space showing it. The global front clobbers the front process of other Spaces where the app
@@ -420,9 +379,6 @@ class Window {
     /// The target is captured on main; AX work cannot read state that the main-thread reducer adopts.
     private func applyFocus(_ target: FocusTarget, _ generation: FocusGeneration, _ originSpaceId: CGSSpaceID, _ originFrontPid: pid_t?, _ onFronted: @escaping () -> Void) {
         guard FocusIntents.shared.mayProceed(generation) else { return }
-        #if DEBUG
-        if FocusIntents.shared.consumeRefusalForQa() { return refusedForQa(target.wid, target.pid) }
-        #endif
         if target.isMinimized, let element = target.element {
             try? element.setAttribute(kAXMinimizedAttribute, false)
         }
@@ -454,12 +410,6 @@ class Window {
     /// order is read once the switch has settled, and only the raise is repeated: step 1 has visibly landed
     /// (the app is front), and step 2's synthetic click is not something to post twice.
     private func verifyNotCovered(_ target: FocusTarget, _ generation: FocusGeneration) {
-        #if DEBUG
-        if FocusIntents.shared.deferVerificationForQa({ [weak self] in self?.verifyNotCovered(target, generation) }) {
-            Logger.info { "QA: holding focus verification before snapshot" }
-            return
-        }
-        #endif
         let deadline = ProcessInfo.processInfo.systemUptime + FocusIntentPolicy.repairHorizon
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(150)) { [weak self] in
             CGSCallScheduler.run { [weak self] in
@@ -474,19 +424,6 @@ class Window {
     }
 
     private func enqueueFocusVerification(_ target: FocusTarget, _ generation: FocusGeneration, deadline: TimeInterval) {
-        #if DEBUG
-        let delay = FocusIntents.shared.consumeVerificationDelayForQa()
-        if delay > 0 {
-            Logger.info { "QA: delaying focus verification" }
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
-                BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
-                    self?.raiseIfStillFocused(target, generation, deadline: deadline)
-                    Logger.info { "QA: delayed focus verification finished" }
-                }
-            }
-            return
-        }
-        #endif
         BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
             self?.raiseIfStillFocused(target, generation, deadline: deadline)
         }
@@ -519,14 +456,6 @@ class Window {
             return .init(wid: wid, pid: pid, layer: layer, bounds: bounds, alpha: window.alpha() ?? 1)
         }
     }
-
-    #if DEBUG
-    /// The operation still asks where focus landed, as a real one the OS ignored would.
-    private func refusedForQa(_ wid: CGWindowID, _ pid: pid_t) {
-        Logger.info { "QA: refused the focus of #\(wid)" }
-        hearWhereFocusLanded(pid)
-    }
-    #endif
 
     /// Steps 2 and 3. Step 3 is the only AX-dependent step: 1 and 2 use the wid and psn directly, so a window
     /// with no element still gets fronted and made key — which is the whole point of keeping a hung app's
@@ -604,7 +533,7 @@ class Window {
     /// MAIN thread (`Window.init`, and the apply half of every title read), where `CGSCopyWindowProperty` is a
     /// synchronous WindowServer round trip on the show path — and the batched query that fills the inventory
     /// already fetched exactly this string (`SLSWindowIteratorCopyTitle`), refreshed on every geometry event.
-    /// The live call remains for a wid the inventory has no row for, so nothing that used to resolve stops.
+    /// The live call remains for a wid the inventory has no row for.
     /// Flattened on the way in, so no consumer ever sees a line break: `WindowTitle` says what that costs
     /// when one gets through.
     func bestEffortTitle(_ axTitle: String?) -> String {
@@ -625,37 +554,12 @@ class Window {
         return application.localizedName ?? ""
     }
 
-    func updateSpacesAndScreen(_ windowToSpacesMap: [CGWindowID: [CGSSpaceID]]? = nil) {
-        // macOS bug: if you tab a window, then move the tab group to another space, other tabs from the tab group will stay on the current space
-        // you can use the Dock to focus one of the other tabs and it will teleport that tab in the current space, proving that it's a macOS bug
-        // note: for some reason, it behaves differently if you minimize the tab group after moving it to another space
-        updateSpaces(windowToSpacesMap)
+    /// Only for a window the reducer has not seen yet (`init`, `Windows.findOrCreateCandidate`); every later Space
+    /// answer goes through `TrackedWindowState.applyWindowSpaces`.
+    func setSpacesAndScreen(_ answer: [CGSSpaceID]) {
+        tracked.setSpaces(answer, activeTabSpaces: activeTabSibling()?.spaceIds,
+            spaceIndexById: Dictionary(Spaces.idsAndIndexes, uniquingKeysWith: { first, _ in first }))
         updateScreenId()
-    }
-
-    private func updateSpaces(_ windowToSpacesMap: [CGWindowID: [CGSSpaceID]]? = nil) {
-        guard let cgWindowId else { return }
-        let wasEmpty = self.spaceIds.isEmpty
-        let wasPhantom = self.isPhantom
-        // No blocking CGS fallback here: callers always supply the map (resolved off-main, or the current
-        // Space at creation). A window absent from the map is treated as on no queried Space (#5721).
-        var spaceIds = windowToSpacesMap?[cgWindowId] ?? []
-        var borrowed = false
-        // inactive tabs return no space from CGSCopySpacesForWindows; use the active tab sibling's space
-        if spaceIds.isEmpty, let activeTab = TabGroup.activeTabSibling(of: self) {
-            spaceIds = activeTab.spaceIds
-            borrowed = !spaceIds.isEmpty
-        }
-        self.spaceIsBorrowed = borrowed
-        self.spaceIds = spaceIds
-        self.spaceIndexes = spaceIds.compactMap { spaceId in Spaces.idsAndIndexes.first { $0.0 == spaceId }?.1 }
-        self.isOnAllSpaces = spaceIds.count > 1
-        // A CGS verdict latched while this window's Spaces were briefly empty (mid Space-transition, e.g.
-        // going fullscreen) is stale now that CGS placed it again; the live strong signal un-latches by
-        // itself (isPhantom is derived), the stored verdict needs the explicit clear. Safe: a weak-signal
-        // phantom always keeps a non-empty Space, so it never recovers here.
-        if wasEmpty, !spaceIds.isEmpty { clearCgsPhantomLatch() }
-        dropStaleWindowlessPlaceholderIfUnphantomed(wasPhantom)
     }
 
     /// Internal (not private): also invoked by `TrackedWindowStateBridge` for the reducer's `updateScreenId` effect
@@ -682,19 +586,15 @@ class Window {
         return true
     }
 
-    /// Whether the window's frame contains `point`, in Quartz coordinates (origin at the top-left of the main
-    /// screen, like `position`). A tabbed window borrows the visible tab's frame, as `isOnScreen` does.
-    func contains(_ point: CGPoint) -> Bool {
-        let referenceWindow = referenceWindowForTabbedWindow()
-        guard let topLeftCorner = referenceWindow?.position, let size = referenceWindow?.size else { return false }
-        return CGRect(origin: topLeftCorner, size: size).contains(point)
-    }
-
     func referenceWindowForTabbedWindow() -> Window? {
         // if the window is tabbed, we can't know its position/size before it's focused, so we use the currently
         // visible window-tab. Its data will match the tabbed window's
         // fallback to the focusedWindow
-        self.isTabbed ? (TabGroup.activeTabSibling(of: self) ?? application.focusedWindow) : self
+        self.isTabbed ? (activeTabSibling() ?? application.focusedWindow) : self
+    }
+
+    private func activeTabSibling() -> Window? {
+        cgWindowId.flatMap { TabGroups.table.activeTabSibling(of: $0) }.flatMap { Windows.byWindowId[$0] }
     }
 
     private func altTabWindow() -> NSWindow? {

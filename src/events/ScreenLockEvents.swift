@@ -1,9 +1,9 @@
 import Cocoa
 
 class ScreenLockEvents {
-    // Written on main (notifications + startup). Read on main by WindowThumbnails.refreshAsync,
-    // and cross-thread from the concurrent screenshotsQueue by the final capture guards — a benign
-    // Bool read, same as App.isTerminating / SwitcherSession.isActive in those closures.
+    // Written on main (notifications + startup). Also read off main by the capture guards on the
+    // concurrent screenshotsQueue — a benign Bool read, same as App.isTerminating / SwitcherSession.isActive
+    // in those closures.
     static var isScreenLocked = false
 
     static func observe() {

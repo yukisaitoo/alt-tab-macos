@@ -1,39 +1,16 @@
 # Appearance (window sizing) — Specs
 
-> **Line coverage:** `AppearanceTestable.swift` 100% · _refreshed 2026-12-01 by `/coverage-explore`_
+Two pure functions in `AppearanceTestable` size the switcher on a given display, so it feels right from an 11"
+laptop to a 60" TV. `AppearanceTests` pins them against a table of real device models (laptops, monitors,
+ultrawides, TVs) with known pixel and physical dimensions, within `0.01`, naming the failing model.
 
-## Summary
-
-Two pure sizing functions in `AppearanceTestable` decide how big the switcher's thumbnails are on a
-given display, so the UI feels right from an 11" laptop to a 60" TV. The suite pins their output against
-a table of **21 real device models** (laptops, monitors, ultrawides, TVs) with known pixel + physical
-dimensions, so a tweak to the formula can't silently regress any class of screen.
-
-- `comfortableWidth(physicalDimension)` → the fraction of the screen the switcher should occupy (smaller
-  fraction on bigger/wider screens, separate expectations for horizontal vs vertical use).
-- `goodValuesForThumbnailsWidthMinMax(ratio, rowCount)` → the (min, max) thumbnail width for a given
-  screen aspect ratio and row count. The Size preference picks 4, 3 or 2 rows on a horizontal screen
-  (7, 6 or 5 on a vertical one); the fixtures pin 3, 4 and 5.
-
-## Behavior & edge cases
-
-- Driven entirely by a fixture table: each row is `(model, pixels, physical-mm, expected comfortable
-  fractions, [(rowCount, expectedMin, expectedMax)])`. Both tests loop the table and assert with `0.01`
-  tolerance, naming the failing model.
-- Bigger physical screens get a smaller comfortable fraction (a 60" TV shouldn't show a half-screen
-  switcher); ultrawides get distinct horizontal vs vertical fractions.
-
-## Test scenarios
-
-Mirrors `AppearanceTests.swift` 1:1.
-
-- **testGoodValuesForThumbnailsWidthMinMax** — for every model × {3,4,5} rows, the computed (min, max) thumbnail width matches the fixture.
-- **testComfortableWidth** — for every model, the comfortable width fraction matches for both horizontal and vertical screen use.
-- **testComfortableWidthFallsBackToDefaultWhenPhysicalWidthIsNil** — when the screen's physical dimensions aren't reported, fall back to the 0.9 default rather than the 0.45 floor.
-- **testGoodValuesForThumbnailsWidthMinMaxPortrait** — for aspectRatio < 1 (portrait usage), the (min, max) uses the portrait formula and stays within the [0.09, 0.30] clamps.
-
-## Thumbnail placeholders
-
-- **testThumbnailPlaceholderReservesKnownWindowGeometryWhileCaptureIsAvailable** — a newly discovered window reserves its final aspect ratio while its first capture is in flight, so replacing the app-icon placeholder does not resize the switcher.
-- **testThumbnailPlaceholderUsesIconGeometryWithoutScreenRecording** — an icon-only tile stays square when no window capture can arrive.
-- **testThumbnailPlaceholderUsesIconGeometryWithoutValidWindowSize** — unknown or invalid window geometry falls back to the app icon.
+- **`comfortableWidth`** is the fraction of the screen the switcher may occupy: about 60cm of physical width,
+  clamped to [0.45, 0.9]. Bigger screens get a smaller fraction, so a 60" TV doesn't show a half-screen switcher.
+  A screen that doesn't report its physical size gets 0.9, not the 0.45 floor.
+- **`goodValuesForThumbnailsWidthMinMax`** gives the (min, max) thumbnail width as a fraction of the screen, for
+  an aspect ratio and row count, so fullscreen windows fill their tile vertically and narrow ones keep a readable
+  title. Landscape and portrait use different formulas; both clamp to [0.09, 0.30].
+- **Row count** comes from the Size preference: 4, 3 or 2 rows on a horizontal screen, 7, 6 or 5 on a vertical one.
+- **Thumbnail placeholders.** While a new window's first capture is in flight, its tile reserves the window's
+  aspect ratio, so the capture replacing the app-icon placeholder doesn't resize the switcher. Without Screen
+  Recording, or without a valid window size, the tile stays square around the icon.

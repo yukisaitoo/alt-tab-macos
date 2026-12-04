@@ -106,7 +106,7 @@ class CustomRecorderControl: RecorderControl {
 
     func updateShortcut(_ control: CustomRecorderControl, _ objectValue: Shortcut?, _ senderControl: NSControl, _ id: String) {
         control.objectValue = objectValue
-        LabelAndControl.controlWasChanged(senderControl, id)
+        LabelAndControl.controlWasChanged(senderControl)
         ControlsTab.shortcutChangedCallback(senderControl)
     }
 
@@ -128,7 +128,7 @@ class CustomRecorderControl: RecorderControl {
     }
 
     func save() {
-        LabelAndControl.controlWasChanged(self, id)
+        LabelAndControl.controlWasChanged(self)
         // shortcutChangedCallback is called automatically here
         // setting objectValue also happens automatically
     }

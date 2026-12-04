@@ -4,9 +4,8 @@ import Cocoa
 /// `PermissionFlow`); its bottom bar's button grants the next permission. Reopened later from Settings
 /// (General → Troubleshooting) with nothing left to resolve, grant becomes close.
 ///
-/// There is deliberately no close box. The old window had one, and clicking it terminated the
-/// app silently — users took it for "I'll deal with this later" and then wondered why AltTab was
-/// gone. Losing the titlebar means losing the drag handle too, hence `isMovableByWindowBackground`.
+/// There is deliberately no close box: closing quits AltTab, and users take a close box for "I'll deal
+/// with this later". Losing the titlebar means losing the drag handle too, hence `isMovableByWindowBackground`.
 class PermissionsWindow: NSWindow {
     static let contentWidth = CGFloat(440)
     static let contentInset = CGFloat(22)
@@ -29,20 +28,8 @@ class PermissionsWindow: NSWindow {
         Self.updatePermissionViews()
     }
 
-    #if DEBUG
-    /// Set by `QaSurfaces` to photograph the window as someone who has not granted anything sees it. Every
-    /// permission check calls `updatePermissionViews`, so setting the views once would not hold.
-    static var qaForcedStatus: PermissionStatus?
-    #endif
-
     static func updatePermissionViews() {
         guard let window = Self.shared else { return }
-        #if DEBUG
-        if let forced = qaForcedStatus {
-            window.render(forced, forced)
-            return
-        }
-        #endif
         window.render(AccessibilityPermission.status, ScreenRecordingPermission.status)
     }
 
@@ -217,7 +204,7 @@ class PermissionsWindow: NSWindow {
 }
 
 extension PermissionsWindow: NSWindowDelegate {
-    /// Reachable via Cmd-W and the Window menu even without a close button. Before the permissions
+    /// Reachable via Cmd-W (the main menu's Close) even without a close button. Before the permissions
     /// pass, AltTab can't run, so closing the window quits it.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !SystemPermissions.preStartupPermissionsPassed else { return true }

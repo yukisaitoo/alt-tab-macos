@@ -13,9 +13,7 @@ Attention requests paint immediately, settling the default selection before modi
 it. They invalidate any queued structural repaint using a generation token; an obsolete callback cannot
 clear a newer repaint's pending slot. Requests during the immediate paint observe its measured quiet period.
 
-`CoalescedWorkTests` covers overdue work, a 34-window burst, reentrant repainting after a slow paint,
-attention arriving during a 200ms quiet period, obsolete callbacks running before a newer repaint, and
-selection identity surviving a window removal before its scheduled repaint.
+Selection identity survives a window removal before its scheduled repaint.
 
 ## BatchCoalescer
 
@@ -33,9 +31,3 @@ the reducer (for example, app termination). Invalidated rows cannot update the p
 reducer; other rows still apply. The queued follow-up starts with a fresh eligible set, and completion clears
 that set so closed windows do not accumulate in the scheduler.
 Discovery batches the initial window query and follows bounded parent chains for those results.
-
-Tests cover 1,000 requests during a slow read, progress across successive saturated batches, empty
-requests and answers, and requests arriving during result application. They execute the production
-schedulers with a manually drained queue; no sleeps or real OS responses are needed. Visibility regression
-tests run the production reducer with an old query completing after a newer order-in/out. They also cover
-per-window invalidation, eligibility of the next batch, and continued progress during geometry bursts.

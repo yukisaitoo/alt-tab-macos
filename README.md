@@ -1,7 +1,24 @@
-<div align="center">
+# AltTab (personal fork)
 
-<a href="https://alt-tab.app/"><img src="docs/readme/main.svg" alt="AltTab — Find the right window. Keep your flow. See every window, even within the same app. Pick up where you left off. Download free for Mac." width="900"/></a>
+A personal fork of [AltTab](https://github.com/lwouis/alt-tab-macos) by lwouis, the macOS window switcher.
+It is trimmed to one Cmd+Tab switcher with a native macOS look, and adds window previews when you hover an
+app's Dock icon. It has no automatic updates and no paid tier, and it isn't distributed: build it yourself.
 
-<a href="https://jb.gg/OpenSource"><img src="docs/readme/sponsor.svg" alt="Supported by JetBrains" width="900"/></a>
+## Build
 
-</div>
+Requires macOS 12 or later and Xcode.
+
+1. Create the signing certificate once: `bash scripts/codesign/setup_local.sh`.
+2. Then:
+   - `bash ai/build.sh` builds the Debug app into `DerivedData/`.
+   - `bash ai/test.sh` runs the unit tests.
+   - `bash ai/install.sh` builds Release and installs it as `/Applications/AltTab.app`. Quit AltTab first.
+
+## Working on it
+
+Start with `docs/fork-handoff.md` (what the fork changed, what's decided, what's open) and `AGENTS.md` (code
+conventions and workflow).
+
+## Licence
+
+GPL-3.0, like AltTab; see `LICENCE.md`.

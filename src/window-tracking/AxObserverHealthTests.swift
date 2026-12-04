@@ -10,387 +10,232 @@ final class AxObserverHealthTests: XCTestCase {
 
     private func time(_ rawValue: UInt64) -> MonotonicTimestamp { MonotonicTimestamp(rawValue: rawValue) }
 
+    private func reduce(_ state: inout AxObserverHealthState, _ input: AxObserverHealthInput) -> AxObserverHealthDecision {
+        AxObserverHealth.reduce(&state, input, policy: policy)
+    }
+
+    /// Registered, with a ready observer of generation 1, as the registry leaves a process it has just met.
     private func state(_ processes: [ProcessGeneration] = []) -> AxObserverHealthState {
         var state = AxObserverHealthState()
-        for process in processes { _ = AxObserverHealth.reduce(
-            &state,
-            .processStarted(process),
-            policy: policy
-        ) }
+        for process in processes {
+            _ = reduce(&state, .processStarted(process))
+            _ = reduce(&state, .beginObserverCreation(process, at: time(0)))
+            _ = reduce(&state, .observerCreationResult(process, observerGeneration: 1, succeeded: true, at: time(0)))
+        }
         return state
     }
 
     private func begin(_ state: inout AxObserverHealthState, _ process: ProcessGeneration,
                        _ capability: AxNotificationCapability = .focusedWindowChanged) -> UInt64 {
-        guard case let .subscriptionStarted(_, generation) = AxObserverHealth.reduce(
-            &state, .beginSubscription(process, capability), policy: policy
-        ) else { return 0 }
+        guard case let .subscriptionStarted(generation) = reduce(&state, .beginSubscription(process, capability))
+        else { return 0 }
         return generation
     }
 
-    private func complete(_ state: inout AxObserverHealthState, _ process: ProcessGeneration,
-                          _ generation: UInt64, _ capability: AxNotificationCapability,
-                          _ result: AxSubscriptionResult, _ at: UInt64 = 0) -> AxObserverHealthDecision {
-        AxObserverHealth.reduce(
-            &state,
-            .subscriptionResult(process, observerGeneration: generation, capability,
-                                result, at: time(at)),
-            policy: policy
-        )
+    private func complete(_ state: inout AxObserverHealthState, _ process: ProcessGeneration, _ generation: UInt64,
+                          _ capability: AxNotificationCapability, _ error: AxObserverError?,
+                          _ at: UInt64 = 0) -> AxObserverHealthDecision {
+        reduce(&state, .subscriptionResult(process, observerGeneration: generation, capability, error: error, at: time(at)))
     }
 
-    func testObserverCreationFailureHasABoundedRecoverableStage() {
-        var state = state([process])
-        guard case let .observerCreationStarted(generation) = AxObserverHealth.reduce(&state,
-            .beginObserverCreation(process, at: time(0)), policy: policy) else {
-            return XCTFail("creation did not start")
-        }
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .observerCreationResult(process,
-            observerGeneration: generation, error: .genericFailure, at: time(0)), policy: policy),
-            .observerCreationRetry(at: time(25)))
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .beginObserverCreation(process, at: time(24)),
-            policy: policy), .ignored(.cooldown))
-        guard case let .observerCreationStarted(retryGeneration) = AxObserverHealth.reduce(&state,
-            .beginObserverCreation(process, at: time(25)), policy: policy) else {
-            return XCTFail("creation did not retry")
-        }
-        XCTAssertEqual(retryGeneration, generation + 1)
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .observerCreationResult(process,
-            observerGeneration: retryGeneration, error: nil, at: time(26)), policy: policy),
-            .observerReady(observerGeneration: retryGeneration))
-        XCTAssertEqual(state.entry(for: process)?.observer, .ready)
+    /// One attempt of `capability` refused with `cannotComplete` at `at`, then released at its deadline.
+    private func refuse(_ state: inout AxObserverHealthState, _ capability: AxNotificationCapability,
+                        at: UInt64) -> UInt64? {
+        let generation = begin(&state, process, capability)
+        guard case let .retryScheduled(retry) = complete(&state, process, generation, capability, .cannotComplete, at)
+        else { return nil }
+        _ = reduce(&state, .recover(process, at: retry))
+        return retry.rawValue
+    }
+
+    func testObserverCreationFailureCoolsDownThenRetriesWithANewGeneration() {
+        var state = AxObserverHealthState()
+        _ = reduce(&state, .processStarted(process))
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(0))),
+                       .observerCreationStarted(observerGeneration: 1))
+        XCTAssertEqual(reduce(&state, .observerCreationResult(process, observerGeneration: 1, succeeded: false,
+                                                              at: time(0))), .observerCreationRetry(at: time(25)))
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(24))), .ignored)
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(25))),
+                       .observerCreationStarted(observerGeneration: 2))
+        XCTAssertEqual(reduce(&state, .observerCreationResult(process, observerGeneration: 2, succeeded: false,
+                                                              at: time(25))), .observerCreationRetry(at: time(75)),
+                       "consecutive creation failures double the wait")
+        _ = reduce(&state, .beginObserverCreation(process, at: time(75)))
+        XCTAssertEqual(reduce(&state, .observerCreationResult(process, observerGeneration: 3, succeeded: true,
+                                                              at: time(76))), .observerReady)
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(77))), .ignored,
+                       "a ready observer is not created twice")
     }
 
     func testSuccessfulObserverCreationResetsFailureBackoff() {
+        var state = AxObserverHealthState()
+        _ = reduce(&state, .processStarted(process))
+        _ = reduce(&state, .beginObserverCreation(process, at: time(0)))
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 1, succeeded: false, at: time(0)))
+        _ = reduce(&state, .beginObserverCreation(process, at: time(25)))
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 2, succeeded: true, at: time(26)))
+        let generation = begin(&state, process, .titleChanged)
+        XCTAssertEqual(complete(&state, process, generation, .titleChanged, .invalidObserver, 27),
+                       .observerRebuildRequired(observerGeneration: 3))
+        XCTAssertEqual(reduce(&state, .observerCreationResult(process, observerGeneration: 3, succeeded: false,
+                                                              at: time(30))), .observerCreationRetry(at: time(55)))
+    }
+
+    func testASubscribedNotificationBecomesACapability() {
         var state = state([process])
-        guard case let .observerCreationStarted(first) = AxObserverHealth.reduce(&state,
-            .beginObserverCreation(process, at: time(0)), policy: policy) else {
-            return XCTFail("creation did not start")
-        }
-        _ = AxObserverHealth.reduce(&state, .observerCreationResult(process,
-            observerGeneration: first, error: .genericFailure, at: time(0)), policy: policy)
-        guard case let .observerCreationStarted(second) = AxObserverHealth.reduce(&state,
-            .beginObserverCreation(process, at: time(25)), policy: policy) else {
-            return XCTFail("creation did not retry")
-        }
-        _ = AxObserverHealth.reduce(&state, .observerCreationResult(process,
-            observerGeneration: second, error: nil, at: time(26)), policy: policy)
-        guard case let .subscriptionStarted(_, generation) = AxObserverHealth.reduce(&state,
-            .beginSubscription(process, .titleChanged)) else { return XCTFail("subscription did not start") }
-        guard case let .observerRebuildRequired(_, replacement) = AxObserverHealth.reduce(&state,
-            .subscriptionResult(process, observerGeneration: generation, .titleChanged,
-                .failed(.invalidObserver), at: time(27)), policy: policy) else {
-            return XCTFail("observer rebuild did not start")
-        }
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .observerCreationResult(process,
-            observerGeneration: replacement, error: .genericFailure, at: time(30)), policy: policy),
-            .observerCreationRetry(at: time(55)))
+        let generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, nil), .capabilitySubscribed)
+        XCTAssertEqual(state.entry(for: process)?.capabilities, [.focusedWindowChanged])
     }
 
-    func testSuccessAndAlreadyRegisteredSubscribeTheirCapability() {
-        for result in [AxSubscriptionResult.success, .alreadyRegistered] {
-            var state = state([process])
-            let generation = begin(&state, process)
-            XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, result, 7),
-                           .capabilitySubscribed(.focusedWindowChanged))
-            XCTAssertEqual(state.entry(for: process)?.capabilities, [.focusedWindowChanged])
-            XCTAssertEqual(state.entry(for: process)?.lifecycle, .healthy)
-        }
-    }
-
-    func testUnsupportedAndNotImplementedAreIndependent() {
-        for result in [AxSubscriptionResult.failed(.notificationUnsupported), .failed(.notImplemented)] {
-            var state = state([process])
-            var generation = begin(&state, process, .focusedWindowChanged)
-            _ = complete(&state, process, generation, .focusedWindowChanged, .success)
-            generation = begin(&state, process, .mainWindowChanged)
-            XCTAssertEqual(complete(&state, process, generation, .mainWindowChanged, result),
-                           .capabilityUnsupported(.mainWindowChanged))
-            XCTAssertEqual(state.entry(for: process)?.notifications[.focusedWindowChanged], .subscribed)
-            XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .unsupported)
-            XCTAssertEqual(state.entry(for: process)?.lifecycle, .healthy)
-        }
+    func testUnsupportedIsPermanentForThatNotificationOnly() {
+        var state = state([process])
+        var generation = begin(&state, process, .focusedWindowChanged)
+        _ = complete(&state, process, generation, .focusedWindowChanged, nil)
+        generation = begin(&state, process, .mainWindowChanged)
+        XCTAssertEqual(complete(&state, process, generation, .mainWindowChanged, .unsupported), .capabilityUnsupported)
+        XCTAssertEqual(state.entry(for: process)?.capabilities, [.focusedWindowChanged])
+        XCTAssertFalse(state.awaitsRecovery, "an unsupported notification is never retried")
+        XCTAssertEqual(reduce(&state, .beginSubscription(process, .mainWindowChanged)), .ignored)
     }
 
     func testCannotCompleteUsesShortExponentialBudgetThenSparseCooldown() {
         var state = state([process])
-        var generation = begin(&state, process)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0),
-                       .retryScheduled(.focusedWindowChanged, at: time(10), sparse: false))
-        XCTAssertEqual(state.entry(for: process)?.lifecycle, .unresponsive)
-        _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(10)), policy: policy)
-        generation = begin(&state, process)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 10),
-                       .retryScheduled(.focusedWindowChanged, at: time(30), sparse: false))
-        _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(30)), policy: policy)
-        generation = begin(&state, process)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 30),
-                       .retryScheduled(.focusedWindowChanged, at: time(55), sparse: true))
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.nextRetry, time(55))
-    }
-
-    /// The sparse tier doubles up to the cooldown and stays there, so an app that starts answering again is
-    /// asked within seconds instead of waiting out a flat cooldown.
-    func testSparseCooldownGrowsToTheCapAndStaysThere() {
-        var state = state([process])
         var at: UInt64 = 0
-        for expected in [10, 30, 55, 105, 205, 305] {
-            let generation = begin(&state, process)
-            XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), at),
-                           .retryScheduled(.focusedWindowChanged, at: time(UInt64(expected)),
-                                           sparse: expected >= 55))
-            at = UInt64(expected)
-            _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(at)), policy: policy)
+        var deadlines = [UInt64]()
+        for _ in 0 ..< 6 {
+            guard let retry = refuse(&state, .focusedWindowChanged, at: at) else { return XCTFail("no retry") }
+            deadlines.append(retry)
+            at = retry
         }
+        XCTAssertEqual(deadlines, [10, 30, 55, 105, 205, 305],
+                       "10, 20 short; then sparse 25, 50, 100 and capped at 100")
     }
 
     func testCannotCompleteBudgetIsIndependentPerCapability() {
         var state = state([process])
-        var generation = begin(&state, process, .focusedWindowChanged)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
-        _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(10)), policy: policy)
-        generation = begin(&state, process, .focusedWindowChanged)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 10)
-        generation = begin(&state, process, .mainWindowChanged)
-        XCTAssertEqual(complete(&state, process, generation, .mainWindowChanged, .failed(.cannotComplete), 10),
-                       .retryScheduled(.mainWindowChanged, at: time(20), sparse: false))
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.capabilityConsecutiveCannotComplete,
-                       [.focusedWindowChanged: 2, .mainWindowChanged: 1])
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.consecutiveCannotComplete, 2)
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.capabilityAttemptCounts,
-                       [.focusedWindowChanged: 2, .mainWindowChanged: 1])
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.attemptCount, 3)
+        _ = refuse(&state, .focusedWindowChanged, at: 0)
+        _ = refuse(&state, .focusedWindowChanged, at: 10)
+        let generation = begin(&state, process, .mainWindowChanged)
+        XCTAssertEqual(complete(&state, process, generation, .mainWindowChanged, .cannotComplete, 30),
+                       .retryScheduled(at: time(40)), "the first refusal of another capability starts at the bottom")
     }
 
     func testSuccessAndCallbackDoNotResetAnotherCapabilityBudget() {
         var state = state([process])
-        var generation = begin(&state, process, .focusedWindowChanged)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
-        _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(10)), policy: policy)
-        generation = begin(&state, process, .mainWindowChanged)
-        _ = complete(&state, process, generation, .mainWindowChanged, .success, 10)
-        _ = AxObserverHealth.reduce(&state, .callback(process, observerGeneration: generation,
-                                                      .mainWindowChanged, at: time(11)), policy: policy)
+        _ = refuse(&state, .focusedWindowChanged, at: 0)
+        var generation = begin(&state, process, .mainWindowChanged)
+        _ = complete(&state, process, generation, .mainWindowChanged, nil, 10)
+        XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .mainWindowChanged)),
+                       .callbackAccepted)
         generation = begin(&state, process, .focusedWindowChanged)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 11),
-                       .retryScheduled(.focusedWindowChanged, at: time(31), sparse: false))
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.capabilityConsecutiveCannotComplete,
-                       [.focusedWindowChanged: 2])
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .cannotComplete, 11),
+                       .retryScheduled(at: time(31)))
     }
 
-    func testCooldownDoesNotBecomeHealthyAndCanRetryIndefinitely() {
+    /// Every trigger, the per-capability timer included, goes through `.recover`, which only releases what
+    /// has expired. The capability keeps its tier, so the next refusal backs off further.
+    func testRecoveryReleasesOnlyAnExpiredCooldown() {
         var state = state([process])
         let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
-        XCTAssertEqual(
-            AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(9)), policy: policy),
-            .ignored(.cooldown)
-        )
-        XCTAssertEqual(state.entry(for: process)?.lifecycle, .unresponsive)
-        XCTAssertEqual(
-            AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(10)), policy: policy),
-            .recoveryStarted(.recoveryTick)
-        )
-        XCTAssertEqual(state.entry(for: process)?.lifecycle, .recovering)
+        _ = complete(&state, process, generation, .focusedWindowChanged, .cannotComplete, 0)
+        XCTAssertEqual(reduce(&state, .recover(process, at: time(9))), .ignored)
+        XCTAssertEqual(reduce(&state, .beginSubscription(process, .focusedWindowChanged)), .ignored,
+                       "a capability in cooldown cannot be attempted before it is released")
+        XCTAssertEqual(reduce(&state, .recover(process, at: time(10))), .recoveryStarted)
         XCTAssertEqual(state.entry(for: process)?.notifications[.focusedWindowChanged], .unattempted)
+        XCTAssertEqual(reduce(&state, .recover(process, at: time(11))), .ignored, "nothing left to release")
     }
 
     /// Nothing in cooldown, nothing to tick for: a healthy machine schedules no recovery wake-up at all.
     func testRecoveryTickIsOwedOnlyWhileSomethingWaitsOutACooldown() {
-        var state = state([process, other])
+        var state = state([process])
         XCTAssertFalse(state.awaitsRecovery)
         let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
+        _ = complete(&state, process, generation, .focusedWindowChanged, .cannotComplete, 0)
         XCTAssertTrue(state.awaitsRecovery)
-        _ = AxObserverHealth.reduce(&state, .cooldownElapsed(process, at: time(10)), policy: policy)
+        _ = reduce(&state, .recover(process, at: time(10)))
         XCTAssertFalse(state.awaitsRecovery)
-        guard case let .observerCreationStarted(creation) = AxObserverHealth.reduce(&state,
-            .beginObserverCreation(other, at: time(0)), policy: policy) else { return XCTFail("creation did not start") }
-        _ = AxObserverHealth.reduce(&state, .observerCreationResult(other, observerGeneration: creation,
-            error: .genericFailure, at: time(0)), policy: policy)
-        XCTAssertTrue(state.awaitsRecovery)
+        _ = reduce(&state, .processStarted(other))
+        _ = reduce(&state, .beginObserverCreation(other, at: time(0)))
+        _ = reduce(&state, .observerCreationResult(other, observerGeneration: 1, succeeded: false, at: time(0)))
+        XCTAssertTrue(state.awaitsRecovery, "a failed observer creation waits out a cooldown too")
     }
 
-    func testEveryBoundedRecoveryTriggerTransitionsWhenPermitted() {
-        let triggers: [AxRecoveryTrigger] = [.processBecameFrontmost, .wake, .unlock, .recoveryTick]
-        for trigger in triggers {
-            var state = state([process])
-            let generation = begin(&state, process)
-            _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
-            XCTAssertEqual(AxObserverHealth.reduce(&state, .recoveryTriggered(process, trigger, at: time(10)),
-                                                   policy: policy), .recoveryStarted(trigger))
-            XCTAssertEqual(state.entry(for: process)?.lifecycle, .recovering)
-        }
+    func testInvalidObserverRebuildsAndRejectsTheOldGeneration() {
+        var state = state([process])
+        var generation = begin(&state, process, .mainWindowChanged)
+        _ = complete(&state, process, generation, .mainWindowChanged, .unsupported)
+        generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver),
+                       .observerRebuildRequired(observerGeneration: 2))
+        XCTAssertEqual(state.entry(for: process)?.notifications[.focusedWindowChanged], .unattempted)
+        XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .unsupported,
+                       "a rebuild keeps what it already learned is unsupported")
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, nil), .ignored)
+        XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .focusedWindowChanged)),
+                       .ignored)
+        XCTAssertEqual(reduce(&state, .observerCreationResult(process, observerGeneration: 2, succeeded: true,
+                                                              at: time(1))), .observerReady)
     }
 
-    func testSuccessfulAxCallBypassesCooldownWithoutResettingCapabilityBudget() {
+    func testOtherFailuresGoStraightToTheSparseCooldown() {
         var state = state([process])
         let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.cannotComplete), 0)
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .recoveryTriggered(process, .otherAxCallSucceeded,
-                                                                          at: time(1)), policy: policy),
-                       .recoveryStarted(.otherAxCallSucceeded))
-        XCTAssertEqual(state.entry(for: process)?.diagnostics.capabilityConsecutiveCannotComplete,
-                       [.focusedWindowChanged: 1])
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failure, 5),
+                       .retryScheduled(at: time(105)))
     }
 
-    func testInvalidElementAndObserverRebuildAndRejectOldGeneration() {
-        for result in [AxSubscriptionResult.failed(.invalidUIElement), .failed(.invalidObserver)] {
-            var state = state([process])
-            let generation = begin(&state, process)
-            XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, result),
-                           .observerRebuildRequired(cancelledGeneration: 1, replacementGeneration: 2))
-            XCTAssertEqual(state.entry(for: process)?.lifecycle, .recovering)
-            XCTAssertEqual(state.entry(for: process)?.notifications[.focusedWindowChanged], .unattempted)
-            XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .success),
-                           .ignored(.staleObserverGeneration))
-        }
-    }
-
-    func testInvalidArgumentAndGenericFailureUseSparseDegradedCooldown() {
-        for result in [AxSubscriptionResult.failed(.invalidArgument), .failed(.genericFailure)] {
-            var state = state([process])
-            let generation = begin(&state, process)
-            XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, result, 5),
-                           .retryScheduled(.focusedWindowChanged, at: time(105), sparse: true))
-            XCTAssertEqual(state.entry(for: process)?.lifecycle, .degraded)
-        }
-    }
-
-    func testApiDisabledGatesEveryPidUntilGlobalRecovery() {
-        var state = state([process, other])
-        let generation = begin(&state, process)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failed(.apiDisabled)),
-                       .globalPermissionFailed)
-        XCTAssertTrue(state.hasGlobalPermissionFailure)
-        XCTAssertEqual(state.entry(for: other)?.lifecycle, .globalPermissionFailure)
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .beginSubscription(other, .mainWindowChanged),
-                                               policy: policy), .ignored(.globalPermissionFailure))
-        XCTAssertEqual(
-            AxObserverHealth.reduce(&state, .globalPermissionRestored(at: time(20)), policy: policy),
-            .globalRecoveryStarted([process, other])
-        )
-        XCTAssertFalse(state.hasGlobalPermissionFailure)
-        XCTAssertEqual(state.entry(for: process)?.observer, .absent)
-        XCTAssertEqual(AxObserverHealth.reduce(&state,
-            .beginObserverCreation(process, at: time(20)), policy: policy),
-            .observerCreationStarted(observerGeneration: 2))
-        XCTAssertEqual(state.entry(for: other)?.lifecycle, .recovering)
-    }
-
-    func testProcessStartedDuringGlobalPermissionFailureJoinsGateAndRecovers() {
+    func testCallbackIsAcceptedOnlyForASubscribedCapability() {
         var state = state([process])
-        let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.apiDisabled))
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .processStarted(other), policy: policy),
-                       .processRegistered(other))
-        XCTAssertEqual(state.entry(for: other)?.lifecycle, .globalPermissionFailure)
-        XCTAssertEqual(state.entry(for: other)?.diagnostics.lastError, .apiDisabled)
-        XCTAssertEqual(
-            AxObserverHealth.reduce(&state, .globalPermissionRestored(at: time(20)), policy: policy),
-            .globalRecoveryStarted([process, other])
-        )
-        XCTAssertEqual(state.entry(for: other)?.lifecycle, .recovering)
-        XCTAssertEqual(begin(&state, other), 1)
-    }
-
-    func testProcessReplacementDuringGlobalPermissionFailureJoinsGateAndRecovers() {
-        var state = state([process])
-        let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .failed(.apiDisabled))
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .processStarted(replacement), policy: policy),
-                       .processGenerationReplaced(process, cancelledObserverGeneration: generation))
-        XCTAssertEqual(state.entry(for: replacement)?.lifecycle, .globalPermissionFailure)
-        XCTAssertEqual(state.entry(for: replacement)?.diagnostics.lastError, .apiDisabled)
-        _ = AxObserverHealth.reduce(&state, .globalPermissionRestored(at: time(20)), policy: policy)
-        XCTAssertEqual(state.entry(for: replacement)?.lifecycle, .recovering)
-        XCTAssertEqual(begin(&state, replacement), 1)
-    }
-
-    func testCallbackRecordsLivenessWithoutRepairingOtherCapability() {
-        var state = state([process])
-        var generation = begin(&state, process, .focusedWindowChanged)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .success)
-        generation = begin(&state, process, .mainWindowChanged)
-        _ = complete(&state, process, generation, .mainWindowChanged, .failed(.genericFailure))
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .callback(process, observerGeneration: generation,
-                                                                 .focusedWindowChanged, at: time(9)),
-                                               policy: policy),
-                       .callbackAccepted(.focusedWindowChanged))
-        XCTAssertEqual(state.entry(for: process)?.lifecycle, .degraded)
-        XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .cooldown(until: time(100)))
+        let generation = begin(&state, process, .mainWindowChanged)
+        _ = complete(&state, process, generation, .mainWindowChanged, .failure)
+        XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .mainWindowChanged)),
+                       .ignored)
+        XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .cooldown(until: time(100)),
+                       "a delivery on another capability does not repair this one")
     }
 
     func testPidGenerationReplacementKeepsOneFreshObserverState() {
         var state = state([process])
-        _ = begin(&state, process)
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .processStarted(replacement), policy: policy),
-                       .processGenerationReplaced(process, cancelledObserverGeneration: 1))
+        let generation = begin(&state, process)
+        XCTAssertEqual(reduce(&state, .processStarted(process)), .duplicateProcess)
+        XCTAssertEqual(reduce(&state, .processStarted(replacement)), .processGenerationReplaced(process))
         XCTAssertEqual(state.entries.count, 1)
         XCTAssertNil(state.entry(for: process))
-        XCTAssertEqual(state.entry(for: replacement)?.diagnostics, AxObserverDiagnostics())
-        XCTAssertEqual(complete(&state, process, 1, .focusedWindowChanged, .success),
-                       .ignored(.staleProcessGeneration))
+        XCTAssertEqual(state.entry(for: replacement), AxProcessObserverHealth(process: replacement))
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, nil), .ignored)
     }
 
     func testTeardownCancelsGenerationAndLateWorkCannotReachPidReuse() {
         var state = state([process])
         let generation = begin(&state, process)
-        XCTAssertEqual(AxObserverHealth.reduce(&state, .teardown(process), policy: policy),
-                       .tornDown(cancelledObserverGeneration: generation))
+        XCTAssertEqual(reduce(&state, .teardown(replacement)), .ignored, "teardown is generation-checked")
+        XCTAssertEqual(reduce(&state, .teardown(process)), .tornDown)
         XCTAssertTrue(state.entries.isEmpty)
-        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .success),
-                       .ignored(.unknownProcess))
-        _ = AxObserverHealth.reduce(&state, .processStarted(replacement), policy: policy)
-        XCTAssertEqual(state.entry(for: replacement)?.diagnostics.observerGeneration, 0)
-        XCTAssertEqual(
-            state.entry(for: replacement)?.notifications.values.filter { $0 == .unattempted }.count,
-            AxNotificationCapability.allCases.count
-        )
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, nil), .ignored)
+        _ = reduce(&state, .processStarted(replacement))
+        XCTAssertEqual(state.entry(for: replacement), AxProcessObserverHealth(process: replacement))
     }
 
     /// **The subscription surface stays narrow.** Broad AX subscriptions are what harmed JetBrains-derived
-    /// apps, LibreOffice and MATLAB, so the set this provider DEPENDS on is enumerated here and anything
-    /// else has to be optional and off by default. A new capability that is neither fails here, which is
-    /// the point.
+    /// apps, LibreOffice and MATLAB, so the set every app gets subscribed to is enumerated here. A new
+    /// capability fails here, which is the point.
     ///
-    /// Three have been added deliberately, and every one of them REPLACES work the app was already doing
-    /// rather than widening the surface. `titleChanged` replaces AX reads made against every app on every
+    /// Three of the five REPLACE work AltTab would otherwise do rather than widening the surface. `titleChanged` replaces AX reads made against every app on every
     /// order event. `elementDestroyed` is the only prompt signal for a close while minimized, app-hidden, on
     /// another Space or as a background tab, and its matching order-out consumes the one duplicate probe.
     /// `windowCreated` carries a live element and its tab group while WindowServer remains the primary
     /// physical discovery trigger. All three are window-level notifications, not element-level streams.
     /// `focusedUIElementChanged` is the one that must never appear here.
     func testCapabilitySurfaceHasOnlyNarrowCoreNotifications() {
-        let core = Set(AxNotificationCapability.allCases.filter { $0.isEnabled })
+        let core = Set(AxNotificationCapability.allCases)
         XCTAssertEqual(core, [.focusedWindowChanged, .mainWindowChanged, .titleChanged,
                               .windowCreated, .elementDestroyed],
                        "a capability was added to the set every app gets subscribed to")
-        XCTAssertFalse(AxNotificationCapability.focusedTabProbeEnabled,
-                       "the focused-tab probe is a measurement and must stay off by default")
     }
 
-
-    // MARK: the optional focused-tab probe
-
-    /// **An app refusing an optional notification is not an unhealthy app.** The probe registers a private
-    /// notification on every process; most will not support it, and treating that as a provider failure would
-    /// quarantine half the machine over a measurement nothing depends on.
-    func testUnsupportedOptionalCapabilityLeavesTheProviderHealthy() {
-        var s = state([process])
-        for capability in [AxNotificationCapability.focusedWindowChanged, .mainWindowChanged] {
-            _ = AxObserverHealth.reduce(&s, .beginSubscription(process, capability), policy: policy)
-            _ = AxObserverHealth.reduce(&s, .subscriptionResult(process, observerGeneration: 1, capability,
-                                                                .success, at: time(1)), policy: policy)
-        }
-        _ = AxObserverHealth.reduce(&s, .beginSubscription(process, .focusedTabChanged), policy: policy)
-        _ = AxObserverHealth.reduce(&s, .subscriptionResult(process, observerGeneration: 1, .focusedTabChanged,
-                                                            .failed(.notificationUnsupported), at: time(2)),
-                                    policy: policy)
-        XCTAssertEqual(s.entry(for: process)?.lifecycle, .healthy)
-        XCTAssertEqual(s.entry(for: process)?.notifications[.focusedTabChanged], .unsupported)
-        XCTAssertTrue(s.entry(for: process)!.capabilities.contains(.focusedWindowChanged))
-    }
 
     func testDestroyDeliveryOnlySuppressesTheMatchingWindowsNextProbe() {
         var correlation = AxDestroyCorrelation()

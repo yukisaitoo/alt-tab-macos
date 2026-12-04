@@ -1,11 +1,13 @@
 import Cocoa
 
-/// The per-app window panel's content: one tile per window placed by `TileGridLayout`. Each tile names the app
+/// The per-app window panel's content: one tile per window that fits, placed by `TileGridLayout`, then a "+N more"
+/// label for the rest. Each tile names the app
 /// the way a switcher tile does, so there is no header.
 final class AppWindowsView: NSView {
-    private let effectView = makeEffectView(for: requiredEffectViewKind())
+    private let effectView = makeEffectView()
     private let content = FlippedView(frame: .zero)
     private var tiles = [AppWindowTile]()
+    private let overflowLabel = makeOverflowLabel()
     var onFocus: (() -> Void)?
 
     init() {
@@ -17,24 +19,26 @@ final class AppWindowsView: NSView {
         addSubview(effectView)
         content.autoresizingMask = [.width, .height]
         effectView.hostView.addSubview(content)
+        content.addSubview(overflowLabel)
     }
 
     required init?(coder: NSCoder) {
         fatalError("Class only supports programmatic initialization")
     }
 
-    /// Lays out the header and one tile per window, and returns the size the panel should take.
-    func update(_ application: Application, _ windows: [Window], widthMax: CGFloat) -> NSSize {
+    /// Lays out one tile per window that fits, plus the overflow label, and returns the size the panel should take
+    /// and how many windows it shows (the first ones of `windows`).
+    func update(_ application: Application, _ windows: [Window], widthMax: CGFloat, heightMax: CGFloat) -> (size: NSSize, shownCount: Int) {
         let thumbnailSizes = windows.map { AppWindowsPanelLayout.thumbnailSize(windowSize: $0.size) }
         let widths = thumbnailSizes.map { AppWindowsPanelLayout.tileWidth(thumbnailWidth: $0.width) }
-        let grid = TileGridLayout.compute(TileGridLayout.Input(widths: widths, tileHeight: AppWindowsPanelLayout.tileHeight,
-            widthMax: widthMax, padding: AppWindowsPanelLayout.gridPadding))
-        updateTiles(windows, application, widths, thumbnailSizes, grid)
-        let size = NSSize(width: max(grid.maxX, AppWindowsPanelLayout.minPanelWidth), height: grid.maxY)
+        let grid = AppWindowsPanelLayout.grid(widths: widths, widthMax: widthMax, heightMax: heightMax)
+        updateTiles(Array(windows.prefix(grid.shownCount)), application, widths, thumbnailSizes, grid.layout)
+        updateOverflowLabel(grid)
+        let size = NSSize(width: max(grid.layout.maxX, AppWindowsPanelLayout.minPanelWidth), height: grid.layout.maxY)
         frame.size = size
         effectView.frame = bounds
         content.frame = NSRect(origin: .zero, size: size)
-        return size
+        return (size, grid.shownCount)
     }
 
     func releaseImages() {
@@ -52,6 +56,24 @@ final class AppWindowsView: NSView {
             tile.update(windows[i], application, width: widths[i], thumbnailSize: thumbnailSizes[i])
             tile.frame.origin = NSPoint(x: grid.origins[i].x, y: grid.origins[i].y)
         }
+    }
+
+    private func updateOverflowLabel(_ grid: AppWindowsPanelLayout.Grid) {
+        overflowLabel.isHidden = grid.hiddenCount == 0
+        guard grid.hiddenCount > 0, let origin = grid.layout.origins.last else { return }
+        overflowLabel.stringValue = String.localizedStringWithFormat(NSLocalizedString("+%d more", comment: "Dock preview: windows that didn't fit"), grid.hiddenCount)
+        let height = overflowLabel.fittingSize.height
+        overflowLabel.frame = NSRect(x: origin.x, y: origin.y + (AppWindowsPanelLayout.tileHeight - height) / 2,
+            width: AppWindowsPanelLayout.overflowTileWidth, height: height)
+    }
+
+    private static func makeOverflowLabel() -> NSTextField {
+        let label = NSTextField(labelWithString: "")
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.isHidden = true
+        return label
     }
 
     private func addTile() {

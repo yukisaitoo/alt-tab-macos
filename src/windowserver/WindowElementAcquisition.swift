@@ -1,17 +1,25 @@
 import Cocoa
 
-/// Impure executor for `WindowAcquisitionPolicy`: resolve an `AXUIElement` for a WindowServer-discovered wid.
-/// There is no wid->element API (RE-confirmed: the AX↔wid bridge is one-directional), so this enumerates the
-/// owning app's window elements and matches by wid — one batched attribute read
-/// (`windowsIncludingKeyAndMain`) covers the current Space plus the app's key/main window whatever Space that
-/// is on, and the remote-token brute-force covers the rest. The inventory batches all requested wids of one
-/// process through both reads; event paths can still ask for one. Mach IPC; call off the main thread. No
-/// Specs/Tests triad (impure — verified at runtime). See README.md.
+/// Resolve an `AXUIElement` for a WindowServer-discovered wid. SLS discovery yields wids cheaply, but
+/// subrole/title/tabs and the raise/minimize/close/fullscreen actions still need an AX element, and there is
+/// no wid->element API (RE-confirmed: the AX↔wid bridge is one-directional), so this enumerates the owning
+/// app's window elements and matches by wid — one batched attribute read (`windowsIncludingKeyAndMain`)
+/// covers the current Space plus the app's key/main window whatever Space that is on, and the remote-token
+/// brute-force covers the rest. The inventory batches all requested wids of one process through both reads;
+/// event paths can still ask for one. Mach IPC; call off the main thread. Impure, so verified at runtime
+/// rather than by a triad. See README.md.
 enum WindowElementAcquisition {
+    enum Route: Equatable {
+        /// cheap: one batched read of the app's published windows, matched by wid
+        case currentSpaceViaApplicationWindows
+        /// `_AXUIElementCreateWithRemoteToken` enumeration, targeted and cached
+        case otherSpaceViaBruteForce
+    }
+
     /// **"Not found" and "could not ask" are different answers**, and one caller condemns a window on the
-    /// first (`Applications.removeIfClosedAfterOrderOut`). Collapsing them into `nil` meant a busy app that
-    /// failed to answer `kAXWindows` looked exactly like an app reporting the window gone, so a live window
-    /// was removed from the switcher — the same mistake as reading a failed attribute read as "no role".
+    /// first (`Applications.removeIfClosedAfterOrderOut`). Collapsed into `nil`, a busy app that fails to
+    /// answer `kAXWindows` would look exactly like an app reporting the window gone, and a live window would
+    /// be removed from the switcher.
     enum Outcome: Equatable {
         /// the app listed its windows and this wid is among them
         case found(AXUIElement)
@@ -29,7 +37,7 @@ enum WindowElementAcquisition {
     /// and tags: a repeatedly-unresolved surface is triaged by what it IS, and those two fields separate
     /// desktop furniture from a window the sweep is failing to reach.
     static func elements(for rows: [WsRawWindow], pid: pid_t,
-                         route: WindowAcquisitionPolicy.Route) -> [CGWindowID: AXUIElement] {
+                         route: Route) -> [CGWindowID: AXUIElement] {
         let wids = Set(rows.map { $0.wid })
         guard !wids.isEmpty else { return [:] }
         let app = AXUIElementCreateApplication(pid)
@@ -55,12 +63,12 @@ enum WindowElementAcquisition {
         return found
     }
 
-    static func element(for wid: CGWindowID, pid: pid_t, route: WindowAcquisitionPolicy.Route) -> AXUIElement? {
+    static func element(for wid: CGWindowID, pid: pid_t, route: Route) -> AXUIElement? {
         if case let .found(element) = outcome(for: wid, pid: pid, route: route) { return element }
         return nil
     }
 
-    static func outcome(for wid: CGWindowID, pid: pid_t, route: WindowAcquisitionPolicy.Route) -> Outcome {
+    static func outcome(for wid: CGWindowID, pid: pid_t, route: Route) -> Outcome {
         let app = AXUIElementCreateApplication(pid)
         // The app's own answer first: one batched read resolves the wid with no brute-force — the common case,
         // since most newly-discovered windows are on the active Space. The own-process read is routed to main

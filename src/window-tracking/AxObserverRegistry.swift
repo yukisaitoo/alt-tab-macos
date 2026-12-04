@@ -12,7 +12,7 @@ import ApplicationServices
 /// edge may prompt discovery or reconciliation, but WindowServer evidence still admits and physically retires
 /// surfaces. An AX failure must not remove a window, block another process, or delay the first frame.
 ///
-/// Results feed `AttentionDriver`, which is what turns them into a window order, and telemetry.
+/// Results feed `AttentionDriver`, which is what turns them into a window order.
 ///
 /// Threading: `observers` and `health` belong to `BackgroundWork.axSemanticsThread` and are only touched
 /// there. Callbacks arrive on that thread and hand any IPC to `AXCallScheduler`, so a wedged app stalls its
@@ -31,44 +31,12 @@ class AxObserverRegistry {
 
     private static let destroyCorrelations = ConcurrentMap<pid_t, AxDestroyCorrelation>()
 
-    #if DEBUG
-    /// **Pids whose `elementDestroyed` deliveries are dropped on arrival**, so the app looks to the rest of
-    /// AltTab exactly like one whose accessibility implementation accepted the subscription and never posts:
-    /// the capability never turns on, and every close falls back to the WindowServer's order-out probe.
-    ///
-    /// It exists because that app is not otherwise reproducible. AppKit posts a window's destroy from the
-    /// window's own deallocation, so an AppKit process cannot both destroy a window (leaving a dead element
-    /// and an absence from `kAXWindows`, which is what the fallback reads) and stay silent about it. The
-    /// implementations that CAN are the hand-rolled ones — Chromium, Electron, Qt, the JVM toolkits — and
-    /// none of them can be stood up on demand. Injecting the silence here reproduces the one thing that
-    /// matters, at the exact boundary where it would really happen: everything downstream of the missing
-    /// callback is the ordinary production path, unmocked.
-    private static let mutedDestroyPids = ConcurrentMap<pid_t, Bool>()
-
-    /// Replace the muted set (empty clears it). Debug switch; nothing in normal operation calls this.
-    ///
-    /// Muting also forgets every unconsumed correlation. Otherwise an AX destroy delivered just before the
-    /// debug switch was enabled could still exempt its later WindowServer order-out from the fallback probe.
-    static func muteDestroys(pids: Set<pid_t>) {
-        mutedDestroyPids.withLock { map in
-            map.removeAll()
-            for pid in pids { map[pid] = true }
-        }
-        destroyCorrelations.withLock { map in pids.forEach { map[$0] = nil } }
-    }
-
-    static func destroysAreMuted(_ pid: pid_t) -> Bool {
-        mutedDestroyPids.withLock { $0[pid] != nil }
-    }
-    #endif
-
     /// **The join `AXUIElementDestroyed` needs.** Its element is dead by callback time, so it cannot be asked
     /// its wid — but `CFEqual` recognises it against the element AltTab cached for the window when it was
     /// discovered, locally, in ~30ns and with no IPC. Mirrored off `Window.axUiElement`, which is main-owned,
     /// because the callback arrives on the AX thread.
-    ///
-    /// An entry going missing costs nothing but the signal: an unmatched destroy is dropped, and removal
-    /// falls back to the WindowServer's order-out exactly as before.
+    /// An entry going missing costs only the signal: an unmatched destroy is dropped, and removal falls back
+    /// to the WindowServer's order-out.
     private static let trackedElements = ConcurrentMap<pid_t, [CGWindowID: AXUIElement]>()
 
     /// Whether this app pushes its title changes, so a title-only AX read for one of its windows is work
@@ -190,12 +158,11 @@ class AxObserverRegistry {
 
     private func recoverOnAxThread(_ pid: pid_t, _ trigger: AxRecoveryTrigger) {
         guard let process = health.entries[pid]?.process else { return }
-        guard let entry = observers[pid] else { return startObserverCreation(process) }
-        let decision = AxObserverHealth.reduce(&health,
-            .recoveryTriggered(entry.process, trigger, at: Self.now()))
-        guard case .recoveryStarted = decision else { return }
-        subscribeAll(entry.process)
-        publishHealth(entry.process)
+        guard observers[pid] != nil else { return startObserverCreation(process) }
+        guard AxObserverHealth.reduce(&health, .recover(process, at: Self.now())) == .recoveryStarted else { return }
+        Logger.debug { "axobs pid=\(pid) recovering (\(trigger))" }
+        subscribeAll(process)
+        publishHealth(process)
     }
 
     /// **The sparse recovery tick.** Every other trigger needs something to happen — an activation, a wake,
@@ -224,28 +191,11 @@ class AxObserverRegistry {
     /// is not listening.
     private static let recoveryTickInterval: Double = 30
 
-    /// Every process at once, for a system-wide event. Cheap: `recoveryTriggered` refuses anything already
-    /// healthy, so a wake costs one pass over the table and a subscription attempt only where one is owed.
+    /// Every process at once, for a system-wide event. Cheap: `.recover` refuses anything not in an expired
+    /// cooldown, so a wake costs one pass over the table and a subscription attempt only where one is owed.
     func recoverAll(_ trigger: AxRecoveryTrigger) {
         onAxThread {
-            if self.health.hasGlobalPermissionFailure, AXIsProcessTrusted() {
-                self.restoreGlobalPermission()
-                return
-            }
             for pid in self.health.entries.keys { self.recoverOnAxThread(pid, trigger) }
-        }
-    }
-
-    func accessibilityPermissionRestored() {
-        onAxThread { self.restoreGlobalPermission() }
-    }
-
-    private func restoreGlobalPermission() {
-        let decision = AxObserverHealth.reduce(&health, .globalPermissionRestored(at: Self.now()))
-        guard case let .globalRecoveryStarted(processes) = decision else { return }
-        for process in processes {
-            releaseObserver(process.pid)
-            startObserverCreation(process)
         }
     }
 
@@ -253,11 +203,11 @@ class AxObserverRegistry {
 
     private func register(_ process: ProcessGeneration) {
         let decision = AxObserverHealth.reduce(&health, .processStarted(process))
-        if case let .processGenerationReplaced(previous, _) = decision {
+        if case let .processGenerationReplaced(previous) = decision {
             releaseObserver(previous.pid)
             Self.forgetTrackedElements(pid: previous.pid)
         }
-        guard decision != .ignored(.duplicateProcess) else { return }
+        guard decision != .duplicateProcess else { return }
         startObserverCreation(process)
     }
 
@@ -268,15 +218,11 @@ class AxObserverRegistry {
     }
 
     private func createObserver(_ process: ProcessGeneration, generation: UInt64) {
-        let made = makeObserver(process, generation: generation)
+        let entry = makeObserver(process, generation: generation)
         let decision = AxObserverHealth.reduce(&health, .observerCreationResult(process,
-            observerGeneration: generation, error: made.error, at: Self.now()))
-        guard let entry = made.entry, case .observerReady = decision else {
+            observerGeneration: generation, succeeded: entry != nil, at: Self.now()))
+        guard let entry, decision == .observerReady else {
             if case let .observerCreationRetry(at) = decision { scheduleObserverCreationRetry(process, at) }
-            if case .globalPermissionFailed = decision {
-                Logger.debug { "ax provider: accessibility API disabled" }
-                for pid in Array(observers.keys) { releaseObserver(pid) }
-            }
             publishHealth(process)
             return
         }
@@ -288,17 +234,11 @@ class AxObserverRegistry {
 
     /// The observer is checked, never force-unwrapped: `AXObserverCreate` does return nil, for a process
     /// that is already gone.
-    private func makeObserver(_ process: ProcessGeneration, generation: UInt64)
-        -> (entry: ObserverEntry?, error: AxObserverError?) {
+    private func makeObserver(_ process: ProcessGeneration, generation: UInt64) -> ObserverEntry? {
         var observer: AXObserver?
-        let result = AXObserverCreate(process.pid, Self.callback, &observer)
-        guard result == .success, let observer else {
-            let error = Self.error(from: result)
-            TrackingTelemetryRecorder.axProviderFailed(process, error)
-            return (nil, error)
-        }
-        return (ObserverEntry(process: process, observer: observer,
-            element: AXUIElementCreateApplication(process.pid), observerGeneration: generation), nil)
+        guard AXObserverCreate(process.pid, Self.callback, &observer) == .success, let observer else { return nil }
+        return ObserverEntry(process: process, observer: observer,
+            element: AXUIElementCreateApplication(process.pid), observerGeneration: generation)
     }
 
     private func scheduleObserverCreationRetry(_ process: ProcessGeneration,
@@ -311,8 +251,7 @@ class AxObserverRegistry {
     }
 
     /// **`.commonModes`, and installed exactly once.** A source added in the default mode alone stops
-    /// delivering while a scroll or a menu tracking loop is up, which is how notifications used to disappear
-    /// mid-gesture.
+    /// delivering while a scroll or a menu tracking loop is up.
     private func installSource(_ entry: ObserverEntry) {
         guard !entry.sourceInstalled, let runLoop = BackgroundWork.axSemanticsThread?.runLoop else { return }
         CFRunLoopAddSource(runLoop, AXObserverGetRunLoopSource(entry.observer), .commonModes)
@@ -320,43 +259,43 @@ class AxObserverRegistry {
     }
 
     /// Deliberately narrow. `kAXFocusedUIElementChanged` is NOT here and must never be: subscribing to it
-    /// harmed JetBrains-derived apps, LibreOffice and MATLAB, and it was removed for that reason.
+    /// harmed JetBrains-derived apps, LibreOffice and MATLAB.
     private func subscribeAll(_ process: ProcessGeneration) {
-        for capability in AxNotificationCapability.allCases where capability.isEnabled {
+        for capability in AxNotificationCapability.allCases {
             subscribe(process, capability)
         }
     }
 
     private func subscribe(_ process: ProcessGeneration, _ capability: AxNotificationCapability) {
         let begun = AxObserverHealth.reduce(&health, .beginSubscription(process, capability))
-        guard case let .subscriptionStarted(_, observerGeneration) = begun,
+        guard case let .subscriptionStarted(observerGeneration) = begun,
               let entry = observers[process.pid], entry.process == process else { return }
         let refcon = Self.packRefcon(pid: process.pid, observerGeneration: observerGeneration)
-        AXCallScheduler.shared.schedule(key: "axobs-\(process.pid)-\(capability.telemetryName)",
+        AXCallScheduler.shared.schedule(key: "axobs-\(process.pid)-\(capability.logName)",
                                         context: "axSemantics", pid: process.pid) {
             let result = entry.element.addNotification(entry.observer, capability.notificationName, refcon)
             if result != .success && result != .notificationAlreadyRegistered {
-                Logger.debug { "axobs pid=\(process.pid) \(capability.telemetryName) refused \(result.rawValue)" }
+                Logger.debug { "axobs pid=\(process.pid) \(capability.logName) refused \(result.rawValue)" }
             }
             self.onAxThread {
-                self.applySubscriptionResult(process, observerGeneration, capability, Self.result(from: result))
+                self.applySubscriptionResult(process, observerGeneration, capability, Self.error(from: result))
             }
         }
     }
 
     private func applySubscriptionResult(_ process: ProcessGeneration, _ observerGeneration: UInt64,
                                          _ capability: AxNotificationCapability,
-                                         _ result: AxSubscriptionResult) {
+                                         _ error: AxObserverError?) {
         let hadNothing = health.entry(for: process)?.capabilities.isEmpty ?? true
         let decision = AxObserverHealth.reduce(&health, .subscriptionResult(process,
-            observerGeneration: observerGeneration, capability, result, at: Self.now()))
+            observerGeneration: observerGeneration, capability, error: error, at: Self.now()))
         publishHealth(process)
         // **Rescan when an app STARTS ANSWERING, not when we ask it to.** An app that is permanently silent
         // is asked again on every sparse retry, and firing a whole-machine rescan per attempt cost 903 of
         // them in 55 minutes of ordinary use — measured, with six such apps on the machine. A rescan is only
         // owed when a process that had no working subscriptions gains one: that is the moment its windows
         // may be acquirable at last.
-        if hadNothing, case .capabilitySubscribed = decision {
+        if hadNothing, decision == .capabilitySubscribed {
             DispatchQueue.main.async {
                 // The rescan is owed a fresh surface budget or it cannot act on what this moment just
                 // taught it: the inventory sweep's give-up is keyed to the app's window set, so the
@@ -367,29 +306,23 @@ class AxObserverRegistry {
             }
         }
         switch decision {
-        case let .retryScheduled(_, at, _): scheduleRetry(process, at)
-        case .observerRebuildRequired: rebuild(process)
-        case .globalPermissionFailed:
-            Logger.debug { "ax provider: accessibility API disabled" }
-            for pid in Array(observers.keys) { releaseObserver(pid) }
+        case let .retryScheduled(at): scheduleRetry(process, at)
+        case let .observerRebuildRequired(generation): rebuild(process, generation)
         default: break
         }
     }
 
-    /// The retry budget lives in the pure policy; this only obeys the deadline it returned. The old
-    /// implementation retried every 10ms forever, which is the failure this separation exists to prevent.
+    /// The retry budget lives in the pure policy; this only obeys the deadline it returned.
     ///
     /// **The cooldown has to be RELEASED before another attempt is possible.** A capability sitting in
-    /// `.cooldown` refuses `beginSubscription`, so calling `subscribe` straight from here did nothing at all
-    /// and the only thing retrying anything was the sparse tick — which is why a wedged app that started
-    /// answering again took up to a tick plus a cooldown to come back.
+    /// `.cooldown` refuses `beginSubscription`, so this goes through `.recover` rather than calling
+    /// `subscribe` directly.
     private func scheduleRetry(_ process: ProcessGeneration, _ deadline: MonotonicTimestamp) {
         armRecoveryTickIfNeeded()
         let delay = Self.delay(until: deadline)
         BackgroundWork.axSemanticsThread?.asyncAfter(max(delay, 0)) {
-            guard self.health.entry(for: process) != nil else { return }
-            let decision = AxObserverHealth.reduce(&self.health, .cooldownElapsed(process, at: Self.now()))
-            guard case .recoveryStarted = decision else { return }
+            guard AxObserverHealth.reduce(&self.health, .recover(process, at: Self.now())) == .recoveryStarted
+            else { return }
             self.subscribeAll(process)
             self.publishHealth(process)
         }
@@ -397,9 +330,8 @@ class AxObserverRegistry {
 
     /// An element that outlived its window (Electron and Zoom replace one without sending a destroy) makes
     /// every later call return `.invalidUIElement`. The cure is a new observer generation, not a retry.
-    private func rebuild(_ process: ProcessGeneration) {
+    private func rebuild(_ process: ProcessGeneration, _ generation: UInt64) {
         releaseObserver(process.pid)
-        let generation = health.entry(for: process)?.diagnostics.observerGeneration ?? 1
         createObserver(process, generation: generation)
     }
 
@@ -441,15 +373,9 @@ class AxObserverRegistry {
                         _ element: AXUIElement) {
         guard let entry = observers[pid], entry.observerGeneration == observerGeneration else { return }
         let decision = AxObserverHealth.reduce(&health, .callback(entry.process,
-            observerGeneration: observerGeneration, capability, at: Self.now()))
-        guard case .callbackAccepted = decision else { return }
-        TrackingTelemetryRecorder.axNotification(pid)
-        // Measured, never believed: a focused-tab notification is recorded with the window it named and
-        // nothing else happens. Its production role is decided from the capture, not assumed here.
-        guard capability != .focusedTabChanged else { return recordTabSignal(entry.process, element) }
+            observerGeneration: observerGeneration, capability))
+        guard decision == .callbackAccepted else { return }
         guard capability != .titleChanged else { return refreshTitle(entry.process, element) }
-        // The destroy is answered entirely from the local cache: no wid to resolve (the element is dead) and
-        // no attribute to read.
         guard capability != .elementDestroyed else { return windowDestroyed(entry.process, element) }
         guard capability != .windowCreated else { return windowCreated(entry.process, element) }
         resolveWid(entry.process, element, capability: capability)
@@ -506,10 +432,6 @@ class AxObserverRegistry {
     /// apps rebuild one while its window stays on screen (Chromium and Electron do it routinely), and
     /// condemning on that edge alone made a live QQ window vanish and return with no MRU history (#5785).
     private func windowDestroyed(_ process: ProcessGeneration, _ element: AXUIElement) {
-        #if DEBUG
-        // Dropped BEFORE the match, so a muted app never proves delivery and never gains the capability.
-        guard !Self.destroysAreMuted(process.pid) else { return }
-        #endif
         guard let wid = Self.trackedWid(of: element, pid: process.pid) else { return }
         Self.noteDestroy(pid: process.pid, wid: wid, at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.async {
@@ -545,10 +467,8 @@ class AxObserverRegistry {
     /// child-page pair, then one round trip per child, which IS the expense `TabReadPolicy` rations — but
     /// what it rations is the per-show pass doing this for every tracked window on every summon, hundreds of
     /// trips per press. Here it is one window, on a real user action, and `AXCallScheduler`'s per-key dedup
-    /// collapses a burst.
-    /// Gating on "this app has shown tabs before" was tried and is worse than useless: an app whose windows
-    /// happened to have no tabs when AltTab started has the gate closed, so the tabs it opens later are never
-    /// read on the notification at all.
+    /// collapses a burst. A "this app has shown tabs before" gate would never open for an app that had no
+    /// tabs when AltTab started, so the tabs it opens later would never be read here.
     private static func readTabGroup(_ element: AXUIElement, pid: pid_t) -> TabGroupObservation {
         element.tabGroupObservation(pid: pid)
     }
@@ -573,35 +493,23 @@ class AxObserverRegistry {
         }
     }
 
-    private func recordTabSignal(_ process: ProcessGeneration, _ element: AXUIElement) {
-        AXCallScheduler.shared.schedule(key: "axobs-tab-\(process.pid)", context: "axSemantics",
-                                        pid: process.pid) {
-            let wid = try element.cgWindowId(pid: process.pid)
-            Self.offerElement(process, wid, element, source: "axFocusedTab")
-            DispatchQueue.main.async {
-                TrackingTelemetryRecorder.axFocusedTabSignal(pid: process.pid, wid: wid)
-            }
-        }
-    }
-
     /// **Not cached by element.** Two `AXUIElement`s for one window are different objects that `CFEqual`
     /// considers the same, and their `CFHash` is not unique, so a cache keyed either way can hand back
     /// another window's id. `_AXUIElementGetWindow` is the cheapest AX call there is and a semantic edge is
     /// rare — a focus change, not a stream — so it is read each time, on the bounded pool.
     private func resolveWid(_ process: ProcessGeneration, _ element: AXUIElement, capability: AxNotificationCapability) {
-        // **Keyed per capability, not per pid.** `AXCallScheduler` dedups per key, and focused-window and
-        // main-window changes arrive together on almost every switch — so a shared key let the focus read
-        // swallow the main-window one, and with it the tab-group read that only the latter performs. The
-        // coalescing that key was for is still there, now within each capability.
-        AXCallScheduler.shared.schedule(key: "axobs-wid-\(process.pid)-\(capability.telemetryName)",
+        // **Keyed per capability, not per pid.** `AXCallScheduler` keeps one pending block per key, and
+        // focused-window and main-window changes arrive together on almost every switch, so a shared key
+        // would let the focus read swallow the main-window one and the tab-group read only it performs.
+        AXCallScheduler.shared.schedule(key: "axobs-wid-\(process.pid)-\(capability.logName)",
                                         context: "axSemantics", pid: process.pid) {
             let wid = try element.cgWindowId(pid: process.pid)
-            Self.offerElement(process, wid, element, source: capability.telemetryName)
+            Self.offerElement(process, wid, element, source: capability.logName)
             // **The tab switch, carrying its group.** `AXMainWindowChanged` is what the OS emits when the
             // selected tab changes, and the element it hands over answers for its `AXTabGroup` right here —
             // the group's own identity, rather than the arrival-time pairing plus title matching the reducer
             // otherwise reconstructs it from. Read in the same scheduled block as the wid so a switch costs
-            // one trip to the app, and only for an app that has ever shown a tab group.
+            // one trip to the app.
             if capability == .mainWindowChanged {
                 let group = Self.readTabGroup(element, pid: process.pid)
                 DispatchQueue.main.async {
@@ -624,15 +532,7 @@ class AxObserverRegistry {
 
     private func publishHealth(_ process: ProcessGeneration) {
         guard let entry = health.entry(for: process) else { return }
-        let capabilities = Array(entry.capabilities)
-        Self.setTitleCapability(process.pid, capabilities.contains(.titleChanged))
-        let diagnostics = entry.diagnostics
-        let lifecycle = entry.lifecycle
-        DispatchQueue.main.async {
-            TrackingTelemetryRecorder.axProviderHealth(pid: process.pid, state: lifecycle,
-                observerGeneration: diagnostics.observerGeneration, attempts: diagnostics.attemptCount,
-                capabilities: capabilities, lastError: diagnostics.lastError)
-        }
+        Self.setTitleCapability(process.pid, entry.capabilities.contains(.titleChanged))
     }
 
     // MARK: plumbing
@@ -658,12 +558,9 @@ class AxObserverRegistry {
     /// window. Five Finder tabs created in the same millisecond is the ordinary shape of a Cmd+T burst, and it
     /// is exactly the case where the tab group each callback carries is worth most.
     ///
-    /// The element POINTER is the discriminator, not an identity. `resolveWid` rightly warns that two
-    /// `AXUIElement`s for one window are distinct objects that `CFEqual` calls equal, so neither the pointer
-    /// nor `CFHash` may be cached as a window's identity — but that failure is in the direction this use does
-    /// not care about. Two pointers for one window give two keys and run the block twice, which is harmless
-    /// because every consumer is idempotent; one pointer arriving twice gives one key and coalesces, which is
-    /// the intended saving. What must never happen is two WINDOWS sharing a key, and distinct objects cannot.
+    /// The element POINTER is a discriminator, not an identity (see `resolveWid`). Two pointers for one window
+    /// give two keys and run the block twice, which is harmless because every consumer is idempotent; what
+    /// must never happen is two WINDOWS sharing a key, and distinct objects cannot.
     private static func perElementKey(_ prefix: String, _ pid: pid_t, _ element: AXUIElement) -> String {
         "\(prefix)-\(pid)-\(UInt(bitPattern: ObjectIdentifier(element)))"
     }
@@ -681,35 +578,18 @@ class AxObserverRegistry {
         return (pid_t(Int32(bitPattern: UInt32(packed >> 32))), UInt64(packed & 0xFFFF_FFFF))
     }
 
-    /// Each AX result gets its own state, rather than one retry bucket for every failure. `.cannotComplete`
-    /// is a busy process and cools down; `.notificationUnsupported` is permanent for THAT notification only
-    /// and must not mark the whole observer unhealthy; `.apiDisabled` is global and must not be hammered per
-    /// pid.
+    /// nil when the notification is subscribed.
     ///
-    /// **Only OUR permission being gone is global.** Measured: several processes on a machine with
-    /// Accessibility granted still answer `kAXErrorAPIDisabled` (-25211) for their own reasons. Passing
-    /// that straight through set the provider's global-permission flag and every later subscription for
-    /// EVERY app was refused before it was attempted — 138 successful subscriptions, then silence. So the
-    /// escalation is gated on `AXIsProcessTrusted`, and an individual app's refusal is a per-pid
-    /// temporary failure like any other.
-    private static func error(from result: AXError) -> AxObserverError {
+    /// `kAXErrorAPIDisabled` (-25211) is a busy app, not a lost permission: several processes answer it on a
+    /// machine with Accessibility granted (measured). AltTab losing its own permission restarts the process
+    /// (`StartupRecovery.accessibilityRevoked`), so no per-app result is ever treated as global.
+    private static func error(from result: AXError) -> AxObserverError? {
         switch result {
-        case .notificationUnsupported: return .notificationUnsupported
-        case .notImplemented: return .notImplemented
-        case .cannotComplete: return .cannotComplete
-        case .invalidUIElement: return .invalidUIElement
-        case .invalidUIElementObserver: return .invalidObserver
-        case .apiDisabled: return AXIsProcessTrusted() ? .cannotComplete : .apiDisabled
-        case .illegalArgument: return .invalidArgument
-        default: return .genericFailure
-        }
-    }
-
-    private static func result(from axError: AXError) -> AxSubscriptionResult {
-        switch axError {
-        case .success: return .success
-        case .notificationAlreadyRegistered: return .alreadyRegistered
-        default: return .failed(error(from: axError))
+        case .success, .notificationAlreadyRegistered: return nil
+        case .notificationUnsupported, .notImplemented: return .unsupported
+        case .cannotComplete, .apiDisabled: return .cannotComplete
+        case .invalidUIElement, .invalidUIElementObserver: return .invalidObserver
+        default: return .failure
         }
     }
 }
@@ -720,7 +600,6 @@ extension AxNotificationCapability {
         case .focusedWindowChanged: return kAXFocusedWindowChangedNotification
         case .mainWindowChanged: return kAXMainWindowChangedNotification
         case .titleChanged: return kAXTitleChangedNotification
-        case .focusedTabChanged: return "AXFocusedTabChanged"
         case .windowCreated: return kAXWindowCreatedNotification
         case .elementDestroyed: return kAXUIElementDestroyedNotification
         }

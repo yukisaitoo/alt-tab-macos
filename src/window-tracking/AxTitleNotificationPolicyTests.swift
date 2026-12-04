@@ -1,6 +1,6 @@
 import XCTest
 
-/// Pins `AxTitleNotificationPolicy.verdict` — the decision extracted from `AxObserverRegistry.refreshTitle`.
+/// Pins `AxTitleNotificationPolicy.verdict` — the decision `AxObserverRegistry.refreshTitle` applies.
 /// Pure data in, a verdict out: no AX, no IPC, no globals.
 ///
 /// The #6011 regression: an `AXTitleChanged` naming a node INSIDE a Chromium window was recorded as that

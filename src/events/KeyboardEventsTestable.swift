@@ -43,7 +43,6 @@ private func logKeyboardEvent(_ globalId: Int?, _ shortcutState: ShortcutState?,
         }
         return
     }
-    // TODO: use proper pattern from SwiftBeaver to not compute SymbolicModifierFlagsTransformer when logs are off
     Logger.debug {
         let modifiersAsString = modifiers.flatMap { SymbolicModifierFlagsTransformer.shared.transformedValue(NSNumber(value: $0.rawValue)) }
         let keyCodeAsString = keyCode.flatMap { SymbolicKeyCodeTransformer.shared.transformedValue(NSNumber(value: $0)) }
@@ -70,17 +69,13 @@ private func triggerMatchingShortcuts(_ globalId: Int?, _ shortcutState: Shortcu
     for shortcut in ControlsTab.shortcuts.values {
         if shortcut.matches(globalId, shortcutState, keyCode, modifiers) && shortcut.shouldTrigger() {
             shortcut.executeAction(isARepeat)
-            // we want to pass-through alt-up to the active app, since it saw alt-down previously
-            if !shortcut.id.starts(with: "holdShortcut") {
+            // pass the hold modifier's up through to the active app, since it saw the down
+            if shortcut.id != "holdShortcut" {
                 someShortcutTriggered = true
             }
         }
         shortcut.stopRepeatIfUp()
     }
     settleLostHoldRelease(recordedHoldRelease)
-    // TODO if we manage to move all keyboard listening to the background thread, we'll have issues returning this boolean
-    // this function uses many objects that are also used on the main-thread. It also executes the actions
-    // we'll have to rework this whole approach. Today we rely on somewhat in-order events/actions
-    // special attention should be given to SwitcherSession.current which is being set when executing the nextWindowShortcut action
     return someShortcutTriggered
 }

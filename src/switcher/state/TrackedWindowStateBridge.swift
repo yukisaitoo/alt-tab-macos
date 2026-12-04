@@ -2,17 +2,16 @@ import Cocoa
 
 /// The IO seam between the live model (`Windows.list` / `Window` objects / `TabGroups` / the pending sets)
 /// and the pure `WindowEventReducer`: SNAPSHOT the live model into a `TrackedWindowState`, run the reducer, APPLY
-/// the resulting state back onto the live objects, EXECUTE the effects with the exact calls the adapters
-/// used to make inline. Runs synchronously on the main thread, so the snapshot can't race the model.
+/// the resulting state back onto the live objects, EXECUTE the effects. Runs synchronously on the main
+/// thread, so the snapshot can't race the model.
 ///
 /// The per-window half of that is ONE value, not a field list: a live `Window` holds its `TrackedWindow`
 /// (`Window.tracked`), so snapshot reads it and apply hands the reduced one back whole. Everything else on
 /// `Window` (thumbnail pixels, AX element, screenId…) stays shell-owned and is touched through effects.
 class TrackedWindowStateBridge {
     /// Orchestration state with no live-model home — the activation entries, the handover halves, the
-    /// off-screen set. Parked here between dispatches, as ONE value: this used to be a field-per-static, and
-    /// each new reducer field then needed a static, a snapshot line and an apply line, none of which the
-    /// compiler or any test asked for. See `TrackedWindowState.Carried`.
+    /// off-screen set. Parked here between dispatches, as ONE value, so a new reducer field needs no static,
+    /// snapshot line or apply line. See `TrackedWindowState.Carried`.
     static var carried = TrackedWindowState.Carried()
 
     /// Snapshot → reduce → apply → execute, in one call — the shell's one entry point into the reducer.
@@ -49,11 +48,10 @@ class TrackedWindowStateBridge {
             return nil
         }
         // A raw WindowServer event is logged even when it decided nothing — that bare "this event arrived,
-        // for this wid" is what the removed per-notification line in `WindowServerEvents` provided, and it is
-        // how a capture shows an event being IGNORED (muted mid Space-transition, an untracked wid, a focus
-        // that didn't bump). The async read results and timer re-checks are not: those fire on their own
-        // schedule (a resize drag re-queries WS state continuously, a hold re-checks every 0.4s) and saying
-        // "nothing happened" that often is the noise this whole pass is removing.
+        // for this wid" is how a capture shows an event being IGNORED (muted mid Space-transition, an
+        // untracked wid, a focus that didn't bump). The async read results and timer re-checks are not: those
+        // fire on their own schedule (a resize drag re-queries WS state continuously, a hold re-checks every
+        // 0.4s) and saying "nothing happened" that often is noise.
         guard !facts.isEmpty || isWindowServerEvent(input) else { return }
         let line = facts.isEmpty ? describe(input) : "\(describe(input)) | \(facts.joined(separator: " | "))"
         Logger.debug { line }
@@ -90,8 +88,8 @@ class TrackedWindowStateBridge {
     /// written by one event and read by the next silently never fires. No replay test can catch that —
     /// `TestReducerRunner` threads one state through the whole scenario and never round-trips it through
     /// here — so the reducer's unit tests pass green against an app in which the feature does nothing at
-    /// all. Eight fields shipped that way; `state.carried` and `TrackedWindowStateFieldsTests` exist so it
-    /// cannot happen again silently. The PER-WINDOW fields are immune by construction: they are one value
+    /// all. `state.carried` and `TrackedWindowStateFieldsTests` exist so it cannot happen silently. The
+    /// PER-WINDOW fields are immune by construction: they are one value
     /// the live `Window` stores, not a copy this file has to remember to make.
     ///
     /// Everything else here is a PROJECTION of the live model and is rebuilt from it, which is why those
@@ -99,15 +97,15 @@ class TrackedWindowStateBridge {
     /// the `Spaces` topology, the frontmost pid.
     static func snapshot() -> TrackedWindowState {
         var state = TrackedWindowState()
-        state.windows = Windows.list.map { modelWindow($0) }
+        state.windows = Windows.list.map(\.tracked)
         // `isActive` is DERIVED, never read off `NSRunningApplication`. Its getter is a full LaunchServices
         // dynamic-property refresh (mach round trip + sysctl + CFString building, allocating throughout), and
         // this loop ran one per app on EVERY dispatch, and a title/tab refresh dispatches once per window,
         // so a switcher show cost O(windows × apps) cross-process calls. Measured on a 51s Instruments trace:
         // 4.9s of 7.6s total main-thread CPU and 53% of the process's entire malloc/free traffic, all of it
-        // re-deriving a fact `frontmostPid` already holds. Deriving also makes the snapshot self-consistent:
-        // it could previously carry `frontmostPid = A` together with `apps[B].isActive = true`, and different
-        // reducer rules read different halves of that.
+        // re-deriving a fact `frontmostPid` already holds. Deriving also keeps the snapshot self-consistent:
+        // reading both could pair `frontmostPid = A` with `apps[B].isActive = true`, and different reducer
+        // rules read different halves of that.
         let frontmostPid = Applications.frontmostPid
         for app in Applications.list {
             state.apps[app.pid] = TrackedApp(state: app.state, isActive: app.pid == frontmostPid)
@@ -119,7 +117,6 @@ class TrackedWindowStateBridge {
         state.pendingFocusPromotion = Windows.windowsPendingFocusPromotion
         state.carried = carried
         state.visibleSpaces = Spaces.visibleSpaces
-        state.currentSpaceId = Spaces.currentSpaceId
         for (id, index) in Spaces.idsAndIndexes where state.spaceIndexById[id] == nil {
             state.spaceIndexById[id] = index
         }
@@ -129,11 +126,6 @@ class TrackedWindowStateBridge {
         state.now = ProcessInfo.processInfo.systemUptime
         return state
     }
-
-    /// `Window` → the pure record: the live object HOLDS one, so this is a read and not a copy (see
-    /// `Window.tracked`). Also used by `TabGroups.repPicker`, the one group mutation still made against the
-    /// live model, so that path reaches the kernels through the SAME projection this one does.
-    static func modelWindow(_ w: Window) -> TrackedWindow { w.tracked }
 
     /// Write the reduced state back onto the live model. The per-window half is one assignment
     /// (`Window.adopt`); what remains here are the state-level fields, which have no single owner to hand to.
@@ -146,7 +138,7 @@ class TrackedWindowStateBridge {
         carried = state.carried
         Applications.frontmostPid = state.frontmostPid
         // `Windows.byWindowId` is already maintained, so the common row (a tracked window) is an O(1) hit and
-        // no per-dispatch map is built. The id check keeps this EXACTLY as strict as matching on `id` was:
+        // no per-dispatch map is built. The id check keeps this as strict as matching on `id`:
         // a wid whose entry points at some other `Window` falls through to the map, same as a windowless
         // placeholder (`pid-N`, no wid), which is built once and only if such a row shows up.
         var byId: [String: Window]?
@@ -166,7 +158,7 @@ class TrackedWindowStateBridge {
         }
     }
 
-    /// Execute the reducer's effect list with the same calls the adapters used to make inline.
+    /// Execute the reducer's effect list.
     static func execute(_ effects: [ReducerEffect]) {
         for effect in effects {
             switch effect {
@@ -226,7 +218,7 @@ class TrackedWindowStateBridge {
             case .removeWindowlessPlaceholder(let pid):
                 if let app = Applications.list.first(where: { $0.pid == pid }) {
                     // async: callers can run inside a Windows.list iteration, and removing the placeholder
-                    // mutates that list (see `Window.dropStaleWindowlessPlaceholderIfUnphantomed`)
+                    // mutates that list
                     DispatchQueue.main.async { app.removeWindowlessAppWindow() }
                 }
             case .addWindowlessPlaceholder(let pid):

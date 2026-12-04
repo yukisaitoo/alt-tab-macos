@@ -90,14 +90,12 @@ class SystemPermissions {
 
     private static func checkPermissionsPostStartup() {
         if AccessibilityPermission.status == .notGranted {
-            Logger.error { "Accessibility permission revoked while AltTab was running" }
-            DispatchQueue.main.async { StartupRecovery.failed("accessibility revoked") }
+            DispatchQueue.main.async { StartupRecovery.accessibilityRevoked() }
         }
     }
 
     /// macOS shows a permission's prompt only while the app has no entry in that list. Once it has one, switched on or
-    /// off, the request returns without showing anything, so we open the pane instead. `TCCAccessPreflight` answers 2
-    /// while there is no entry, and 0 once there is, either way (measured on macOS 27).
+    /// off, the request returns without showing anything, so we open the pane instead.
     static func promptOrOpenPane(_ service: String, _ paneUrl: String, _ prompt: @escaping () -> Void) {
         BackgroundWork.permissionsCheckQueue.addOperation {
             let neverAsked = hasNoEntry(service) ?? true
@@ -131,11 +129,7 @@ class AccessibilityPermission {
 
     @discardableResult
     static func update() -> PermissionStatus {
-        let previous = status
         status = detect()
-        if previous == .notGranted, status == .granted, SystemPermissions.preStartupPermissionsPassed {
-            AxObserverRegistry.shared.accessibilityPermissionRestored()
-        }
         return status
     }
 

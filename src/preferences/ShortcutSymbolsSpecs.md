@@ -5,7 +5,7 @@ modifier-only hold shortcuts. Special-key glyphs must retain their distinct key 
 These contracts apply to both Intel and Apple silicon builds; a test run on one
 architecture does not verify the other.
 
-`ShortcutSymbolsTests` exercises the linked library with Swift string inputs. In #6138,
-the Xcode 27.1 Intel linker corrupted the library's Objective-C UTF-16 literals after
-relocatable linking. A default Option hold shortcut then had no modifier flags, so Tab
-and backtick were registered as global shortcuts without Option.
+`ShortcutSymbolsTests` exercises the linked library with Swift string inputs. The Xcode 27.1
+Intel linker corrupted the library's Objective-C UTF-16 literals after relocatable linking, so
+the hold shortcut parsed with no modifier flags and the bare keys were registered as global
+shortcuts (#6138).

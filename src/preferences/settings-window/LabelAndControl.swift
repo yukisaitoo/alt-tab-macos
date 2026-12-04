@@ -1,20 +1,13 @@
 import Cocoa
 import ShortcutRecorder
 
-enum LabelPosition {
-    case leftWithSeparator
-    case right
-}
-
-typealias EventClosure = (NSEvent, NSView) -> Void
-
 class LabelAndControl: NSObject {
-    static func makeLabelWithRecorder(_ labelText: String, _ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true, labelPosition: LabelPosition = .leftWithSeparator) -> [NSView] {
+    static func makeRecorder(_ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true) -> CustomRecorderControl {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
-        let views = makeLabelWithProvidedControl(labelText, rawName, input, labelPosition: labelPosition, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })
+        _ = setupControl(input, rawName, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })
         ControlsTab.shortcutChangedCallback(input)
-        ControlsTab.shortcutControls[rawName] = (input, labelText)
-        return views
+        ControlsTab.shortcutControls[rawName] = input
+        return input
     }
 
     /// Setting `state` in code doesn't send the action, so code that flips a switch saves the value itself.
@@ -73,7 +66,7 @@ class LabelAndControl: NSObject {
                     button.setToolTip(label, forSegment: i)
                 }
             }
-            _ = setupControl(button, rawName, String(i), extraAction: extraAction)
+            _ = setupControl(button, rawName, extraAction: extraAction)
         }
         if segmentWidth > 0 {
             button.widthAnchor.constraint(equalToConstant: segmentWidth * CGFloat(macroPreferences.count)).isActive = true
@@ -101,57 +94,16 @@ class LabelAndControl: NSObject {
         return (label as NSString).size(withAttributes: [.font: control.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
     }
 
-    static func makeLabelWithSlider(_ labelText: String, _ rawName: String, _ minValue: Double, _ maxValue: Double,
-                                    _ numberOfTickMarks: Int = 0, _ allowsTickMarkValuesOnly: Bool = false,
-                                    _ unitText: String = "", width: CGFloat = 200, extraAction: ActionClosure? = nil) -> [NSView] {
-        let value = CachedUserDefaults.int(rawName)
-        let formatter = MeasurementFormatter()
-        formatter.numberFormatter = NumberFormatter()
-        let suffixText = formatter.string(from: Measurement(value: Double(value), unit: Unit(symbol: unitText)))
-        let slider = NSSlider()
-        slider.minValue = minValue
-        slider.maxValue = maxValue
-        slider.stringValue = String(value)
-        slider.isContinuous = true
-        if numberOfTickMarks > 0 {
-            slider.numberOfTickMarks = numberOfTickMarks
-        }
-        slider.allowsTickMarkValuesOnly = allowsTickMarkValuesOnly
-        slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.addOrUpdateConstraint(slider.widthAnchor, width)
-        return makeLabelWithProvidedControl(labelText, rawName, slider, suffixText, extraAction: extraAction)
-    }
-
-    static func makeLabelWithProvidedControl(_ labelText: String, _ rawName: String, _ control: NSControl,
-                                             _ suffixText: String? = nil, labelPosition: LabelPosition = .leftWithSeparator,
-                                             extraAction: ActionClosure? = nil) -> [NSView] {
-        _ = setupControl(control, rawName, extraAction: extraAction)
-        if labelPosition == .right && control is NSButton {
-            return [control]
-        }
-        let label = makeLabel(labelText)
-        if labelPosition == .right {
-            if let suffixText {
-                return [control, label, makeSuffix(rawName, suffixText)]
-            }
-            return [control, label]
-        }
-        if let suffixText {
-            return [label, control, makeSuffix(rawName, suffixText)]
-        }
-        return [label, control]
-    }
-
-    static func setupControl(_ control: NSControl, _ rawName: String, _ controlId: String? = nil, extraAction: ActionClosure? = nil) -> NSControl {
+    static func setupControl(_ control: NSControl, _ rawName: String, extraAction: ActionClosure? = nil) -> NSControl {
         control.identifier = NSUserInterfaceItemIdentifier(rawName)
         control.onAction = {
-            controlWasChanged($0, controlId)
+            controlWasChanged($0)
             extraAction?($0)
         }
         return control
     }
 
-    static func controlWasChanged(_ senderControl: NSControl, _ controlId: String?) {
+    static func controlWasChanged(_ senderControl: NSControl) {
         if let recorderControl = senderControl as? RecorderControl {
             let key = senderControl.identifier!.rawValue
             let oldValue = Preferences.shortcut(key)
@@ -161,12 +113,9 @@ class LabelAndControl: NSObject {
             Preferences.setShortcut(key, newValue, stringRepresentation: recorderControl.stringValue)
             return
         }
-        if let newValue = LabelAndControl.getControlValue(senderControl, controlId) {
+        if let newValue = LabelAndControl.getControlValue(senderControl) {
             if let oldValue = UserDefaults.standard.string(forKey: senderControl.identifier!.rawValue), newValue == oldValue {
                 return
-            }
-            if senderControl is NSSlider {
-                updateSuffixWithValue(senderControl as! NSSlider, newValue)
             }
             Preferences.set(senderControl.identifier!.rawValue, newValue)
         }
@@ -183,24 +132,9 @@ class LabelAndControl: NSObject {
         return label
     }
 
-    private static func makeSuffix(_ controlName: String, _ text: String) -> NSTextField {
-        let suffix = NSTextField(labelWithString: text)
-        suffix.textColor = .gray
-        suffix.identifier = NSUserInterfaceItemIdentifier(controlName + ControlIdentifierDiscriminator.SUFFIX.rawValue)
-        return suffix
-    }
-
-    static func getControlValue(_ control: NSControl, _ controlId: String?) -> String? {
+    static func getControlValue(_ control: NSControl) -> String? {
         if control is NSPopUpButton {
             return String((control as! NSPopUpButton).indexOfSelectedItem)
-        } else if control is NSSlider {
-            return String(format: "%.0f", control.doubleValue) // we are only interested in decimals of the provided double
-        } else if control is NSButton {
-            if let controlId {
-                return ((control as! NSButton).state == NSButton.StateValue.on) ? controlId : nil
-            } else {
-                return String((control as! NSButton).state == NSButton.StateValue.on)
-            }
         } else if let control = control as? NSSwitch {
             return String(control.state == .on)
         } else if control is NSSegmentedControl {
@@ -209,19 +143,4 @@ class LabelAndControl: NSObject {
             return control.stringValue
         }
     }
-
-    private static func updateSuffixWithValue(_ control: NSControl, _ value: String) {
-        let suffixIdentifierPredicate = { (view: NSView) -> Bool in
-            view.identifier?.rawValue == control.identifier!.rawValue + ControlIdentifierDiscriminator.SUFFIX.rawValue
-        }
-        if let suffixView: NSTextField = control.superview?.subviews.first(where: suffixIdentifierPredicate) as? NSTextField {
-            let regex = try! NSRegularExpression(pattern: "^[0-9]+") // first decimal
-            let range = NSMakeRange(0, suffixView.stringValue.count)
-            suffixView.stringValue = regex.stringByReplacingMatches(in: suffixView.stringValue, range: range, withTemplate: value)
-        }
-    }
-}
-
-enum ControlIdentifierDiscriminator: String {
-    case SUFFIX = "_suffix"
 }

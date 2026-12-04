@@ -10,6 +10,7 @@ import XCTest
 ///   - PreserveTarget (B): list reorders but the user's chosen tile stays selected (#5665)
 ///   - TargetRemoved (C): user's window closed / filtered out
 ///   - EdgeCases (E): corruption, single-window flips, multi-step sequences
+///   - CurrentWindowNotDrawn (F, G): the window the user is on is filtered out of the list (#5941, #5960)
 final class SelectionResolverTests: XCTestCase {
 
     // MARK: - Builders
@@ -67,8 +68,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(1))
     }
 
-    /// A4. Edge case at Windows.swift:204 — both top windows minimized, pick index 0 instead
-    /// of cycling. Behavior preserved from original (#5665 doesn't touch this).
+    /// A4. Edge case: both top windows minimized, pick index 0 instead of cycling.
     func testInitialPickTopTwoMinimized() {
         let i = inputs(list: [w("a", minimized: true), w("b", minimized: true), w("c")])
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(0))
@@ -89,7 +89,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .clearTargetAndHover)
     }
 
-    /// A5 corollary (was E4 in the plan): windowless app entries are skipped when scanning for
+    /// A5 corollary: windowless app entries are skipped when scanning for
     /// the lowest `lastFocusOrder` — they're not real windows the user can pick.
     func testInitialPickSkipsWindowlessInLastFocusedRule() {
         let list = [
@@ -155,7 +155,7 @@ final class SelectionResolverTests: XCTestCase {
 
     /// B2. #5665 regression — user picked "b" at slot 1, then Photoshop ("p") finished launching
     /// and stole focus. List reorders so p=0, a=1, b=2. The user's selection must follow "b" to
-    /// slot 2. Pre-fix, the kernel re-picked from scratch instead, jumping the highlight.
+    /// slot 2. Re-picking from scratch would jump the highlight.
     func testPreserveTargetMovedToHigherIndexAfterPhotoshopLaunch() {
         let listAfterReorder = [
             w("p", focusOrder: 0), // Photoshop just launched, top of MRU

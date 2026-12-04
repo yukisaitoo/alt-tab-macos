@@ -10,25 +10,16 @@ final class WindowEventReducerSpaceTests: XCTestCase {
     private static let widA: CGWindowID = 5001
     private static let widB: CGWindowID = 5002
 
-    private func window(_ wid: CGWindowID, spaceId: UInt64, order: Int) -> TrackedWindow {
-        TrackedWindow(id: "wid-\(wid)", wid: wid, pid: Self.pid, title: "w\(wid)",
-            size: CGSize(width: 1200, height: 800), position: CGPoint(x: 0, y: 40),
-            spaceIds: [spaceId], spaceIndexes: [Int(spaceId)], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: order,
-            creationOrder: order, hasThumbnail: true)
-    }
-
     /// One window on each of two Spaces, sitting on Space 1 — the shape a Space switch acts on.
     private func state() -> TrackedWindowState {
         var s = TrackedWindowState()
-        s.windows = [window(Self.widA, spaceId: 1, order: 0), window(Self.widB, spaceId: 2, order: 1)]
+        s.windows = [trackedWindow(Self.widA, Self.pid, order: 0),
+                     trackedWindow(Self.widB, Self.pid, order: 1, spaceIds: [2], spaceIndexes: [2])]
         s.apps[Self.pid] = TrackedApp(
             state: ApplicationState(pid: Self.pid, bundleIdentifier: "com.apple.TextEdit",
                                     localizedName: "TextEdit", isHidden: false),
             isActive: true)
         s.visibleSpaces = [1]
-        s.currentSpaceId = 1
         s.spaceIndexById = [1: 1, 2: 2]
         s.frontmostPid = Self.pid
         return s
@@ -53,7 +44,6 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         let before = s.windows
         _ = WindowEventReducer.reduce(&s, .spaceTransitionStarted)
         XCTAssertEqual(s.windows, before)
-        XCTAssertEqual(s.currentSpaceId, 1)
         XCTAssertEqual(s.visibleSpaces, [1])
     }
 
@@ -112,9 +102,8 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         XCTAssertEqual(s.window(Self.widB)?.spaceIds, [1])
     }
 
-    /// The other half, which must keep working: a wid the pass DID ask about, the map does not place, and the
-    /// WindowServer does not place either. THAT is CGS answering "no Space", and it is what retires a group's
-    /// dead members and hands a closed window to the sweep, so neither skip above may swallow it.
+    /// A wid the pass asked about whose direct query FAILED: attempted is not answered, so this is silence
+    /// and the window keeps its last membership.
     func testAQueriedWindowWhoseDirectQueryFailedKeepsItsLastMembership() {
         var s = state()
         _ = WindowEventReducer.reduce(&s, .spacesSynced(windowToSpaces: [Self.widA: [1]],
@@ -124,6 +113,9 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         XCTAssertFalse(s.isPhantom(s.windows[1]))
     }
 
+    /// The other half, which must keep working: a wid the pass DID ask about, answered `[]`, and the
+    /// WindowServer does not place either. THAT is CGS answering "no Space", and it is what retires a group's
+    /// dead members and hands a closed window to the sweep, so neither skip above may swallow it.
     func testAnExplicitEmptyAnswerWipesAQueriedWindow() {
         var s = state()
         _ = WindowEventReducer.reduce(&s, .spacesSynced(
@@ -137,7 +129,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
 
     /// CGS answers a non-NULL EMPTY array for a wid it has no record of at all — measured on macOS 26 for
     /// wid 0, 1, 999999 and UINT32_MAX — so "this window is on no Space" and "there is no such window" reach
-    /// the reducer as the same value, and the strong phantom signal used to hide the window on both. When the
+    /// the reducer as the same value, and the strong phantom signal would hide the window on both. When the
     /// WindowServer contradicts the emptiness (it knows the wid and places it on a Space), the window keeps
     /// the last membership CGS itself reported instead of being wiped and hidden with no way back.
     func testAContradictedEmptyKeepsTheLastKnownMembership() {
@@ -166,15 +158,11 @@ final class WindowEventReducerSpaceTests: XCTestCase {
     /// and then the Space it settles on is the one it started on. Nothing changed, and the reducer must
     /// agree that nothing changed — a model that took the START of a transition as its answer would be left
     /// filtering and sorting for a Space the user never reached, with no second event coming to correct it.
-    ///
-    /// Only reachable live once a dock swipe could be synthesized; a
-    /// commanded `SLSManagedDisplaySetCurrentSpace` always commits, so this shape could not be produced.
     func testATransitionThatNeverCommitsLeavesTheModelWhereItWas() {
         var s = state()
         let before = s.windows
         _ = WindowEventReducer.reduce(&s, .spaceTransitionStarted)
         _ = WindowEventReducer.reduce(&s, .spaceChangeSettled)
-        XCTAssertEqual(s.currentSpaceId, 1)
         XCTAssertEqual(s.visibleSpaces, [1])
         XCTAssertEqual(s.windows, before, "an abandoned transition is not evidence about any window")
     }
@@ -201,7 +189,6 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         let second = WindowEventReducer.reduce(&s, .spaceTransitionStarted)
         XCTAssertEqual(first, second)
         XCTAssertEqual(s.windows, snapshot)
-        XCTAssertEqual(s.currentSpaceId, 1)
     }
 
     // MARK: - G. A window admitted on attention learns its Space when its discovery lands

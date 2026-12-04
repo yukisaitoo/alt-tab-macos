@@ -3,7 +3,7 @@ import Foundation
 /// Which of an app's windows the per-app window panel lists, and in what order. Works on value snapshots so
 /// it stays testable; the panel passes `Windows.list` with each window's `state` and `application.state`.
 enum AppWindowsSelection {
-    /// The app's windows that pass `WindowFilterResolver` with no per-shortcut filters (it drops phantom
+    /// The app's windows that pass `WindowFilterResolver` with the Controls filters left open (it drops phantom
     /// windows and non-representative tabs), most recently focused first, minimized windows and a hidden app's
     /// windows last. With `currentSpaceOnly`, windows on no visible Space are dropped, except minimized ones:
     /// macOS doesn't reliably report which Space a minimized window belongs to. The windowless placeholder is

@@ -19,15 +19,14 @@ elements.
 4. `NSAccessibilityUnignoredChildren`, which is where the AX ids get minted.
 
 So the omission of other-Space windows is not an accessibility policy and nothing in a request can influence
-it — not the requester class, not a parameterized attribute, not a bulk hierarchy call, which is why the
-~30 candidate reverse brokers surveyed in `window-acquisition/cross-space-reverse-lookup` all failed. It is
-step 2's space list, and that is all.
+it — not the requester class, not a parameterized attribute, not a bulk hierarchy call (~30 candidate
+reverse brokers were surveyed and all failed). It is step 2's space list, and that is all.
 
 `kAXFocusedWindow` and `kAXMainWindow` do not go through step 2. Each is an `objc_loadWeak` of
 `NSApplication._keyWindow` / `._mainWindow`, a `respondsToSelector` check, and a return: no Space query, no
 `isVisible` test, no WindowServer call.
 
-The reason this was never noticed is that the public getter it resembles disagrees with it. Measured on the
+The public getter it resembles disagrees with it, which makes it look like it cannot work. Measured on the
 same build:
 
 ```text
@@ -57,7 +56,7 @@ Two more exemptions in the filter above need no code, because they already land 
 this same read: an other-Space **minimized** window (step 3 is unconditional) and every window of a **hidden**
 app (step 1). Neither should ever reach the sweep.
 
-## The rules (tested)
+## The rules
 
 `merge(windows:focused:main:)`:
 
@@ -69,39 +68,8 @@ app (step 1). Neither should ever reach the sweep.
 3. **A nil `windows` is "the app did not answer that attribute", not "no windows"** — focused/main still
    count.
 4. **An empty `windows` is not an empty answer.** An app with every window on another Space returns `[]`
-   there and still names its key window. Returning early on empty is exactly the shortcut that would silently
-   delete this whole feature, which is what scenario D exists to catch.
+   there and still names its key window. Returning early on empty would silently delete this whole feature.
+5. **All three nil** → `[]`, and the caller falls through to the brute-force.
 
-`attributes` must contain all three keys, for the same reason.
-
----
-
-## Test scenarios
-
-Mirrors `PublishedWindowsTests.swift` 1:1.
-
-### A. The attribute list is the contract
-- **testAsksForTheTwoAttributesTheSpaceFilterDoesNotApplyTo** — `attributes` is exactly
-  `[kAXWindows, kAXFocusedWindow, kAXMainWindow]`, in that order.
-
-### B. The ordinary current-Space app
-- **testKeepsWindowsOrderAndDropsFocusedAndMainAlreadyInIt** — focused and main are members of `kAXWindows`;
-  the result is `kAXWindows` unchanged.
-- **testDropsDuplicatesWithinWindows** — the Mail-at-login duplicate bug: `[a, a, b]` → `[a, b]`.
-
-### C. The app with a window on another Space
-- **testAppendsFocusedWindowMissingFromWindows** — the measured case: `kAXWindows` holds only the
-  current-Space window, focused names the off-Space one → both, current-Space first.
-- **testAppendsMainWindowMissingFromWindows** — same for `kAXMainWindow`.
-- **testAppendsFocusedAndMainOnlyOnceWhenTheyAreTheSameElement** — the usual case where both ivars point at
-  one window.
-- **testAppendsBothWhenFocusedAndMainDiffer** — a panel is key while a document is main.
-
-### D. The app whose windows are ALL on another Space (the regression guard)
-- **testReturnsFocusedWindowWhenWindowsIsEmpty** — `kAXWindows == []`, focused names the off-Space root →
-  `[focused]`. Goes red the moment someone reinstates an "empty → return `[]`" shortcut.
-- **testReturnsFocusedWindowWhenWindowsIsNil** — the app did not answer `kAXWindows` at all → `[focused]`.
-
-### E. Nothing to report
-- **testReturnsEmptyWhenTheAppNamesNothing** — all three nil → `[]`, so the caller falls through to the
-  brute-force exactly as before.
+`attributes` must be exactly `[kAXWindows, kAXFocusedWindow, kAXMainWindow]`, in that order, for the same
+reason.

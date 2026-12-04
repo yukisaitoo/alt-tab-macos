@@ -3,8 +3,8 @@ import XCTest
 /// Pins the phantom-window decision (`PhantomWindowDetector`) against canonical `WindowState` /
 /// `ApplicationState` snapshots, so the per-app real-user scenarios and the #5714 "never clears a
 /// phantom" invariant are regression-proof. Group A covers the synchronous path (`Window.isPhantom`);
-/// group B the authoritative CGS path; group C the two EXACT WindowServer facts that replaced the
-/// inferences, each paired with the case it used to get wrong. See PhantomWindowDetectorSpecs.md.
+/// group B the authoritative CGS path; group C the two EXACT WindowServer facts, each paired with the case
+/// an inference gets wrong. See PhantomWindowDetectorSpecs.md.
 final class PhantomWindowDetectorTests: XCTestCase {
 
     private func ws(isPhantom: Bool = false, isMinimized: Bool = false, isTabbed: Bool = false,
@@ -130,9 +130,8 @@ final class PhantomWindowDetectorTests: XCTestCase {
 
     func testOnScreenWindowIsNeverPhantomWhateverCgsSaysAboutItsSpaces() {
         // #5849: Slack reopened from the Dock is on screen and focused while CGS still tags it invisible
-        // and reports no Space for it. This used to need an explicit `isFocused` exemption, which had to be
-        // threaded from the MRU into a pure kernel; the ordered-in bit settles it as a fact about the
-        // window rather than about where the user is looking.
+        // and reports no Space for it. The ordered-in bit settles it as a fact about the window rather than
+        // about where the user is looking.
         XCTAssertFalse(PhantomWindowDetector.cgsVerdict(ws(spaceIds: []), appState(),
             inVisibleList: false, inAllList: true, isOrderedIn: true, alpha: 1, visibleSpaceIds: [1]))
         XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(spaceIds: []), appState(),
