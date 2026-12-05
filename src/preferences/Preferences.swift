@@ -3,64 +3,59 @@ import Carbon.HIToolbox.Events
 import ShortcutRecorder
 
 class Preferences {
-    static var defaultValues: [String: Any] = {
-        var values: [String: Any] = [
-            "focusWindowShortcut": defaultShortcut(returnKeyEquivalent()),
-            "cancelShortcut": defaultShortcut("⎋"),
-            "closeWindowShortcut": defaultShortcut("W"),
-            "minDeminWindowShortcut": defaultShortcut("M"),
-            "toggleFullscreenWindowShortcut": defaultShortcut("F"),
-            "hideShowAppShortcut": defaultShortcut("H"),
-            "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
-            "dockPreviews": "true",
-            "appearanceSize": AppearanceSizePreference.medium.indexAsString,
-            "showOnScreen": ShowOnScreenPreference.active.indexAsString,
-            "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
-            "shortcutStyle": ShortcutStylePreference.focusOnRelease.indexAsString,
-            "startAtLogin": "true",
-            "menubarIconShown": "true",
-            "exceptions": defaultExceptions(),
-            "captureWindowsInBackground": "true",
-            "screenRecordingPermissionSkipped": "false",
-            "settingsWindowShownOnFirstLaunch": "false",
-            // the one switcher shortcut: hold ⌘, press ⇥
-            "holdShortcut": defaultShortcut("⌘"),
-            "nextWindowShortcut": defaultShortcut("⇥"),
-            "appsToShow": AppsToShowPreference.all.indexAsString,
-            "spacesToShow": SpacesToShowPreference.all.indexAsString,
-            "screensToShow": ScreensToShowPreference.all.indexAsString,
-            "showMinimizedWindows": ShowHowPreference.show.indexAsString,
-            "showHiddenWindows": ShowHowPreference.show.indexAsString,
-            "showFullscreenWindows": ShowHowPreference.show.indexAsString,
-            "showWindowlessApps": ShowHowPreference.showAtTheEnd.indexAsString,
-            "windowOrder": WindowOrderPreference.recentlyFocused.indexAsString,
-            "showTabsAsWindows": GroupTabsPreference.singleWindow.indexAsString,
-        ]
-        return values
-    }()
+    private static let defaultValues: [String: Any] = [
+        "focusWindowShortcut": defaultShortcut(returnKeyEquivalent()),
+        "cancelShortcut": defaultShortcut("⎋"),
+        "closeWindowShortcut": defaultShortcut("W"),
+        "minDeminWindowShortcut": defaultShortcut("M"),
+        "toggleFullscreenWindowShortcut": defaultShortcut("F"),
+        "hideShowAppShortcut": defaultShortcut("H"),
+        "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
+        "dockPreviews": "true",
+        "appearanceSize": AppearanceSizePreference.medium.indexAsString,
+        "showOnScreen": ShowOnScreenPreference.active.indexAsString,
+        "showTitles": ShowTitlesPreference.windowTitle.indexAsString,
+        "shortcutStyle": ShortcutStylePreference.focusOnRelease.indexAsString,
+        "startAtLogin": "true",
+        "menubarIconShown": "true",
+        "exceptions": defaultExceptions(),
+        "captureWindowsInBackground": "true",
+        "screenRecordingPermissionSkipped": "false",
+        "settingsWindowShownOnFirstLaunch": "false",
+        // the one switcher shortcut: hold ⌘, press ⇥
+        "holdShortcut": defaultShortcut("⌘"),
+        "nextWindowShortcut": defaultShortcut("⇥"),
+        "appsToShow": AppsToShowPreference.all.indexAsString,
+        "spacesToShow": SpacesToShowPreference.all.indexAsString,
+        "screensToShow": ScreensToShowPreference.all.indexAsString,
+        "showMinimizedWindows": ShowHowPreference.show.indexAsString,
+        "showHiddenWindows": ShowHowPreference.show.indexAsString,
+        "showFullscreenWindows": ShowHowPreference.show.indexAsString,
+        "showWindowlessApps": ShowHowPreference.showAtTheEnd.indexAsString,
+        "windowOrder": WindowOrderPreference.recentlyFocused.indexAsString,
+        "showTabsAsWindows": GroupTabsPreference.singleWindow.indexAsString,
+    ]
 
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
+    /// A stored shortcut is a dictionary. Only `secureData` is read back; `string` is a readable copy for `defaults read`.
     private static let shortcutStorageStringField = "string"
     private static let shortcutStorageDataField = "secureData"
 
-    // persisted values
+    // shortcuts
     static var holdShortcut: Shortcut? { CachedUserDefaults.shortcut("holdShortcut") }
     static var nextWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("nextWindowShortcut") }
-    static var focusWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("focusWindowShortcut") }
-    static var cancelShortcut: Shortcut? { CachedUserDefaults.shortcut("cancelShortcut") }
-    static var closeWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("closeWindowShortcut") }
-    static var minDeminWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("minDeminWindowShortcut") }
-    static var toggleFullscreenWindowShortcut: Shortcut? { CachedUserDefaults.shortcut("toggleFullscreenWindowShortcut") }
-    static var hideShowAppShortcut: Shortcut? { CachedUserDefaults.shortcut("hideShowAppShortcut") }
-    static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
+
+    // bools and JSON
     static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
-    static var exceptions: [ExceptionEntry] { CachedUserDefaults.json("exceptions", [ExceptionEntry].self) }
+    static var exceptions: [ExceptionEntry] { CachedUserDefaults.jsonArray("exceptions", ExceptionEntry.self) }
     static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
     static var screenRecordingPermissionSkipped: Bool { CachedUserDefaults.bool("screenRecordingPermissionSkipped") }
     static var settingsWindowShownOnFirstLaunch: Bool { CachedUserDefaults.bool("settingsWindowShownOnFirstLaunch") }
+    static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
 
-    // macro values
+    // macro preferences
+    static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
     static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.macroPref("appearanceSize", AppearanceSizePreference.allCases) }
     static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.macroPref("showOnScreen", ShowOnScreenPreference.allCases) }
     static var showTitles: ShowTitlesPreference { CachedUserDefaults.macroPref("showTitles", ShowTitlesPreference.allCases) }
@@ -69,12 +64,14 @@ class Preferences {
     static var screensToShow: ScreensToShowPreference { CachedUserDefaults.macroPref("screensToShow", ScreensToShowPreference.allCases) }
     static var showMinimizedWindows: ShowHowPreference { CachedUserDefaults.macroPref("showMinimizedWindows", ShowHowPreference.allCases) }
     static var showHiddenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showHiddenWindows", ShowHowPreference.allCases) }
-    static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", ShowHowPreference.allCases) }
+    /// Fullscreen windows can't go at the end. The switcher and Settings parse the stored value against this same
+    /// list because they share one cache entry, so neither can cache a choice the other doesn't offer.
+    static let showFullscreenWindowsChoices = ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }
+    static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", showFullscreenWindowsChoices) }
     static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
     static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("windowOrder", WindowOrderPreference.allCases) }
     static var groupTabs: GroupTabsPreference { CachedUserDefaults.macroPref("showTabsAsWindows", GroupTabsPreference.allCases) }
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
-    static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
 
     static func initialize() {
         registerDefaults()
@@ -92,7 +89,7 @@ class Preferences {
         set("settingsWindowShownOnFirstLaunch", "true", false)
     }
 
-    static func defaultShortcut(_ keyEquivalent: String) -> [String: Any] {
+    private static func defaultShortcut(_ keyEquivalent: String) -> [String: Any] {
         shortcutStorage(shortcutFromKeyEquivalent(keyEquivalent), keyEquivalent)
     }
 
@@ -108,16 +105,22 @@ class Preferences {
         CachedUserDefaults.shortcut(key)
     }
 
-    static func set<T>(_ key: String, _ value: T, _ notify: Bool = true) where T: Encodable {
-        write(key, notify) { UserDefaults.standard.set(key == "exceptions" ? jsonEncode(value) : value, forKey: key) }
+    /// Every preference but the shortcuts and the exceptions is stored as a string.
+    static func set(_ key: String, _ value: String, _ notify: Bool = true) {
+        write(key, notify) { UserDefaults.standard.set(value, forKey: key) }
+    }
+
+    static func setExceptions(_ entries: [ExceptionEntry]) {
+        write("exceptions", true) { UserDefaults.standard.set(jsonEncode(entries), forKey: "exceptions") }
     }
 
     static func remove(_ key: String, _ notify: Bool = true) {
         write(key, notify) { UserDefaults.standard.removeObject(forKey: key) }
     }
 
-    /// Every mutation of a preference goes through here: the store write, then the cache that shadows it
-    /// (`CachedUserDefaults`), then the observers. Skipping the invalidation leaves readers on a stale value.
+    /// The setters' path: the store write, then the cache that shadows it (`CachedUserDefaults`), then the observers.
+    /// Skipping the invalidation leaves readers on a stale value. Two writes bypass it: `CachedUserDefaults`'s reset
+    /// of an unreadable value caches the default at once, and `resetAll` is followed by a restart.
     private static func write(_ key: String, _ notify: Bool, _ mutate: () -> Void) {
         mutate()
         CachedUserDefaults.removeFromCache(key)
@@ -148,34 +151,34 @@ class Preferences {
         ])
     }
 
-    static func jsonEncode<T>(_ value: T) -> String where T: Encodable {
+    private static func jsonEncode<T>(_ value: T) -> String where T: Encodable {
         return String(data: try! JSONEncoder().encode(value), encoding: .utf8)!
     }
 
-    static func archiveShortcut(_ shortcut: Shortcut?) -> Data {
+    private static func archiveShortcut(_ shortcut: Shortcut?) -> Data {
         try! NSKeyedArchiver.archivedData(withRootObject: shortcut ?? emptyShortcut, requiringSecureCoding: true)
     }
 
-    static func shortcutStorage(_ shortcut: Shortcut?, _ stringRepresentation: String?) -> [String: Any] {
+    private static func shortcutStorage(_ shortcut: Shortcut?, _ stringRepresentation: String?) -> [String: Any] {
         [
             shortcutStorageStringField: stringRepresentation ?? shortcut?.readableStringRepresentation(isASCII: true) ?? "",
             shortcutStorageDataField: archiveShortcut(shortcut),
         ]
     }
 
-    static func decodeShortcutStorage(_ value: Any) -> (Bool, Shortcut?) {
+    fileprivate static func decodeShortcutStorage(_ value: Any) -> (Bool, Shortcut?) {
         guard let storage = value as? [String: Any], let data = storage[shortcutStorageDataField] as? Data else { return (false, nil) }
         return unarchiveShortcut(data)
     }
 
-    static func unarchiveShortcut(_ data: Data) -> (Bool, Shortcut?) {
+    private static func unarchiveShortcut(_ data: Data) -> (Bool, Shortcut?) {
         let shortcut: Shortcut?
         shortcut = try? NSKeyedUnarchiver.unarchivedObject(ofClass: Shortcut.self, from: data)
         guard let shortcut else { return (false, nil) }
         return (true, shortcut.keyCode == .none && shortcut.modifierFlags == [] ? nil : shortcut)
     }
 
-    static func shortcutFromKeyEquivalent(_ keyEquivalent: String) -> Shortcut? {
+    private static func shortcutFromKeyEquivalent(_ keyEquivalent: String) -> Shortcut? {
         keyEquivalent.isEmpty ? nil : Shortcut(keyEquivalent: keyEquivalent)
     }
 }
@@ -184,38 +187,53 @@ class Preferences {
 /// switcher reads dozens of preferences per show, so what reaches `UserDefaults` from here is what this
 /// class failed to absorb.
 class CachedUserDefaults {
-    static var cache = ConcurrentMap<String, Any>()
+    private static let cache = ConcurrentMap<String, Any>()
+    /// Bumped by every `removeFromCache`, only under `cache`'s lock. A miss stores what it read only if nothing was
+    /// invalidated since its lookup: an off-main reader (`SystemPermissions.detect` reads
+    /// `screenRecordingPermissionSkipped`) racing a main-thread write would otherwise cache the old value until the
+    /// next write to that key.
+    private static var invalidations = 0
 
     static func removeFromCache(_ key: String) {
-        cache.withLock { $0.removeValue(forKey: key) }
+        cache.withLock {
+            invalidations += 1
+            $0.removeValue(forKey: key)
+        }
+    }
+
+    /// The cached value, if any, and the invalidation count to hand to `store` on a miss.
+    private static func lookup(_ key: String) -> (value: Any?, seen: Int) {
+        cache.withLock { ($0[key], invalidations) }
+    }
+
+    private static func store(_ key: String, _ value: Any, _ seen: Int) {
+        cache.withLock { if invalidations == seen { $0[key] = value } }
     }
 
     /// retrieve strings in the globalDomain (e.g. defaults read -g KeyRepeat)
     /// these may be nil since they don't have default values from AltTab
     ///
-    /// The value is cached on the way out, so every read after the first returns the user's setting.
+    /// The value is cached on the way out and served from the cache until `removeFromCache(key)`.
     /// A missing key caches `NSNull` rather than nothing, so the absent case stops being an XPC round trip
     /// to cfprefsd on every read; `cached as? String` reads that back as nil.
     static func globalString(_ key: String) -> String? {
-        if let cached = cache.withLock({ $0[key] }) {
-            return cached as? String
-        }
+        let (cached, seen) = lookup(key)
+        if let cached { return cached as? String }
         let string = UserDefaults.standard.string(forKey: key)
-        cache.withLock { $0[key] = string ?? NSNull() }
+        store(key, string ?? NSNull(), seen)
         return string
     }
 
     static func shortcut(_ key: String) -> Shortcut? {
-        if let cachedFinalValue = cache.withLock({ $0[key] }) {
-            return cachedFinalValue as? Shortcut
-        }
+        let (cached, seen) = lookup(key)
+        if let cached { return cached as? Shortcut }
         guard let objectValue = UserDefaults.standard.object(forKey: key) else {
-            cache.withLock { $0[key] = NSNull() }
+            store(key, NSNull(), seen)
             return nil
         }
         let (isValid, finalValue) = Preferences.decodeShortcutStorage(objectValue)
         if isValid {
-            cache.withLock { $0[key] = finalValue ?? NSNull() }
+            store(key, finalValue ?? NSNull(), seen)
             return finalValue
         }
         UserDefaults.standard.removeObject(forKey: key)
@@ -233,32 +251,37 @@ class CachedUserDefaults {
     /// some UI elements (e.g. dropdown, radios) need an int. We find the right int from the MacroPreference index
     static func intFromMacroPref(_ key: String, _ macroPreferences: [MacroPreference]) -> Int {
         let macroPref = macroPref(key, macroPreferences)
-        return macroPreferences.firstIndex { $0.localizedString == macroPref.localizedString }!
+        return macroPreferences.firstIndex { $0.localizedString == macroPref.localizedString } ?? 0
     }
 
-    static func json<T>(_ key: String, _ type: T.Type) -> T where T: Decodable {
-        return getThenConvertOrReset(key, { s in jsonDecode(s, type) })
+    /// An element this build can't read (a case a newer build added, a hand edit) is skipped in memory only; the
+    /// stored JSON stays as it is, so a build that knows the element still reads it. The next save of the list (an
+    /// edit in Settings) writes it without the skipped elements.
+    static func jsonArray<T>(_ key: String, _ type: T.Type) -> [T] where T: Decodable {
+        return getThenConvertOrReset(key, { s in
+            guard let decoded = try? JSONDecoder().decode(LossyDecodableArray<T>.self, from: Data(s.utf8)) else { return nil }
+            if decoded.skipped > 0 {
+                Logger.warning { "\(key): skipped \(decoded.skipped) unreadable entries; the stored value is kept" }
+            }
+            return decoded.elements
+        })
     }
 
+    /// `string(forKey:)` is nil for a stored array, dictionary or data (a `defaults write -array`), which gets the same
+    /// reset as an unparseable string.
     private static func getThenConvertOrReset<T>(_ key: String, _ getterFn: (String) -> T?) -> T {
-        if let cachedFinalValue = cache.withLock({ $0[key] }) {
-            return cachedFinalValue as! T
-        }
-        let stringValue = UserDefaults.standard.string(forKey: key)!
-        if let finalValue = getterFn(stringValue) {
-            cache.withLock { $0[key] = finalValue }
+        let (cached, seen) = lookup(key)
+        if let cached { return cached as! T }
+        if let stringValue = UserDefaults.standard.string(forKey: key), let finalValue = getterFn(stringValue) {
+            store(key, finalValue, seen)
             return finalValue
         }
-        // value couldn't be read properly; we remove it and work with the default
+        Logger.warning { "\(key): stored value is unreadable; resetting it to the default" }
         UserDefaults.standard.removeObject(forKey: key)
         let defaultStringValue = UserDefaults.standard.string(forKey: key)!
         let defaultFinalValue = getterFn(defaultStringValue)!
-        cache.withLock { $0[key] = defaultFinalValue }
+        store(key, defaultFinalValue, seen)
         return defaultFinalValue
-    }
-
-    private static func jsonDecode<T>(_ value: String, _ type: T.Type) -> T? where T: Decodable {
-        return value.data(using: .utf8).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 }
 
@@ -276,9 +299,9 @@ struct ExceptionEntry: Codable {
     }
 
     // Permissive decoder so we can read both the legacy single-string shape
-    // (windowTitleContains: String?) and the current array shape ([String]?). Without this,
-    // a decode failure on legacy data would cause `getThenConvertOrReset` in Preferences to
-    // wipe the entry back to defaultExceptions(), losing the user's patterns.
+    // (windowTitleContains: String?) and the current array shape ([String]?). Without this, a legacy
+    // entry would fail to decode and be skipped by `CachedUserDefaults.jsonArray`, and the next save
+    // from Settings would drop it with its patterns.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.bundleIdentifier = try c.decode(String.self, forKey: .bundleIdentifier)

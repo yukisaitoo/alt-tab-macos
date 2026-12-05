@@ -1,13 +1,8 @@
 import XCTest
 
-/// Pins `AxTitleNotificationPolicy.verdict` — the decision `AxObserverRegistry.refreshTitle` applies.
-/// Pure data in, a verdict out: no AX, no IPC, no globals.
-///
-/// The #6011 regression: an `AXTitleChanged` naming a node INSIDE a Chromium window was recorded as that
-/// window's title. The node's title is empty, an empty title falls back to the app name when the
-/// WindowServer has none either, and the switcher listed a live browser window as "Chromium".
-class AxTitleNotificationPolicyTests: XCTestCase {
-
+/// Pins `AxTitleNotificationPolicy.verdict` (applied by `AxObserverRegistry.refreshTitle`; regression #6011)
+/// and `pushCoversTitle` (applied by `Applications.refreshWindowTitleAndTabs`; regression #6089).
+final class AxTitleNotificationPolicyTests: XCTestCase {
     // MARK: - A. The window's own rename
 
     /// an `AXWindow` naming a title records that title

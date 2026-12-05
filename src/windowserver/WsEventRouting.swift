@@ -60,7 +60,7 @@ struct WsEventIngress {
         let at: TimeInterval
     }
 
-    struct Drain: Equatable {
+    struct Drain {
         let events: [Event]
         let coalescedGeometryEvents: Int
     }

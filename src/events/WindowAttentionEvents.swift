@@ -47,24 +47,13 @@ class WindowAttentionEvents {
     /// CGS field ids. Not in `CGEventTypes.h`, but `CGEventGetIntegerValueField` is public API and these are
     /// the ids its private cousin `SLEventGetEventRecord` reads the same values from — cross-checked field by
     /// field against the raw `SLSEventRecord` on macOS 26.6.
-    private struct Fields {
-        let targetPid: CGEventField
-        let windowId: CGEventField
-        let recordLength: CGEventField
-        let subtype: CGEventField
-
-        init?() {
-            guard let targetPid = CGEventField(rawValue: 40),
-                  let windowId = CGEventField(rawValue: 51),
-                  let recordLength = CGEventField(rawValue: 50),
-                  let subtype = CGEventField(rawValue: 83) else { return nil }
-            self.targetPid = targetPid
-            self.windowId = windowId
-            self.recordLength = recordLength
-            self.subtype = subtype
-        }
+    /// The force unwraps can't fail: an imported C enum's `init(rawValue:)` accepts any value.
+    private enum Fields {
+        static let targetPid = CGEventField(rawValue: 40)!
+        static let windowId = CGEventField(rawValue: 51)!
+        static let recordLength = CGEventField(rawValue: 50)!
+        static let subtype = CGEventField(rawValue: 83)!
     }
-    private static let fields = Fields()
     /// AppKit-defined events. `NSEvent.EventType.appKitDefined` is 13; the mask is that bit alone.
     private static let appKitDefinedType = 13
     /// the record length every measured type-13 event carried, used as the layout probe
@@ -73,17 +62,11 @@ class WindowAttentionEvents {
     private static var eventTap: CFMachPort?
 
     static func observe() {
-        guard fields != nil else {
-            Logger.debug { "attention tap: event fields unsupported" }
-            return
-        }
-        eventTap = CGEvent.tapCreate(
+        eventTap = CGEvent.createInputTap(
             tap: .cgAnnotatedSessionEventTap,
-            place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: CGEventMask(1 << appKitDefinedType),
-            callback: handler,
-            userInfo: nil)
+            callback: handler)
         guard let eventTap else {
             Logger.debug { "attention tap: not installed" }
             return
@@ -115,13 +98,14 @@ class WindowAttentionEvents {
     /// the field ids may mean something else on this OS build and a wid read from them would be a guess. The
     /// event is dropped and nothing is stamped.
     private static func decode(_ event: CGEvent) {
-        guard let fields else { return }
-        let length = event.getIntegerValueField(fields.recordLength)
+        let length = event.getIntegerValueField(Fields.recordLength)
         guard length == expectedRecordLength else { return }
-        let subtype = Int(event.getIntegerValueField(fields.subtype))
-        guard let kind = AttentionSubtype(rawValue: subtype) else { return other(subtype) }
-        let wid = CGWindowID(truncatingIfNeeded: event.getIntegerValueField(fields.windowId))
-        let pid = pid_t(truncatingIfNeeded: event.getIntegerValueField(fields.targetPid))
+        let subtype = Int(event.getIntegerValueField(Fields.subtype))
+        guard let kind = AttentionSubtype(rawValue: subtype) else {
+            return Logger.debug { "attention tap: unhandled subtype \(subtype)" }
+        }
+        let wid = CGWindowID(truncatingIfNeeded: event.getIntegerValueField(Fields.windowId))
+        let pid = pid_t(truncatingIfNeeded: event.getIntegerValueField(Fields.targetPid))
         guard wid != 0, pid > 0 else { return }
         DispatchQueue.main.async { deliver(kind, pid: pid, wid: wid) }
     }
@@ -143,16 +127,12 @@ class WindowAttentionEvents {
     private static func isOurOwnPanel(_ pid: pid_t) -> Bool {
         pid == AXUIElement.currentProcessPid
     }
-
-    private static func other(_ subtype: Int) {
-        guard Logger.debugEnabled else { return }
-        Logger.debug { "attention tap: unhandled subtype \(subtype)" }
-    }
 }
 
 /// The type-13 subtypes with a known sender inside the WindowServer, each traced to its `CPXPostEvent` call
-/// site; the rest are logged as unhandled. Only 9 has ever been seen posting (`WindowAttentionEvents`). 18 and
-/// 19 are decoded anyway so that an OS build which starts posting them is acted on.
+/// site; the rest are logged as unhandled. Of the acquire subtypes only 9 has been seen posting; 22 and 23 are
+/// the observed resign pair, decoded only so `deliver` can ignore them (`WindowAttentionEvents`). 18 and 19 are
+/// decoded anyway so that an OS build which starts posting them is acted on.
 enum AttentionSubtype: Int {
     /// `CGXSendDeferredAct` — a click that activates another app's window.
     case clickActivate = 9

@@ -33,33 +33,34 @@ final class FocusIntentPolicyTests: XCTestCase {
 
     func testCurrentTargetCoveredByAnotherAppNeedsARaise() {
         let surfaces = [surface(2, terminal), surface(1, safari)]
-        XCTAssertTrue(FocusOutcomePolicy.needsRaise(1, safari, safari, true, surfaces))
+        XCTAssertTrue(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces: surfaces))
     }
 
     func testCorrectZOrderNeedsNoRaise() {
         let surfaces = [surface(1, safari), surface(2, terminal)]
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true, surfaces))
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces: surfaces))
     }
 
     func testSupersededOrNoLongerFrontTargetNeedsNoRaise() {
         let surfaces = [surface(2, terminal), surface(1, safari)]
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, false, surfaces))
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, terminal, true, surfaces))
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: false, surfaces: surfaces))
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: terminal, current: true, surfaces: surfaces))
     }
 
     func testATargetMissingFromTheScreenNeedsNoRaise() {
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true, [surface(2, terminal)]))
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true,
+            surfaces: [surface(2, terminal)]))
     }
 
     func testNonCoveringAndTransparentWindowsNeedNoRaise() {
         let away = CGRect(x: 200, y: 200, width: 100, height: 100)
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true,
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces:
             [surface(2, terminal, away), surface(1, safari)]))
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true,
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces:
             [surface(2, terminal, alpha: 0), surface(1, safari)]))
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true,
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces:
             [surface(2, terminal, layer: 3), surface(1, safari)]))
-        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, safari, true,
+        XCTAssertFalse(FocusOutcomePolicy.needsRaise(1, safari, frontPid: safari, current: true, surfaces:
             [surface(2, safari), surface(1, safari)]))
     }
 
@@ -135,8 +136,8 @@ final class FocusIntentPolicyTests: XCTestCase {
         XCTAssertNil(policy.finish(second, wid: 2, now: 0.6), "the intent was re-asserted twice for one clobber")
     }
 
-    /// An operation reports its outcome once, so the re-assert cannot start another round of repairs.
-    func testARepairDoesNotCascade() {
+    /// An operation reports its outcome once: a second `finish` for the same generation owes nothing.
+    func testAnOperationReportsItsOutcomeOnce() {
         var policy = FocusIntentPolicy()
         let first = policy.request(wid: 1, pid: safari, now: 0)
         policy.noteReordered(first, now: 0.01)
@@ -191,7 +192,8 @@ final class FocusIntentPolicyTests: XCTestCase {
         policy.supersede()
         XCTAssertFalse(policy.mayProceed(pending), "an operation kept acting after a focus it cannot repair to")
         XCTAssertNil(policy.finish(pending, wid: 1, now: 0.3))
-        XCTAssertNil(policy.awaitedAnswer(now: 0.3), "nothing was asked of an app, so nothing is awaited")
+        XCTAssertNil(policy.awaitedAnswer(now: 0.3),
+                     "supersede() must drop the awaited answer: no app is asked about a switch that was abandoned")
     }
 
     /// The switch is awaited from the request until the app it aimed at answers. Only that app can: a read
@@ -254,5 +256,30 @@ final class FocusIntentPolicyTests: XCTestCase {
         _ = policy.request(wid: 1, pid: safari, now: 0)
         XCTAssertNotNil(policy.awaitedAnswer(now: FocusIntentPolicy.repairHorizon))
         XCTAssertNil(policy.awaitedAnswer(now: FocusIntentPolicy.repairHorizon + 0.01))
+    }
+
+    /// A busy app blocks the un-minimize step for most of the AX timeout, so the read and its rereads land
+    /// near or past a horizon counted from the request. Counted from the last z-order touch, a stale reread
+    /// is still asked again instead of walking the left window up the order.
+    func testTheWaitRunsFromTheLastZOrderTouchNotTheRequest() {
+        var policy = FocusIntentPolicy()
+        let slow = policy.request(wid: 1, pid: safari, now: 0)
+        policy.noteReordered(slow, now: 0.95)
+        XCTAssertTrue(policy.answeredTooEarly(pid: safari, wid: 2, attempt: 1, now: 1.07))
+        XCTAssertEqual(policy.awaitedAnswer(now: 1.07)?.wid, 1, "attention would reuse the left window's answer")
+        _ = policy.request(wid: 3, pid: safari, now: 1.1)
+        policy.noteReordered(slow, now: 1.2)
+        XCTAssertNil(policy.awaitedAnswer(now: 2.15), "a superseded operation's touch extended the newer wait")
+        XCTAssertNotNil(policy.awaitedAnswer(now: 2.05))
+    }
+
+    /// Steps 1 and 2 touch at once, then the raise times out (no touch) and its re-resolve takes longer still:
+    /// the read goes out seconds after the last touch, and the wait runs from there.
+    func testTheWaitRunsFromTheReadAfterARaiseThatTimedOut() {
+        var policy = FocusIntentPolicy()
+        let slow = policy.request(wid: 1, pid: safari, now: 0)
+        policy.noteReordered(slow, now: 0.01)
+        policy.noteAsked(slow, now: 2.3)
+        XCTAssertTrue(policy.answeredTooEarly(pid: safari, wid: 2, attempt: 1, now: 2.4))
     }
 }

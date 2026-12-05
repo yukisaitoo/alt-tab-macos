@@ -12,14 +12,16 @@ class DebugLogsWindow: NSPanel {
     private var isAutoScrolling = true
     private var isPerformingAutoScroll = false
     private var entries = [(LogLevel, String)]()
-    private var captureStartedAt = Date()
+    /// Bumped by each new tap. A line carries the generation of the tap that delivered it, so lines already queued
+    /// when the log was cleared are dropped. `Logger.setTap` runs on Logger's serial write queue, after every line
+    /// queued before it, and unlike a timestamp this doesn't depend on the wall clock.
+    private var tapGeneration = 0
     private var isListening = false
     private var windowAdmissionCheckbox: NSButton!
     private var filterWindowAdmission = false
     private static let logFont = NSFont.userFixedPitchFont(ofSize: 11)!
     private static let levels: [LogLevel] = [.debug, .info, .warning, .error]
     private static let defaultAttrs: [NSAttributedString.Key: Any] = [.font: logFont, .foregroundColor: NSColor.labelColor]
-    private static let levelWords: [LogLevel: String] = [.debug: "DEBG", .info: "INFO", .warning: "WARN", .error: "ERRO"]
 
     convenience init() {
         self.init(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
@@ -47,13 +49,11 @@ class DebugLogsWindow: NSPanel {
     }
 
     private static func colorDot(_ color: NSColor) -> NSImage {
-        let size = NSSize(width: 8, height: 8)
-        let image = NSImage(size: size)
-        image.lockFocus()
-        color.setFill()
-        NSBezierPath(ovalIn: NSRect(origin: .zero, size: size)).fill()
-        image.unlockFocus()
-        return image
+        NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            return true
+        }
     }
 
     private func setupView() {
@@ -89,8 +89,8 @@ class DebugLogsWindow: NSPanel {
         textView.font = Self.logFont
         textView.isHorizontallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.textContainer?.widthTracksTextView = false
-        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer!.widthTracksTextView = false
+        textView.textContainer!.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         scrollView.documentView = textView
@@ -137,19 +137,24 @@ class DebugLogsWindow: NSPanel {
 
     private func startListening() {
         guard !isListening else { return }
-        captureStartedAt = Date()
-        Logger.setTap { [weak self] level, message, emittedAt in
-            DispatchQueue.main.async { self?.appendEntry(level, message, emittedAt) }
-        }
+        installTap()
         // Capture every level, including tab-detection decisions, regardless of the `--logs=` level.
         Logger.minLevel = .debug
         isListening = true
     }
 
+    private func installTap() {
+        tapGeneration += 1
+        let generation = tapGeneration
+        Logger.setTap { [weak self] level, message in
+            DispatchQueue.main.async { self?.appendEntry(level, message, generation) }
+        }
+    }
+
     private func stopListening() {
         guard isListening else { return }
         Logger.setTap(nil)
-        Logger.minLevel = Logger.decideLevel()
+        Logger.initialize()
         isListening = false
     }
 
@@ -164,14 +169,13 @@ class DebugLogsWindow: NSPanel {
     }
 
     private func shouldShowEntry(_ level: LogLevel, _ message: String) -> Bool {
-        level.rawValue >= selectedMinLevel.rawValue &&
+        level >= selectedMinLevel &&
             (!filterWindowAdmission || message.contains("surface accepted") || message.contains("surface not admitted"))
     }
 
     private func attributedLine(_ text: String, _ level: LogLevel) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text, attributes: Self.defaultAttrs)
-        guard let word = Self.levelWords[level],
-              let range = text.range(of: word) else { return result }
+        guard let range = text.range(of: level.word) else { return result }
         result.addAttribute(.foregroundColor, value: Self.colorForLevel(level),
                             range: NSRange(range, in: text))
         return result
@@ -185,18 +189,16 @@ class DebugLogsWindow: NSPanel {
             result.append(attributedLine(entry.1, entry.0))
         }
         textView.textStorage?.setAttributedString(result)
-        textView.needsDisplay = true
         if isAutoScrolling {
             scrollToBottom()
         }
     }
 
-    private func appendEntry(_ level: LogLevel, _ message: String, _ emittedAt: Date) {
-        // Formatting and delivery are asynchronous; clearing must also discard pending older entries.
-        guard isListening, emittedAt >= captureStartedAt else { return }
+    private func appendEntry(_ level: LogLevel, _ message: String, _ generation: Int) {
+        guard isListening, generation == tapGeneration else { return }
         entries.append((level, message))
         guard shouldShowEntry(level, message) else { return }
-        let prefix = textView.string.isEmpty ? "" : "\n"
+        let prefix = (textView.textStorage?.length ?? 0) == 0 ? "" : "\n"
         textView.textStorage?.append(attributedLine(prefix + message, level))
         if isAutoScrolling {
             scrollToBottom()
@@ -211,15 +213,11 @@ class DebugLogsWindow: NSPanel {
         copyLogsButton.title = "Copied!"
         copyLogsButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
         copyFeedbackTimer?.invalidate()
-        copyFeedbackTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.copyLogsButton.title = "Copy all"
-            self.copyLogsButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-        }
+        copyFeedbackTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in self?.resetCopyFeedback() }
     }
 
     private func clearLogs() {
-        captureStartedAt = Date()
+        if isListening { installTap() }
         entries.removeAll()
         textView.textStorage?.setAttributedString(NSAttributedString())
         scrollView.contentView.setBoundsOrigin(.zero)
@@ -236,9 +234,8 @@ class DebugLogsWindow: NSPanel {
 
     private func scrollToBottom() {
         textView.layoutManager?.ensureLayout(for: textView.textContainer!)
-        guard let documentView = scrollView.documentView else { return }
         let clipView = scrollView.contentView
-        let maxY = documentView.frame.height - clipView.bounds.height
+        let maxY = textView.frame.height - clipView.bounds.height
         guard maxY > 0 else { return }
         isPerformingAutoScroll = true
         clipView.setBoundsOrigin(NSPoint(x: clipView.bounds.origin.x, y: maxY))
@@ -247,12 +244,9 @@ class DebugLogsWindow: NSPanel {
 
     // periphery:ignore:parameters notification - NotificationCenter selector signature
     @objc private func scrollViewDidScroll(_ notification: Notification) {
-        guard !isPerformingAutoScroll,
-              let documentView = scrollView.documentView else { return }
+        guard !isPerformingAutoScroll else { return }
         let clipView = scrollView.contentView
-        let contentHeight = documentView.frame.height
-        let scrollOffset = clipView.bounds.origin.y + clipView.bounds.height
-        isAutoScrolling = scrollOffset >= contentHeight - 1
+        isAutoScrolling = clipView.bounds.origin.y + clipView.bounds.height >= textView.frame.height - 1
     }
 
     override func makeKeyAndOrderFront(_ sender: Any?) {

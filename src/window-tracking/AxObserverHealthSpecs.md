@@ -8,8 +8,8 @@ infers nothing about focus; the registry makes the calls and obeys the decisions
 
 Every app is subscribed to exactly five notifications: focused-window changed, main-window changed,
 title changed, window created, and element destroyed. Focused-UI-element changed is not representable: it
-harmed JetBrains-derived apps, LibreOffice and MATLAB. Each of the five replaces work AltTab would otherwise
-do itself:
+harmed JetBrains-derived apps, LibreOffice and MATLAB. The two focus notifications are the baseline; the
+other three replace work AltTab would otherwise do itself:
 
 - title changed replaces re-reading every app's titles on every order event; it registered on every app
   owning user-facing windows in a 52-app probe;
@@ -33,12 +33,22 @@ a deadline. Only subscribed notifications count as capabilities.
   cannot-complete: some apps answer it with Accessibility granted, and AltTab losing its own permission
   restarts the process instead.
 - An invalid element or invalid observer means the observer outlived what it named. The observer is rebuilt
-  under a new generation; capabilities already known unsupported stay so, the rest are attempted again.
+  under a new generation; capabilities already known unsupported stay so, the rest are attempted again, each
+  keeping its cannot-complete tier. The old observer's subscription calls not yet started are dropped.
+  Only the first rebuild since a notification last subscribed is immediate; each further one releases the
+  observer and creates the next after a cooldown on the sparse schedule (1s doubling to 30s), so an app that
+  answers every new observer with an invalid element is not rebuilt as fast as it answers.
+- The registry's whole-machine rescan (with the app's acquisition give-ups forgotten) is owed only the first
+  time a process answers; a rebuild re-subscribes an app that already has.
 - Any other failure goes straight to the 30s cooldown.
 - A failed `AXObserverCreate` puts the observer itself in a cooldown on the sparse schedule; a success resets
   that schedule.
 
-A cooldown is released only by `recover` once its deadline has passed. Each cooldown schedules its own
+These tiers are the observer's own. The retry and quarantine rules `AXCallScheduler` applies to AX calls in
+general are in `SchedulingPolicySpecs.md` (RetryPolicy).
+
+A notification's cooldown is released by `recover`, and the observer's by `beginObserverCreation`, each only
+once its deadline has passed. Each cooldown schedules its own
 release; activation of the app, wake and unlock also try, and a 30s backstop tick runs only while something
 waits out a cooldown. A released notification keeps its tier, so another refusal backs off further.
 
@@ -46,7 +56,8 @@ waits out a cooldown. A released notification keeps its tier, so another refusal
 
 The table is keyed by pid, so it never holds two states for one process. A new `ProcessGeneration` for a pid
 replaces the old entry. Subscription results and callbacks carry the observer generation; anything from a
-replaced, rebuilt or torn-down observer is ignored. Teardown is generation-checked, and a reused pid starts
+replaced, rebuilt or torn-down observer is ignored. A callback for a notification still subscribing is
+accepted: it proves the registration succeeded, and can arrive before the result. Teardown is generation-checked, and a reused pid starts
 from a fresh entry.
 
 ## Window-node end reconciliation
@@ -56,10 +67,13 @@ does not by itself end the window. The reducer moves the window to `axElementEnd
 
 - a fresh AX lookup can heal the cached element in place;
 - WindowServer absence confirms that the surface ended;
-- a retained surface plus a completed current-Space AX absence confirms a non-tab close;
+- a retained surface plus a completed current-Space AX absence confirms a non-tab close; a non-tab window
+  the AX query did not cover stays `replacementPending`;
 - a tab needs positive evidence: a still-published sibling whose tab bar lost a tab, or no published window
   on a Space the group was on still carrying the group's `AXTabGroup` (a whole-group close, where Finder
-  keeps the last surface). Windows the AX query did not cover stay `replacementPending`;
+  keeps the last surface). Every sibling is asked whether it is still published, even for a tab with no
+  count of its own, and a live sibling rules out the whole-group close. Without that evidence a tab stays
+  `replacementPending`;
 - a hidden app's AX absence is never a close: WeChat ends its window's element on ⌘H while the surface stays
   (#6020). Only WindowServer absence can condemn it until the app is shown again.
 

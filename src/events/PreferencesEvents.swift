@@ -1,8 +1,6 @@
 import Cocoa
 
-/// Side-effect dispatcher for preference changes. Each branch of `preferenceChanged(_:)`
-/// calls into a domain-specific owner (Menubar, LoginItem, ControlsTab, DockPreviews) rather than
-/// implementing the side effect inline.
+/// Routes a changed preference key to its side effect.
 class PreferencesEvents {
     private static var initialized = false
     private static let preferencesRequiringUiReset = [
@@ -31,16 +29,11 @@ class PreferencesEvents {
         }
         ControlsTab.preferenceChanged(key)
         switch key {
-        case "menubarIconShown": applyMenubarPreferencesIfReady()
+        case "menubarIconShown": Menubar.menubarIconCallback(nil)
         case "startAtLogin": LoginItem.applyCurrentPreference()
         case "dockPreviews": DockPreviews.applyPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()
         default: break
         }
-    }
-
-    private static func applyMenubarPreferencesIfReady() {
-        guard Menubar.isInitialized else { return }
-        Menubar.menubarIconCallback(nil)
     }
 }

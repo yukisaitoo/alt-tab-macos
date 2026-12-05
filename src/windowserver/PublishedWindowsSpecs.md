@@ -71,5 +71,5 @@ app (step 1). Neither should ever reach the sweep.
    there and still names its key window. Returning early on empty would silently delete this whole feature.
 5. **All three nil** → `[]`, and the caller falls through to the brute-force.
 
-`attributes` must be exactly `[kAXWindows, kAXFocusedWindow, kAXMainWindow]`, in that order, for the same
-reason.
+`attributes` must hold exactly `kAXWindows`, `kAXFocusedWindow` and `kAXMainWindow`. Their order does not
+matter: the read maps each answer back by its key.

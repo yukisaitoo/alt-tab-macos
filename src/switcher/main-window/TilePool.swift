@@ -1,7 +1,8 @@
 import Foundation
 
-/// How many tiles `TilesView.recycledViews` must hold. A tile bakes the switcher's appearance (title font,
-/// image shadows) in when it is built, and `Appearance` holds placeholder values (a 3pt font, red shadows)
+/// How many tiles `TilesView.recycledViews` must hold. A tile bakes part of the switcher's appearance in when it
+/// is built (the title's one-line height, measured in `Appearance.font`); later shows refresh its content and
+/// frames, and only `TilesView.reset()` reapplies the rest. `Appearance` holds placeholder values (a 3pt red font)
 /// until launch applies the real ones right before building the switcher UI. Windows start arriving earlier:
 /// the WindowServer tap is installed ahead of the permission gate, which resumes launch asynchronously. So
 /// no tile is built before the UI, and the UI's first pool covers every window already known.

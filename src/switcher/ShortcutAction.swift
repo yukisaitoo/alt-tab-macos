@@ -1,26 +1,22 @@
 import Cocoa
 
-struct ShortcutAction {
-    let id: String
-    let perform: () -> Void
-}
-
 enum ShortcutActions {
-    static let all: [ShortcutAction] = [
-        ShortcutAction(id: "focusWindowShortcut", perform: { App.focusTarget() }),
-        ShortcutAction(id: "→", perform: { App.cycleSelection(.right) }),
-        ShortcutAction(id: "←", perform: { App.cycleSelection(.left) }),
-        ShortcutAction(id: "↑", perform: { App.cycleSelection(.up) }),
-        ShortcutAction(id: "↓", perform: { App.cycleSelection(.down) }),
-        ShortcutAction(id: "cancelShortcut", perform: {
-            guard SwitcherSession.isActive else { return }
-            App.hideUi()
-        }),
-        ShortcutAction(id: "closeWindowShortcut", perform: { onSelectedWindow(closesOneTab: true) { $0.close() } }),
-        ShortcutAction(id: "minDeminWindowShortcut", perform: { onSelectedWindow { $0.minDemin() } }),
-        ShortcutAction(id: "toggleFullscreenWindowShortcut", perform: { onSelectedWindow { $0.toggleFullscreen() } }),
-        ShortcutAction(id: "hideShowAppShortcut", perform: { onSelectedWindow { $0.application.hideOrShow() } }),
-    ]
+    static func execute(_ id: String) {
+        switch id {
+            case "focusWindowShortcut", "holdShortcut": App.focusTarget()
+            case "nextWindowShortcut": App.showUiOrCycleSelection(false)
+            case "→": App.cycleSelection(.right)
+            case "←": App.cycleSelection(.left)
+            case "↑": App.cycleSelection(.up)
+            case "↓": App.cycleSelection(.down)
+            case "cancelShortcut": App.hideUi()
+            case "closeWindowShortcut": onSelectedWindow(closesOneTab: true) { $0.close() }
+            case "minDeminWindowShortcut": onSelectedWindow { $0.minDemin() }
+            case "toggleFullscreenWindowShortcut": onSelectedWindow { $0.toggleFullscreen() }
+            case "hideShowAppShortcut": onSelectedWindow { $0.application.hideOrShow() }
+            default: break
+        }
+    }
 
     /// Acting on a tile is a commitment to THAT window, so from here the selection follows it by id rather
     /// than being re-derived as the default pick. Every one of these actions reorders the list under the
@@ -31,25 +27,5 @@ enum ShortcutActions {
         guard let window = Windows.selectedWindow() else { return }
         Windows.commitToActionTarget(window, closesOneTab: closesOneTab)
         act(window)
-    }
-
-    private static let byId: [String: ShortcutAction] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-
-    static func find(_ id: String) -> ShortcutAction? {
-        byId[id]
-    }
-
-    static func execute(_ id: String) {
-        if let action = find(id) {
-            action.perform()
-            return
-        }
-        if id == "holdShortcut" {
-            App.focusTarget()
-            return
-        }
-        if id == "nextWindowShortcut" {
-            App.showUiOrCycleSelection(false)
-        }
     }
 }

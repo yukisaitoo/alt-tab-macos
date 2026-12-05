@@ -23,7 +23,8 @@ they read as one family and close to macOS's own Cmd+Tab and Mission Control:
   live buttons on top in the same places (`TileOverView.buttonOrigins`).
 - **Windowless apps** have no window buttons. They show their icon enlarged (about half the thumbnail box) and
   centred, with its badge scaled to it. Unless titles show app names, they have no title row; the name is the tile's tooltip and VoiceOver label.
-  Their selection and hover highlight is a square as wide as the tile, centred vertically (`TileView.highlightFrame`).
+  Without a title row, their selection and hover highlight is a square as wide as the tile, centred vertically
+  (`TileView.highlightFrame`); with one, it covers the whole tile like a window's.
 
 ## Checking
 

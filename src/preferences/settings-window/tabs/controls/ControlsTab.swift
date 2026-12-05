@@ -13,30 +13,25 @@ class ControlsTab {
     /// `nextWindowShortcut`, `closeWindowShortcut`, arrow keys, etc.). Driven by `applyShortcutPreference`.
     static var shortcuts = [String: ATShortcut]()
 
-    /// UI lookup: for any recorder currently displayed in Settings, its (control, label string).
-    /// Populated by `LabelAndControl.makeRecorder`.
+    /// The recorders built in Settings, by their shortcut id. Populated by `LabelAndControl.makeRecorder`.
     static var shortcutControls = [String: CustomRecorderControl]()
 
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
 
-    static let triggerLabel = NSLocalizedString("Trigger", comment: "")
+    private static let triggerLabel = NSLocalizedString("Trigger", comment: "")
     private static let holdLabel = NSLocalizedString("Hold", comment: "")
     private static let andPressLabel = NSLocalizedString("and press", comment: "")
-    private static let staticManagedShortcutPreferences = [
-        "focusWindowShortcut", "cancelShortcut",
-        "closeWindowShortcut", "minDeminWindowShortcut", "toggleFullscreenWindowShortcut", "hideShowAppShortcut",
+    /// The always-active ("when active") shortcuts with their labels, in the order `ShortcutsWhenActiveSheet` lists
+    /// them. `conflictLabel(_:)` names a conflicting one from here, without needing its (possibly unbuilt) sheet.
+    static let staticShortcuts: [(id: String, label: String)] = [
+        ("focusWindowShortcut", NSLocalizedString("Focus selected window", comment: "")),
+        ("cancelShortcut", NSLocalizedString("Cancel", comment: "")),
+        ("closeWindowShortcut", NSLocalizedString("Close window", comment: "")),
+        ("minDeminWindowShortcut", NSLocalizedString("Minimize/Deminimize window", comment: "")),
+        ("toggleFullscreenWindowShortcut", NSLocalizedString("Fullscreen/Defullscreen window", comment: "")),
+        ("hideShowAppShortcut", NSLocalizedString("Hide/Show app", comment: "")),
     ]
-    /// Canonical id → localized label for the always-active ("when active") shortcuts. Single source
-    /// of truth: `ShortcutsWhenActiveSheet` reads its row titles from here, and `conflictLabel(_:)`
-    /// uses it to name a conflicting shortcut without needing its (possibly-unbuilt) sheet control.
-    static let staticShortcutLabels = [
-        "focusWindowShortcut": NSLocalizedString("Focus selected window", comment: ""),
-        "cancelShortcut": NSLocalizedString("Cancel", comment: ""),
-        "closeWindowShortcut": NSLocalizedString("Close window", comment: ""),
-        "minDeminWindowShortcut": NSLocalizedString("Minimize/Deminimize window", comment: ""),
-        "toggleFullscreenWindowShortcut": NSLocalizedString("Fullscreen/Defullscreen window", comment: ""),
-        "hideShowAppShortcut": NSLocalizedString("Hide/Show app", comment: ""),
-    ]
+    private static let staticManagedShortcutPreferences = staticShortcuts.map { $0.id }
     private static let arrowKeys = ["←", "→", "↑", "↓"]
     private static let arrowKeyCodes: Set<KeyCode> = [.leftArrow, .rightArrow, .upArrow, .downArrow]
 
@@ -84,7 +79,7 @@ class ControlsTab {
             (NSLocalizedString("Show windows from screens", comment: ""), "screensToShow", ScreensToShowPreference.allCases),
             (NSLocalizedString("Show minimized windows", comment: ""), "showMinimizedWindows", ShowHowPreference.allCases),
             (NSLocalizedString("Show hidden windows", comment: ""), "showHiddenWindows", ShowHowPreference.allCases),
-            (NSLocalizedString("Show fullscreen windows", comment: ""), "showFullscreenWindows", ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }),
+            (NSLocalizedString("Show fullscreen windows", comment: ""), "showFullscreenWindows", Preferences.showFullscreenWindowsChoices),
             (NSLocalizedString("Show apps with no open window", comment: ""), "showWindowlessApps", ShowHowPreference.allCases),
         ]
         rows.forEach { table.addRow(TableGroupView.Row(leftTitle: $0.0, rightViews: [LabelAndControl.makeDropdown($0.1, $0.2)])) }
@@ -127,29 +122,33 @@ class ControlsTab {
         SettingsWindow.shared.beginSheet(shortcutsWhenActiveSheet)
     }
 
+    /// Re-applying an unchanged shortcut (opening the Controls tab replays every recorder) keeps its registration:
+    /// removing it first would re-enable native ⌘⇥ for a moment and repeat the Carbon and WindowServer calls.
     private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String) {
+        if let old = shortcuts[controlId], old.scope == scope, old.triggerPhase == triggerPhase,
+           old.shortcut.carbonKeyCode == shortcut.carbonKeyCode, old.shortcut.carbonModifierFlags == shortcut.carbonModifierFlags { return }
         let atShortcut = ATShortcut(shortcut, controlId, scope, triggerPhase)
         removeShortcutIfExists(controlId)
         shortcuts[controlId] = atShortcut
         if scope == .global {
             KeyboardEvents.addGlobalShortcut(controlId, atShortcut.shortcut)
-            ControlsTab.toggleNativeCommandTabIfNeeded()
+            toggleNativeCommandTabIfNeeded()
         }
         recomputeEscapeAbsorption()
     }
 
     /// Issue #5585. The shared cghidEventTap absorbs Esc keyDown only when a configured shortcut
     /// binds Escape; otherwise Esc passes through to the active app unchanged.
-    static func recomputeEscapeAbsorption() {
+    private static func recomputeEscapeAbsorption() {
         KeyboardEvents.anyShortcutUsesEscape = shortcuts.values.contains { $0.shortcut.carbonKeyCode == kVK_Escape }
         KeyboardEvents.updateEscapeAbsorptionTap()
     }
 
     /// Thin adapter over `NativeHotkeyResolver.resolve` — builds the snapshot inputs from the live
-    /// shortcut registry and applies the resolver's verdict via the symbolic-hotkey API. See
-    /// `NativeHotkeyResolverSpecs.md` for the kernel's invariants and #5653's root cause.
-    static func toggleNativeCommandTabIfNeeded() {
-        let snapshots = shortcuts.values.map { ShortcutSnapshot(modifiers: $0.shortcut.carbonModifierFlags, keyCode: $0.shortcut.carbonKeyCode) }
+    /// shortcut registry and applies the resolver's verdict via the symbolic-hotkey API. Only global shortcuts
+    /// count; `NativeHotkeyResolverSpecs.md` says why, and #5653's root cause.
+    private static func toggleNativeCommandTabIfNeeded() {
+        let snapshots = shortcuts.values.filter { $0.scope == .global }.map { ShortcutSnapshot(modifiers: $0.shortcut.carbonModifierFlags, keyCode: $0.shortcut.carbonKeyCode) }
         let result = NativeHotkeyResolver.resolve(shortcuts: snapshots, holdShortcutModifiers: shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags)
         setNativeCommandTabEnabled(false, Array(result.disable))
         setNativeCommandTabEnabled(true, Array(result.enable))
@@ -168,15 +167,13 @@ class ControlsTab {
                 shortcutChangedCallback(nextWindowShortcut)
             }
         } else {
-            let newShortcut = combineHoldAndNextWindow(controlId, sender)
-            if newShortcut == nil {
+            guard let baseShortcut = (sender as! RecorderControl).objectValue else {
                 removeShortcutIfExists(controlId)
                 restrictModifiersOfHoldShortcut(controlId, [])
-                (sender as! CustomRecorderControl).objectValue = nil
-            } else {
-                addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, newShortcut!, controlId)
-                restrictModifiersOfHoldShortcut(controlId, [(sender as! CustomRecorderControl).objectValue!.modifierFlags])
+                return
             }
+            addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, combine(controlId, baseShortcut), controlId)
+            restrictModifiersOfHoldShortcut(controlId, [baseShortcut.modifierFlags])
         }
     }
 
@@ -186,21 +183,12 @@ class ControlsTab {
         }
     }
 
-    static func combineHoldAndNextWindow(_ controlId: String, _ sender: NSControl) -> Shortcut? {
-        guard let baseShortcut = (sender as! RecorderControl).objectValue else { return nil }
-        if controlId == "nextWindowShortcut" {
-            return combineShortcuts(Preferences.holdShortcut, baseShortcut)
-        }
-        return baseShortcut
-    }
-
     /// Human-readable label for the action bound to `id`, resolved purely from the model — the id plus
-    /// `staticShortcutLabels` — NOT from `shortcutControls`, so the conflict dialog can name a shortcut
+    /// `staticShortcuts` — NOT from `shortcutControls`, so the conflict dialog can name a shortcut
     /// whose sheet was never built. Returns nil for ids with no known action.
     static func conflictLabel(_ id: String) -> String? {
-        if arrowKeys.contains(id) { return NSLocalizedString("Arrow keys", comment: "") }
         if id == "holdShortcut" || id == "nextWindowShortcut" { return triggerLabel }
-        return staticShortcutLabels[id]
+        return staticShortcuts.first { $0.id == id }?.label
     }
 
     /// Clear the shortcut bound to `id` and let the normal preference-change pipeline reconcile the
@@ -218,8 +206,8 @@ class ControlsTab {
     }
 
     /// The prompt a conflicting recording raises: unassign whatever holds the shortcut, or cancel
-    /// (Esc). `true` means the user chose to unassign. It is a sheet on `window`, which defaults to Settings.
-    static func confirmUnassigningConflict(_ informativeText: String, in window: NSWindow? = SettingsWindow.shared) -> Bool {
+    /// (Esc). `true` means the user chose to unassign. It is a sheet on `window`.
+    static func confirmUnassigningConflict(_ informativeText: String, in window: NSWindow?) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = NSLocalizedString("Conflicting shortcut", comment: "")
@@ -241,7 +229,7 @@ class ControlsTab {
             }
             shortcuts.removeValue(forKey: controlId)
             if atShortcut.scope == .global {
-                ControlsTab.toggleNativeCommandTabIfNeeded()
+                toggleNativeCommandTabIfNeeded()
             }
             recomputeEscapeAbsorption()
         }
@@ -271,11 +259,12 @@ class ControlsTab {
     }
 
     private static func combinedShortcut(_ controlId: String) -> Shortcut? {
-        guard let baseShortcut = Preferences.shortcut(controlId) else { return nil }
-        if controlId == "nextWindowShortcut" {
-            return combineShortcuts(Preferences.holdShortcut, baseShortcut)
-        }
-        return baseShortcut
+        Preferences.shortcut(controlId).map { combine(controlId, $0) }
+    }
+
+    /// The press is registered with the hold's modifiers added; every other shortcut as recorded.
+    private static func combine(_ controlId: String, _ baseShortcut: Shortcut) -> Shortcut {
+        controlId == "nextWindowShortcut" ? combineShortcuts(Preferences.holdShortcut, baseShortcut) : baseShortcut
     }
 
     private static func combineShortcuts(_ holdShortcut: Shortcut?, _ baseShortcut: Shortcut) -> Shortcut {
@@ -283,11 +272,14 @@ class ControlsTab {
         return Shortcut(code: baseShortcut.keyCode, modifierFlags: [holdShortcut.modifierFlags, baseShortcut.modifierFlags], characters: baseShortcut.characters, charactersIgnoringModifiers: baseShortcut.charactersIgnoringModifiers)
     }
 
-    /// The arrows always move the selection. A saved shortcut on an arrow key would fire alongside them (every
-    /// matching shortcut runs), so it is unassigned.
+    /// The arrows always move the selection. A saved arrow shortcut that fires on the same press would run
+    /// alongside them (every matching shortcut runs), so it is unassigned; one with its own modifiers, like ⇧←, stays.
     private static func registerArrowKeys() {
-        shortcuts.values.filter { arrowKeyCodes.contains($0.shortcut.keyCode) && !arrowKeys.contains($0.id) }
-            .forEach { unassignShortcut($0.id) }
+        let hold = shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
+        shortcuts.values.filter {
+            arrowKeyCodes.contains($0.shortcut.keyCode) && !arrowKeys.contains($0.id)
+                && ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: $0.shortcut.carbonModifierFlags.cleaned(), holdModifiers: hold)
+        }.forEach { unassignShortcut($0.id) }
         arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
     }
 

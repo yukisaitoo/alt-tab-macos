@@ -2,10 +2,6 @@ import Cocoa
 
 class Throttler {
     private let delayInNanoseconds: UInt64
-    /// Starts with no last run, so the FIRST call is a leading edge rather than one throttled against the
-    /// instant this object happened to be built. Swift builds a static lazily, i.e. inside the first call
-    /// itself, so starting at `now` would make the first call pay the whole delay (the launch window
-    /// inventory would wait a full window, and an early summon would draw an empty switcher).
     private var slot = ThrottleSlot<() -> Void>()
 
     init(delayInMs: Int) {
@@ -18,8 +14,9 @@ class Throttler {
             case .runNow: block()
             case .coalesce: break
             case .scheduleTail(let remainingNs):
+                let generation = slot.tailGeneration
                 DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(Int(remainingNs))) { [self] in
-                    slot.takeTail(nowNs: DispatchTime.now().uptimeNanoseconds)?()
+                    slot.takeTail(nowNs: DispatchTime.now().uptimeNanoseconds, generation: generation)?()
                 }
         }
     }
@@ -45,28 +42,21 @@ class ThrottlerWithKey {
         map.withLock { $0[key] = nil }
     }
 
-    func removeEntries(withPrefix prefix: String) {
-        map.withLock { map in
-            for key in map.keys where key.hasPrefix(prefix) {
-                map[key] = nil
-            }
-        }
-    }
-
     func throttleOrProceed(key: String, queue: LabeledOperationQueue? = nil, priority: Operation.QueuePriority = .normal, _ block: @escaping () -> Void) {
-        let decision = map.withLock { map in
-            map[key, default: ThrottleSlot()].offer(block, nowNs: DispatchTime.now().uptimeNanoseconds, delayNs: delayInNanoseconds)
+        let (decision, generation) = map.withLock { map in
+            (map[key, default: ThrottleSlot()].offer(block, nowNs: DispatchTime.now().uptimeNanoseconds, delayNs: delayInNanoseconds),
+             map[key]!.tailGeneration)
         }
         switch decision {
             case .runNow: run(block, queue, priority)
             case .coalesce: break
-            case .scheduleTail(let remaining): scheduleTail(key, remaining, queue, priority)
+            case .scheduleTail(let remaining): scheduleTail(key, generation, remaining, queue, priority)
         }
     }
 
-    private func scheduleTail(_ key: String, _ remaining: UInt64, _ queue: LabeledOperationQueue?, _ priority: Operation.QueuePriority) {
+    private func scheduleTail(_ key: String, _ generation: UInt64, _ remaining: UInt64, _ queue: LabeledOperationQueue?, _ priority: Operation.QueuePriority) {
         let tailBlock = {
-            let latest = self.map.withLock { $0[key]?.takeTail(nowNs: DispatchTime.now().uptimeNanoseconds) }
+            let latest = self.map.withLock { $0[key]?.takeTail(nowNs: DispatchTime.now().uptimeNanoseconds, generation: generation) }
             latest?()
         }
         guard let queue else {
@@ -89,8 +79,8 @@ class ThrottlerWithKey {
 
 final class ConcurrentMap<K: Hashable, V>: @unchecked Sendable {
     private var map = [K: V]()
-    // os_unfair_lock is ~10x lighter than NSLock on the uncontended path (single atomic CAS, no ObjC dispatch).
-    // The hot path holds the lock for a dictionary lookup or assignment only; contention is rare.
+    // os_unfair_lock: a single atomic on the uncontended path, no ObjC dispatch. The hot path holds the lock
+    // for a dictionary lookup or assignment only; contention is rare.
     private let lock: UnsafeMutablePointer<os_unfair_lock> = {
         let p = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
         p.initialize(to: os_unfair_lock())

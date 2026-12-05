@@ -5,35 +5,21 @@ import Foundation
 /// `orderOut:` / `show:false` Electron windows, WeChat/Teams hidden windows, etc. The pixel content may
 /// be absent, black, or anything; what matters is that AltTab shouldn't offer it as a switch target.
 ///
-/// **Two exact WindowServer facts, not two inferences.** There are exactly two phantom families, and the
-/// batched query AltTab already issues states both of them outright:
-///
-/// | family | producer | the fact |
-/// |---|---|---|
-/// | ordered out | Electron `show:false` (#5714, #5495, #5496) | the ordered-in bit is clear |
-/// | alpha 0 | Outlook reminders (#5170, #5448) | `alpha == 0` |
-///
-/// Both were measured on macOS 26 by driving the two shapes on a probe's own windows. The split is real:
-/// AX does NOT see the alpha-0 phantom (it lists it as an ordinary `AXStandardWindow`), and only the
-/// ordered-out one is absent from `kAXWindows`.
-///
-/// Neither family is inferred. "Absent from every Space" is also what a live window looks like when our
-/// Space data is wrong (#5791 / #5954), and "CGS tagged it invisible" is also what CGS says about a freshly
-/// reopened Electron window for seconds after it is on screen and focused (#5849) — such a window is
-/// ordered IN, so the exact fact needs no focus exemption.
+/// There are two phantom families, ordered out (`orderOut:` / `show:false`) and alpha 0, and the batched
+/// WindowServer query states each one as an exact fact: the ordered-in bit and the alpha. Those two facts
+/// are the primary signals. The Space-based inference ("absent from every Space") remains only as a fallback
+/// for windows that are ordered out, and the ordered-in bit overrides it. Families, producers and the
+/// disambiguation order are in `PhantomWindowDetectorSpecs.md`.
 ///
 /// Pure kernel over the test-constructible `WindowState` + `ApplicationState` records (no SkyLight, no
-/// `@testable`). Two entry points, by how much the caller knows:
+/// `@testable`).
 enum PhantomWindowDetector {
     /// Synchronous, cheap — evaluated on every read (the derived `Window.isPhantom`). It sees the two exact
     /// facts, plus the latched CGS verdict fed in through `s.isPhantom` (`TrackedWindow.cgsPhantomLatch`,
     /// set by `WindowEventReducer` from `cgsVerdict`).
     ///
-    /// EXCEPTION — `isTabbed` clears the flag. AX tab detection is authoritative but lands AFTER a window
-    /// is first seen, so an inactive tab is briefly Space-less and ordered out before the reducer's
-    /// `updateTabState` runs. A real phantom is never part of an AXTabGroup, so clearing is safe. Without this
-    /// the latch's monotonic OR leaves inactive tabs stuck phantom, so "Group tabs: separate window for each
-    /// tab" shows only the active tab (one per app).
+    /// Production never reaches the `isTabbed` line: its one caller, `TrackedWindow.isPhantom`, decides the
+    /// tab exemption before calling here and passes `storedWindowState`, whose `isTabbed` is always false.
     static func syncVerdict(_ s: WindowState, _ app: ApplicationState,
                             isOrderedIn: Bool, alpha: Float) -> Bool {
         if s.isTabbed { return false }
@@ -63,7 +49,7 @@ enum PhantomWindowDetector {
         // so its spaceIds are backfilled from the active sibling), a minimized window, a hidden app's
         // window. They must be cleared BEFORE anything else, else "absent from every Space" flags them
         // phantom even though they're real (the inactive-tab / fullscreen-tab disappearance). A true phantom
-        // is none of these. Mirrors `syncVerdict`, which exempts a tab from its first line.
+        // is none of these.
         if s.isTabbed || s.isMinimized || app.isHidden { return false }
         // CGS dropped the wid from every Space AND every list: gone, whatever anything else says.
         if !inAllList { return true }

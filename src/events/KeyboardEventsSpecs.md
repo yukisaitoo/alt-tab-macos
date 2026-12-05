@@ -11,17 +11,19 @@ arrive out of order.
 
 - The common flows (hold modifier → press next-window key → release) resolve to the expected
   summon/cycle/focus actions.
-- **Missing events**: when an expected event is dropped, the machine recovers where it safely can and
-  otherwise degrades predictably.
-- **Out-of-order events** are tolerated.
+- **Missing modifier-up**: on the shortcut's key-up, a hold release that never arrived is inferred from the
+  live modifier state. While the modifier still reads as held, nothing is inferred.
+- **Out-of-order events**: a modifier-up that arrives before the shortcut's key-down doesn't stop that
+  key-down from summoning while the modifier reads as held; the release is then inferred on its key-up.
 - **Lost hold release**: a session still open because its modifier-up never arrived is settled on the
   tile the user saw, before the next summon's key-down cycles the selection.
 - **Delayed Carbon hotkeys** (`ModifierReleaseLog`): a hotkey delayed behind main-thread work still
   commits its own physically completed gesture. Two complete hold+Tab pairs stay two sessions; two Tab
   taps under one held modifier stay one. Only the registered switching chord is recorded, auto-repeats
   are not, a registration change resets the log, and a key-down Carbon never reports is forgotten so the
-  next gesture doesn't pair with its release (#6091). Caps Lock does not stop a hotkey pairing with its
-  key-down.
+  next gesture doesn't pair with its release (#6091). It is forgotten only after main has had a second free
+  to deliver it: a wait that a second stall overran starts over. Caps Lock does not stop a hotkey pairing
+  with its key-down.
 - In-switcher shortcuts (close window) act on the selection.
 - `doNothingOnRelease` doesn't focus on release.
 - **Escape**: while the switcher is active, Escape fires the cancel shortcut; when the switcher is closed,

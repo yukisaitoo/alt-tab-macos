@@ -8,8 +8,6 @@ class LightImageLayer: CALayer {
         contentsGravity = .resize
         magnificationFilter = .trilinear
         minificationFilter = .trilinear
-        minificationFilterBias = 0.0
-        shouldRasterize = false
         delegate = NoAnimationDelegate.shared
     }
 

@@ -22,13 +22,13 @@ struct AttentionDriver {
     /// Resolves the facts the model needs but a reducer input does not carry. Closures because the live
     /// answers come from `Applications`/`TabGroups`, and tests supply their own.
     struct Context {
-        let generation: (pid_t) -> ProcessGeneration?
+        let generation: (pid_t) -> ProcessGeneration
         /// the wid that stands for this window in the switcher — itself, or its tab group's representative
         let representativeOf: (CGWindowID) -> CGWindowID?
         /// the app that is frontmost RIGHT NOW, from the model rather than from observed transitions
         let frontmostPid: () -> pid_t?
         /// is a `kAXFocusedWindow` answer for this app already on its way, because AltTab asked it to focus a
-        /// window and reads back where focus landed (`FocusIntents.awaitedAnswer`)
+        /// window and reads back where focus landed (`FocusIntents.isAwaitingAnswer`)
         let answerPending: (pid_t) -> Bool
     }
 
@@ -44,9 +44,8 @@ struct AttentionDriver {
 
     private(set) var attention = AttentionModelState()
     private var attentionSequence: UInt64 = 0
-    /// When the model asked for a bounded `kAXFocusedWindow` read. The answer is generated at the activation
-    /// and lands after whatever the app said in the meantime, so it has to carry the sequence it was ISSUED
-    /// at — that is the one place per-process monotonicity has teeth.
+    /// When the model asked for a bounded `kAXFocusedWindow` read: its answer carries this sequence, not one
+    /// taken on arrival (why: `AttentionModel`, the `.named` case).
     private var readIssuedAt = [ProcessGeneration: IngressSequence]()
     /// Each process's latest AX answer, waiting out its settle timer (`AttentionEngine.axSemanticFocus`).
     /// Per process: one app's burst must not delay another's answer.
@@ -59,30 +58,42 @@ struct AttentionDriver {
         if case let .appActivated(pid, _) = input, let observed, result.wid != nil {
             if let representative = context.representativeOf(observed) {
                 result.wid = representative
-            } else if let process = context.generation(pid) {
-                result = reduceAttention([.windowInvalidated(observed), .frontProcessChanged(process)])
+            } else {
+                result = reduceAttention([.windowInvalidated(observed), .frontProcessChanged(context.generation(pid))])
             }
         }
         return Outcome(wid: result.wid, observedWid: observed, readPid: result.readProcess?.pid)
     }
 
-    /// A click naming its target. The strongest evidence in the system and the earliest: it lands before the
-    /// app has reacted, and it is right even when the app never reacts at all.
-    mutating func decideDirected(pid: pid_t, wid: CGWindowID, context: Context) -> Outcome {
-        guard let process = register(pid, context), let identity = identity(wid, process, context) else {
-            return Outcome(wid: nil, observedWid: wid, readPid: nil)
-        }
+    /// The sequence a click arrived under, taken before it may wait for its window's discovery, so an answer
+    /// the app gives meanwhile is still the newer one.
+    mutating func stampDirected() -> IngressSequence { nextAttention() }
+
+    /// A click naming its target, under the sequence `stampDirected` gave it. The strongest evidence in the
+    /// system and the earliest: it lands before the app has reacted, and it is right even when the app never
+    /// reacts at all.
+    mutating func decideDirected(pid: pid_t, wid: CGWindowID, sequence: IngressSequence, context: Context) -> Outcome {
+        let identity = self.identity(wid, register(pid, context), context)
         let result = reduceAttention([.named(.click, observed: identity.observed,
-            representative: identity.representative, nextAttention())])
+            representative: identity.representative, sequence)])
         return Outcome(wid: result.wid, observedWid: wid, readPid: nil)
+    }
+
+    /// The model's current context with its window resolved through the current tab mapping: the stored
+    /// target is the tile that stood for the named window when it was named, and a regroup since may have
+    /// handed that role to another tab.
+    func currentUserContext(_ context: Context) -> CurrentUserContext {
+        let stored = attention.currentUserContext
+        guard case let .window(target) = stored, let named = attention.visibleFrontFact?.observed.wid,
+              let representative = context.representativeOf(named) else { return stored }
+        return .window(WindowIdentity(process: target.process, wid: representative))
     }
 
     /// Stamp an AX answer at ingress. Settling may delay when it is reduced, but never redates it. It
     /// supersedes whatever this process had pending.
     mutating func offerSemantic(pid: pid_t, wid: CGWindowID, context: Context) -> SemanticAttentionOffer? {
         syncFrontmost(context)
-        guard let process = register(pid, context) else { return nil }
-        let offer = SemanticAttentionOffer(process: process, wid: wid, sequence: nextAttention())
+        let offer = SemanticAttentionOffer(process: register(pid, context), wid: wid, sequence: nextAttention())
         pendingSemantic[pid] = offer
         return offer
     }
@@ -99,10 +110,10 @@ struct AttentionDriver {
     /// sequence and wins even though this method is called last.
     mutating func decideSemantic(_ offer: SemanticAttentionOffer, context: Context) -> Outcome {
         syncFrontmost(context)
-        guard context.generation(offer.process.pid) == offer.process,
-              let identity = identity(offer.wid, offer.process, context) else {
+        guard context.generation(offer.process.pid) == offer.process else {
             return Outcome(wid: nil, observedWid: offer.wid, readPid: nil)
         }
+        let identity = self.identity(offer.wid, offer.process, context)
         let result = reduceAttention([.named(.app, observed: identity.observed,
             representative: identity.representative, offer.sequence)])
         return Outcome(wid: result.wid, observedWid: offer.wid, readPid: nil)
@@ -127,20 +138,20 @@ struct AttentionDriver {
     private mutating func translate(_ input: ReducerInput, _ context: Context) -> [AttentionModelInput] {
         switch input {
         case let .appActivated(pid, _):
-            guard let process = register(pid, context) else { return [] }
+            let process = register(pid, context)
             if context.answerPending(pid) { return [.frontProcessChangedAwaitingAnswer(process)] }
             return [.frontProcessChanged(process)]
         case let .axFocusedWindowRead(pid, wid, viaActivationRead):
             syncFrontmost(context)
-            guard let process = register(pid, context),
-                  let identity = identity(wid, process, context) else { return [] }
+            let process = register(pid, context)
+            let identity = self.identity(wid, process, context)
             let issued = viaActivationRead ? readIssuedAt.removeValue(forKey: process) : nil
             return [.named(viaActivationRead ? .activationRead : .app, observed: identity.observed,
                 representative: identity.representative, issued ?? nextAttention())]
         case let .axFocusedWindowReadFailed(pid):
-            guard let process = register(pid, context) else { return [] }
-            // The read this process was waiting on will never answer. Drop its issue sequence, or the next
-            // one would carry a sequence older than its own arrival and lose to nothing at all.
+            let process = register(pid, context)
+            // The read will never answer. Clear its in-flight slot, or `reduceAttention` would issue no further
+            // reads for this process.
             readIssuedAt[process] = nil
             return [.focusedWindowUnknown(process)]
         case let .windowDestroyed(wid), let .livenessConfirmedDead(wid):
@@ -151,8 +162,7 @@ struct AttentionDriver {
              .windowServerStateRead, .spacesSynced, .cgsWindowListsRead,
              .axElementEnded, .axElementReconciled,
              .holdReleaseCheck, .dragOutCheck, .standaloneTabCheck,
-             // Our own commit coming back through the bridge. Offering it again would decide against our own
-             // output.
+             // filtered earlier, in `AttentionEngine.dispatched`; listed for exhaustiveness
              .attentionCommitted:
             return []
         }
@@ -192,7 +202,8 @@ struct AttentionDriver {
     /// started produces none, so without this its answers would be about a process the model does not think
     /// is in front, and Cmd+` inside it would move nothing.
     private mutating func syncFrontmost(_ context: Context) {
-        guard let pid = context.frontmostPid(), let process = context.generation(pid) else { return }
+        guard let pid = context.frontmostPid() else { return }
+        let process = context.generation(pid)
         guard attention.frontProcess != process else { return }
         _ = AttentionModel.reduce(&attention, .processStarted(process))
         _ = AttentionModel.reduce(&attention, .frontProcessChanged(process))
@@ -201,14 +212,14 @@ struct AttentionDriver {
     /// A pid the model has not seen — or has seen under an older generation — is registered before its event
     /// is offered, so it does not answer `staleGeneration` for every app that was already running when AltTab
     /// started.
-    private mutating func register(_ pid: pid_t, _ context: Context) -> ProcessGeneration? {
-        guard let process = context.generation(pid) else { return nil }
+    private mutating func register(_ pid: pid_t, _ context: Context) -> ProcessGeneration {
+        let process = context.generation(pid)
         _ = AttentionModel.reduce(&attention, .processStarted(process))
         return process
     }
 
     private func identity(_ wid: CGWindowID, _ process: ProcessGeneration,
-                          _ context: Context) -> (observed: WindowIdentity, representative: WindowIdentity?)? {
+                          _ context: Context) -> (observed: WindowIdentity, representative: WindowIdentity?) {
         let observed = WindowIdentity(process: process, wid: wid)
         guard let representativeWid = context.representativeOf(wid) else { return (observed, nil) }
         return (observed, WindowIdentity(process: process, wid: representativeWid))

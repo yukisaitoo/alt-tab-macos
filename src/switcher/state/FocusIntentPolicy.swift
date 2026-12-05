@@ -1,10 +1,9 @@
 import Foundation
 import CoreGraphics
 
-/// Names one focus request. Monotonic, so a later request is always the newer intent.
-struct FocusGeneration: RawRepresentable, Hashable, Comparable {
+/// Names one focus request; only identity matters.
+struct FocusGeneration: RawRepresentable, Hashable {
     let rawValue: UInt64
-    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 /// **Whether a switch that reported success left another app's window over its target** (#6064). See "Verifying
@@ -19,14 +18,15 @@ struct FocusOutcomePolicy {
     }
 
     /// Re-read at the execution boundary: a native click or Cmd-Tab does not create an AltTab generation.
-    /// Unknown focus and work delayed more than a second are not grounds for moving another window.
+    /// Unknown focus and work delayed past `FocusIntentPolicy.repairHorizon` are not grounds for moving another
+    /// window.
     static func mayRaise(_ targetWid: CGWindowID, _ targetPid: pid_t, frontPid: pid_t?, focusedWid: CGWindowID?,
                          current: Bool, now: TimeInterval, deadline: TimeInterval) -> Bool {
         current && now <= deadline && frontPid == targetPid && focusedWid == targetWid
     }
 
-    static func needsRaise(_ targetWid: CGWindowID, _ targetPid: pid_t, _ frontPid: pid_t?, _ current: Bool,
-                           _ surfaces: [Surface]) -> Bool {
+    static func needsRaise(_ targetWid: CGWindowID, _ targetPid: pid_t, frontPid: pid_t?, current: Bool,
+                           surfaces: [Surface]) -> Bool {
         guard current, frontPid == targetPid,
               let targetIndex = surfaces.firstIndex(where: { $0.wid == targetWid }) else { return false }
         let target = surfaces[targetIndex]
@@ -56,7 +56,7 @@ struct FocusIntentPolicy {
     /// more likely one they chose than one AltTab owes them.
     static let repairHorizon: TimeInterval = 1
 
-    struct Intent: Equatable {
+    struct Intent {
         let generation: FocusGeneration
         let wid: CGWindowID
         let pid: pid_t
@@ -67,9 +67,9 @@ struct FocusIntentPolicy {
     private(set) var current: Intent?
     /// **The switch AltTab has asked for and not yet heard about.** Once an operation has run, it reads the
     /// app's focused window back (`readFocusedWindowAfterFocusing`); until that answer lands, what the app
-    /// would say about its focused window is about the window the user is LEAVING. Its one reader does not
-    /// write the order from the request either: attention refuses to reuse that previous answer on the
-    /// activation this focus provokes, and waits for the real one.
+    /// would say about its focused window is about the window the user is LEAVING. Readers go through
+    /// `awaitedAnswer`, and none writes the order from the request either: attention refuses to reuse that
+    /// previous answer on the activation this focus provokes, and waits for the real one.
     private var awaited: Intent?
     /// When each live operation LAST moved the z-order — every such call reports, so the newest stamp is
     /// the one the one-repair rule compares against. Absent means the operation bailed before touching
@@ -98,6 +98,8 @@ struct FocusIntentPolicy {
 
     /// Bounded by `repairHorizon`, like a repair and for the same reason: an operation that bailed before its
     /// read never answers at all, and past that horizon what the app says is more likely the user's own doing.
+    /// It runs from the operation's last z-order touch or its read (`noteReordered`, `noteAsked`), not the
+    /// request; why is in "What is still awaited" in FocusIntentPolicySpecs.md.
     func awaitedAnswer(now: TimeInterval) -> Intent? {
         guard let awaited, now - awaited.at <= Self.repairHorizon else { return nil }
         return awaited
@@ -120,8 +122,9 @@ struct FocusIntentPolicy {
     static let earlyAnswerRereadDelay: TimeInterval = 0.1
 
     /// **An app too busy to answer has not answered.** The focused-window read's 250ms cap expiring is
-    /// `.appUnresponsive`. Read as "no window", the switch would go unheard: the activation has already
-    /// deferred to this read, and a busy app that recovers posts no focus change. It propagates,
+    /// `.appUnresponsive`. Read as "no window", the answer would be lost: attention is waiting on an
+    /// activation read, the activation a focus provoked has deferred to the read after that focus, and a busy
+    /// app that recovers posts no focus change. It propagates,
     /// so `AXCallScheduler` asks again within its 60-second retry budget
     /// (`testFocusedWindowReadPropagatesOnlyBusyErrors`). Any other failure is the app's answer: no window.
     static func focusedWindowAnswer<T>(_ read: () throws -> T?) throws -> T? {
@@ -148,6 +151,18 @@ struct FocusIntentPolicy {
     /// when the operation last touched anything.
     mutating func noteReordered(_ generation: FocusGeneration, now: TimeInterval) {
         reorderedAt[generation] = now
+        restartWait(generation, now: now)
+    }
+
+    /// The operation stamped `generation` is asking where focus landed. A raise that times out stamps no touch,
+    /// so this can come seconds after the last one.
+    mutating func noteAsked(_ generation: FocusGeneration, now: TimeInterval) {
+        restartWait(generation, now: now)
+    }
+
+    private mutating func restartWait(_ generation: FocusGeneration, now: TimeInterval) {
+        guard let awaited, awaited.generation == generation else { return }
+        self.awaited = Intent(generation: generation, wid: awaited.wid, pid: awaited.pid, at: now)
     }
 
     /// The operation stamped `generation`, which was focusing `wid`, is done. Returns the intent to
@@ -190,6 +205,10 @@ class FocusIntents {
 
     func noteReordered(_ generation: FocusGeneration) {
         withPolicy { $0.noteReordered(generation, now: ProcessInfo.processInfo.systemUptime) }
+    }
+
+    func noteAsked(_ generation: FocusGeneration) {
+        withPolicy { $0.noteAsked(generation, now: ProcessInfo.processInfo.systemUptime) }
     }
 
     func finish(_ generation: FocusGeneration, wid: CGWindowID) -> FocusIntentPolicy.Intent? {

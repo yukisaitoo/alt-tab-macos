@@ -14,6 +14,7 @@ class Screens {
 }
 
 extension NSScreen {
+    /// First read after launch has seen a screen (`App.launchOnceAScreenAttaches`).
     static var preferred = NSScreen.screens.first!
     private static var uuidCache = [ObjectIdentifier: ScreenUuid]()
 
@@ -46,8 +47,9 @@ extension NSScreen {
               let focusedWindow = Windows.byWindowId[identity.wid] else { return NSScreen.withActiveMenubar() }
         // Read the focused window's cached screen rather than refreshing it here: this runs on the show
         // path (NSScreen.updatePreferred), and a fresh one needs the window's Spaces, a synchronous CGS call (#5721).
-        // The screen is kept fresh off-main on focus events and by Applications.syncSpacesState; the only
-        // cost is a possibly-wrong active screen on the very first summon of a never-yet-resolved window.
+        // The screen is refreshed on main as a reducer effect (`.updateScreenId`) on focus events and after the
+        // off-main Spaces re-query lands (Applications.syncSpacesState); the only cost is a possibly-wrong
+        // active screen on the very first summon of a never-yet-resolved window.
         guard let screenId = focusedWindow.screenId else { return NSScreen.withActiveMenubar() }
         return Screens.all[screenId] ?? NSScreen.withActiveMenubar()
     }
@@ -97,16 +99,13 @@ extension NSScreen {
     }
 
     func physicalSize() -> CGSize? {
-        if let number = number() {
-            let size = CGDisplayScreenSize(number)
-            // CGDisplayScreenSize docs says it can return "zero"
-            if size.width > 0 && size.height > 0 &&
-                   // CGDisplayScreenSize may return wrong values; we compare physical and logical ratios to reject
-                   abs(ratio() - (size.width / size.height)) < 0.2 {
-                return size
-            }
-        }
-        return nil
+        guard let number = number() else { return nil }
+        let size = CGDisplayScreenSize(number)
+        // CGDisplayScreenSize docs says it can return "zero"
+        guard size.width > 0 && size.height > 0 else { return nil }
+        // CGDisplayScreenSize may return wrong values; we compare physical and logical ratios to reject
+        guard abs(ratio() - (size.width / size.height)) < 0.2 else { return nil }
+        return size
     }
 
     func repositionPanel(_ window: NSWindow) {

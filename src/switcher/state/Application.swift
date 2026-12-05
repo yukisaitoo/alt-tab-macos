@@ -3,12 +3,9 @@ import ApplicationServices.HIServices.AXUIElement
 
 @dynamicMemberLookup
 class Application: NSObject {
-    // kvObservers should be listed first, so it gets deinit'ed first; otherwise it can crash
     var kvObservers: [NSKeyValueObservation]?
-    /// Canonical data record this application exposes to the switcher's logic kernels (see
-    /// `ApplicationState`). The subscript below forwards `app.pid` / `app.bundleIdentifier` /
-    /// `app.localizedName` / `app.isHidden` through here, so call sites read/write `state`'s
-    /// fields by their original names without per-property boilerplate on this class.
+    /// Canonical data record this application exposes to the switcher's logic kernels; the subscript below
+    /// forwards its fields.
     var state: ApplicationState
     var runningApplication: NSRunningApplication
     var axUiElement: AXUIElement?
@@ -18,7 +15,7 @@ class Application: NSObject {
     var dockLabel: String?
     /// Mirrors of the two `NSRunningApplication` properties this class reads repeatedly. Reading either one
     /// off `runningApplication` triggers a full LaunchServices dynamic-property refresh, and
-    /// `canShowWindowlessPlaceholder` reads three of them per call. Both are KVO-compliant, so the observers
+    /// `canShowWindowlessPlaceholder` reads both of them per call. Both are KVO-compliant, so the observers
     /// below keep these exact instead of re-fetching. Seeded before `ensureAxUiElement()`, which reads
     /// `activationPolicy` during `init`.
     private(set) var activationPolicy: NSApplication.ActivationPolicy
@@ -100,7 +97,7 @@ class Application: NSObject {
             observeMirror(\.activationPolicy) { [weak self] app, _ in
                 guard let self else { return }
                 self.activationPolicy = app.activationPolicy
-                if self.canShowWindowlessPlaceholder() { _ = self.addWindowlessWindowIfNeeded() }
+                if self.canShowWindowlessPlaceholder() { self.addWindowlessWindowIfNeeded() }
                 else { self.removeWindowlessAppWindow() }
                 self.ensureAxUiElement()
             },
@@ -151,12 +148,23 @@ class Application: NSObject {
         }
     }
 
+    /// Main-thread only: the icon size the queued rasterization was issued at, so windows discovered before it
+    /// lands don't queue copies, while one issued before launch set the icon size (it rasterizes to nothing)
+    /// doesn't block the fetch launch makes afterwards.
+    private var iconFetchSize: NSSize?
+
     func fetchAppIcon() {
-        guard icon == nil else { return }
+        let size = TilesPanel.maxPossibleAppIconSize
+        guard icon == nil, iconFetchSize != size else { return }
+        iconFetchSize = size
         BackgroundWork.screenshotsQueue.addOperation { [weak self] in
-            guard let self, self.icon == nil else { return }
+            guard let self else { return }
             let icon = Application.appIconWithoutPadding(self.runningApplication.icon)
-            DispatchQueue.main.async { [weak self] in self?.icon = icon }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.iconFetchSize == size { self.iconFetchSize = nil }
+                if let icon { self.icon = icon }
+            }
         }
     }
 
@@ -171,7 +179,7 @@ class Application: NSObject {
         focusedWindow = nil
         // The add/remove pair is logged because the placeholder's LIFECYCLE was the #5849 bug: it is added
         // while an app's only window looks phantom, and a path that misses the removal shows the app twice.
-        Logger.debug { "windowless + \(self.runningApplication.localizedName ?? "?") pid=\(self.pid) (no non-phantom window)" }
+        Logger.debug { "windowless + \(self.localizedName ?? "?") pid=\(self.pid) (no non-phantom window)" }
         App.refreshOpenUiAfterExternalEvent([])
         return window
     }
@@ -186,9 +194,9 @@ class Application: NSObject {
     }
 
     func removeWindowlessAppWindow() {
-        guard let windowlessAppWindow = (Windows.list.first { $0.isWindowlessApp == true && $0.application.pid == self.pid }) else { return }
+        guard let windowlessAppWindow = (Windows.list.first { $0.isWindowlessApp && $0.application.pid == self.pid }) else { return }
         Windows.removeWindows([windowlessAppWindow], false)
-        Logger.debug { "windowless - \(self.runningApplication.localizedName ?? "?") pid=\(self.pid)" }
+        Logger.debug { "windowless - \(self.localizedName ?? "?") pid=\(self.pid)" }
         App.refreshOpenUiAfterExternalEvent([])
     }
 

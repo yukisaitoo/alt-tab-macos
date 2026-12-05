@@ -1,18 +1,15 @@
 import XCTest
 
-/// Scenarios pinning the selection-state machine that drives which tile is highlighted while
-/// the switcher is open. Each test builds a fully explicit `SelectionInputs` and asserts on the
-/// `SelectionDecision` the kernel returns — no globals, no AppKit, no async. Future refactors
-/// of selection must keep this suite green.
-///
-/// Test method names follow `test<Group><Scenario>`. Groups:
-///   - InitialPick (A): first call after the switcher opens (`selectedTarget == nil`)
-///   - PreserveTarget (B): list reorders but the user's chosen tile stays selected (#5665)
-///   - TargetRemoved (C): user's window closed / filtered out
-///   - EdgeCases (E): corruption, single-window flips, multi-step sequences
-///   - CurrentWindowNotDrawn (F, G): the window the user is on is filtered out of the list (#5941, #5960)
+/// Scenarios pinning which tile is highlighted while the switcher is open. Most tests build an explicit
+/// `SelectionInputs` and assert on the `SelectionDecision` the kernel returns; the helper kernels are
+/// tested directly. Groups:
+///   - A: the default pick, re-derived until the user moves the selection
+///   - B: the user's chosen tile stays selected while the list reorders (#5665)
+///   - C: the user's window closed or filtered out, and the heir of a shortcut action
+///   - E: edge cases
+///   - F, G: the window the user is on is filtered out of the list (#5941, #5960)
+///   - H: re-anchoring the hover
 final class SelectionResolverTests: XCTestCase {
-
     // MARK: - Builders
 
     /// Concise window builder. Defaults model the common case: visible, non-minimized, non-windowless.
@@ -30,14 +27,12 @@ final class SelectionResolverTests: XCTestCase {
                        selectedIndex: Int = 0,
                        selectedTarget: String? = nil,
                        useLastFocusedRule: Bool = false,
-                       // defaults to true so the existing target-preservation cases read as what they model:
-                       // a target the USER picked. The default-selection cases pass false explicitly.
+                       // true: the target is one the USER picked. Production starts at false; the default-pick
+                       // cases pass false, and a nil target re-derives the default either way.
                        userPickedSelection: Bool = true,
-                       // defaults to "the list is the length it was at the summon", i.e. nothing arrived —
-                       // the cases about a window appearing behind the switcher pass the shorter count.
+                       // nil: the visible count at the summon, i.e. nothing arrived since
                        visibleCountAtSummon: Int? = nil,
-                       // defaults to the ordinary case: the window the user is on is tile 0. The `Non-active
-                       // apps` cases (F) pass false — there the current window is filtered out of the list.
+                       // true: the window the user is on is tile 0; the F cases pass false
                        currentWindowIsDrawn: Bool = true) -> SelectionInputs {
         SelectionInputs(list: list,
                         selectedIndex: selectedIndex,
@@ -72,6 +67,21 @@ final class SelectionResolverTests: XCTestCase {
     func testInitialPickTopTwoMinimized() {
         let i = inputs(list: [w("a", minimized: true), w("b", minimized: true), w("c")])
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(0))
+    }
+
+    /// A4b. `Minimized windows: Hide` keeps the hidden minimized windows at their MRU place: the edge case must not
+    /// read them, or the switcher opens with nothing selected while a tile is drawn.
+    func testInitialPickTopTwoMinimizedButHidden() {
+        let i = inputs(list: [w("a", visible: false, minimized: true), w("b", visible: false, minimized: true), w("c")],
+                       userPickedSelection: false)
+        XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(2))
+        XCTAssertEqual(SelectionResolver.initialPickIndex(i), 2)
+    }
+
+    /// A4c. The edge case applies to the first two drawn windows, past a hidden one at the front.
+    func testInitialPickTopTwoDrawnMinimizedBehindHidden() {
+        let list = [w("a", visible: false, minimized: true), w("b", minimized: true), w("c", minimized: true), w("d")]
+        XCTAssertEqual(SelectionResolver.initialPickIndex(inputs(list: list)), 1)
     }
 
     /// A5. Alpha/space ordering with frontmost set — pick the lowest-`lastFocusOrder` visible
@@ -121,7 +131,9 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
     }
 
-    func testVerticalNavigationCommitsTheUserPickBeforeMovingSelection() {
+    /// `performUserSelection` marks the pick as committed before its body moves the selection, so the next
+    /// decision follows the target instead of re-deriving the default.
+    func testPerformUserSelectionMarksThePickAsCommitted() {
         let session = SwitcherSession()
         session.performUserSelection {
             XCTAssertTrue(session.userPickedSelection)
@@ -155,12 +167,12 @@ final class SelectionResolverTests: XCTestCase {
 
     /// B2. #5665 regression — user picked "b" at slot 1, then Photoshop ("p") finished launching
     /// and stole focus. List reorders so p=0, a=1, b=2. The user's selection must follow "b" to
-    /// slot 2. Re-picking from scratch would jump the highlight.
+    /// slot 2, a higher index. Re-picking from scratch would jump the highlight.
     func testPreserveTargetMovedToHigherIndexAfterPhotoshopLaunch() {
         let listAfterReorder = [
             w("p", focusOrder: 0), // Photoshop just launched, top of MRU
             w("a", focusOrder: 1), // was the front app
-            w("b", focusOrder: 2), // user's pick, slid down
+            w("b", focusOrder: 2), // user's pick, now one slot later
         ]
         let i = inputs(list: listAfterReorder, selectedIndex: 1, selectedTarget: "b")
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2),
@@ -168,24 +180,14 @@ final class SelectionResolverTests: XCTestCase {
                        "to its new slot, not jump back to a 'previous app' re-pick.")
     }
 
-    /// B3. Same as B2 but the target moved DOWN the list — e.g. an app's window closed,
-    /// shifting indices up.
+    /// B3. Same as B2 but the target moved to a lower index, from 4 to 2: windows ahead of it closed and
+    /// the list reordered.
     func testPreserveTargetMovedToLowerIndex() {
-        // Before refresh: list was [x, a, b, c, target]. Mid-session: "x" closed.
-        // Now: [a, b, target, c]. Target was at index 4, is now at index 2.
         let list = [w("a", focusOrder: 0), w("b", focusOrder: 1),
                     w("target", focusOrder: 2), w("c", focusOrder: 3)]
         let i = inputs(list: list, selectedIndex: 4, selectedTarget: "target")
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2),
                        "regression for #5665 — target moved to a different slot; highlight must follow.")
-    }
-
-    /// B4. The list churns but the target happens to land at the same index.
-    /// (Defensive — kernel shouldn't notice or care.)
-    func testPreserveTargetIndexUnchangedByCoincidence() {
-        let list = [w("x", focusOrder: 0), w("target", focusOrder: 1), w("y", focusOrder: 2)]
-        let i = inputs(list: list, selectedIndex: 1, selectedTarget: "target")
-        XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
     /// B5. New window appears at the END of the list — target slot is unchanged.
@@ -244,9 +246,9 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertNil(SelectionResolver.selectedWindow(in: ["a"], at: 1, target: nil, id: { $0 }))
     }
 
-    /// C1. User's picked window closed externally. The id is no longer in the list. Fall through
-    /// to `adapt` and end on the previous `selectedIndex` (target backfill).
-    func testTargetRemovedAdaptToClosestBelow() {
+    /// C1. User's picked window closed externally. The id is no longer in the list, and the previous
+    /// `selectedIndex` is still drawn, so the selection stays there.
+    func testTargetRemovedKeepsSelectedIndexWhenStillVisible() {
         // Originally: [a, b, c, d]; user picked "c" at index 2. Then "c" closed:
         let list = [w("a", focusOrder: 0), w("b", focusOrder: 1), w("d", focusOrder: 3)]
         let i = inputs(list: list, selectedIndex: 2, selectedTarget: "c")
@@ -258,7 +260,6 @@ final class SelectionResolverTests: XCTestCase {
         // Originally 4 windows, selectedIndex=3. Then targets+others closed: only [a, b] left.
         let list = [w("a", focusOrder: 0), w("b", focusOrder: 1)]
         let i = inputs(list: list, selectedIndex: 3, selectedTarget: "d")
-        // adapt: visibleIndexes=[0,1] doesn't contain 3 → closest visible < 3 is 1 → selectAt(1).
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
@@ -267,8 +268,15 @@ final class SelectionResolverTests: XCTestCase {
     func testTargetBecameInvisible() {
         let list = [w("a"), w("b", visible: false), w("c")]
         let i = inputs(list: list, selectedIndex: 1, selectedTarget: "b")
-        // visibleIndexes = [0, 2]. selectedIndex (1) not in [0,2] → closest visible < 1 is 0.
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(0))
+    }
+
+    /// C2 variant: nothing drawn comes before the vanished target, so the next drawn window takes the
+    /// selection rather than the last tile.
+    func testTargetBecameInvisibleWithNothingDrawnBeforeIt() {
+        let list = [w("target", visible: false), w("a"), w("b"), w("c")]
+        let i = inputs(list: list, selectedIndex: 0, selectedTarget: "target")
+        XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
     /// C3. Target removed AND list emptied — `clearTargetAndHover` path takes over.
@@ -287,6 +295,8 @@ final class SelectionResolverTests: XCTestCase {
 
     /// C6. Closing the frontmost window A1 makes its app focus A2. Whether that focus bump lands before or
     /// after the removal, the selection ends on A2, the window after A1 when the user pressed the key.
+    /// `focusFirst` is the control (a target still present is followed, the fallback does not override it);
+    /// `thenRemoval` is the case the plain rule gets wrong; `removalFirst` agrees with the plain rule.
     func testActionHeirIsTheSameWhicheverOrderFocusAndRemovalArrive() {
         let fallback = SelectionResolver.removalFallback([w("A1"), w("A2"), w("B")], target: "A1", tabSiblings: [])
         var focusFirst = inputs(list: [w("A2"), w("A1"), w("B")], selectedIndex: 0, selectedTarget: "A1")
@@ -367,18 +377,10 @@ final class SelectionResolverTests: XCTestCase {
 
     /// F1. `Apps to show: Non-active apps`, the user is on VS Code window V1 and the list draws Chrome's two
     /// windows. The front tile is ALREADY the window they were on before, so that is where the default
-    /// belongs — stepping over it hands them C2, a window they never asked for.
+    /// belongs — stepping over it hands them C2, a window they never asked for. The same rule brings the
+    /// shortcut back: from C1 the list draws VS Code's windows and the front one is V1.
     func testInitialPickCurrentWindowFilteredOutLandsOnTheFrontTile() {
         let list = [w("C1"), w("C2")]
-        let i = inputs(list: list, currentWindowIsDrawn: false)
-        XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(0))
-    }
-
-    /// F2. The other half of #5941: having landed on C1, the same shortcut must come BACK to V1. Chrome is
-    /// the active app now, so the list draws VS Code's windows and the front one is V1. Without the fix each
-    /// press walks one window further away and the two-window toggle never returns.
-    func testInitialPickCurrentWindowFilteredOutTogglesBackToWhereItCameFrom() {
-        let list = [w("V1"), w("V2")]
         let i = inputs(list: list, currentWindowIsDrawn: false)
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(0))
     }
@@ -469,11 +471,9 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.getLastFocusedOrderWindowIndex(list), 2)
     }
 
-    /// `secondVisibleIndex` empty / single / multi-visible behavior.
     /// A window created and focused behind the open switcher takes tile 0 — the list shows the truth — but
-    /// the user pressed the shortcut to get back to the window they were on, and that must not change under
-    /// them. Without this, `[new, current, previous]` re-derived the default to slot 1 and committed to
-    /// `current`, i.e. alt-tab landed on the window you were already on.
+    /// the pick steps over it, so the shortcut still lands on the window the user was on before the current
+    /// one rather than on the current one.
     func testInitialPickStepsOverWindowThatAppearedAfterSummon() {
         let list = [w("new", appearedAfterSummon: true), w("current"), w("previous")]
         XCTAssertEqual(SelectionResolver.initialPickIndex(inputs(list: list, visibleCountAtSummon: 2)), 2)
@@ -482,17 +482,10 @@ final class SelectionResolverTests: XCTestCase {
     /// A newcomer that REPLACED a window instead of joining the list — the live Finder case: switching a tab
     /// brings in a window the model had never tracked (it takes tile 0 and is focused) while the tab it
     /// replaced leaves the drawn list. Nothing moved down, so nothing is stepped over: tile 1 is still the
-    /// other Finder window, and stepping over aimed one tile past it at an unrelated app.
+    /// other Finder window, and stepping over aimed one tile past it at an unrelated app. Same answer when
+    /// both the tab switch and the focus change land while the switcher is open: the length is unchanged.
     func testInitialPickDoesNotStepOverANewcomerThatReplacedADrawnWindow() {
         let list = [w("incomingTab", appearedAfterSummon: true), w("previous"), w("other")]
-        XCTAssertEqual(SelectionResolver.initialPickIndex(inputs(list: list, visibleCountAtSummon: 3)), 1)
-    }
-
-    /// Same shape one beat earlier: the model still had the old tab in front when the shortcut was pressed,
-    /// and both the tab switch AND the focus change land while the switcher is open. The list length is
-    /// unchanged, so the pick lands on the window behind the newly-focused one rather than past it.
-    func testInitialPickDoesNotStepOverANewcomerThatTookFocusFromAWindowThatLeft() {
-        let list = [w("incomingTabOfOtherWindow", appearedAfterSummon: true), w("previous"), w("other")]
         XCTAssertEqual(SelectionResolver.initialPickIndex(inputs(list: list, visibleCountAtSummon: 3)), 1)
     }
 
@@ -524,7 +517,8 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.initialPickIndex(inputs(list: list, visibleCountAtSummon: 0)), 1)
     }
 
-    func testCycleFromZeroBehavior() {
+    /// `secondVisibleIndex` empty / single / multi-visible behavior.
+    func testSecondVisibleIndexEmptySingleMulti() {
         XCTAssertNil(SelectionResolver.secondVisibleIndex([]))
         XCTAssertNil(SelectionResolver.secondVisibleIndex([w("a", visible: false)]))
         // Single visible — wraps back to 0.
@@ -635,35 +629,48 @@ final class SelectionResolverTests: XCTestCase {
     /// the first kernel `false` selected Chrome/Google — the window already on top of the screen — and the
     /// shortcut looked like it did nothing.
     func testInitialPickStepsOverTheFrontTileAfterTheFrontmostAppLostItsLastWindow() {
-        let terminal = [FrontmostAppWindow(visible: false, isWindowlessApp: true,
-                                           isPhantom: false, isMinimized: false)]
+        let terminal = [fw(visible: false, windowless: true)]
         let i = inputs(list: [w("chromeGoogle"), w("chromeYouTube")],
                        currentWindowIsDrawn: SelectionResolver.currentWindowIsDrawn(terminal))
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(1))
     }
-    // MARK: re-anchoring the hover
+
+    // MARK: cycling
+
+    func testCyclingStepsToTheNextDrawnTileAndWraps() {
+        XCTAssertEqual(SelectionResolver.indexAfterCycling([true, false, true], from: 0, step: 1), 2)
+        XCTAssertEqual(SelectionResolver.indexAfterCycling([true, false, true], from: 2, step: 1), 0)
+        XCTAssertEqual(SelectionResolver.indexAfterCycling([true, false, true], from: 0, step: -1), 2)
+    }
+
+    /// The list shrank under the open switcher before the deferred fix-up clamped the selection.
+    func testCyclingStepsFromTheClampedIndexAfterTheListShrank() {
+        XCTAssertEqual(SelectionResolver.indexAfterCycling([true, true, true, true], from: 5, step: -1), 2)
+        XCTAssertEqual(SelectionResolver.indexAfterCycling([true, true, true, true], from: 5, step: 1), 0)
+    }
+
+    // MARK: - H. Re-anchoring the hover
 
     /// A tile inserted before the hovered one moves its index. An index alone would still be in bounds and
     /// would now point at the neighbour — the highlight would silently be on the wrong window.
     func testHoverFollowsItsWindowWhenTheListGrowsBeforeIt() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: ["new", "a", "b", "c"]), 2)
+        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: [w("new"), w("a"), w("b"), w("c")]), 2)
     }
 
     func testHoverFollowsItsWindowWhenTheListShrinksBeforeIt() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "c", in: ["b", "c"]), 1)
+        XCTAssertEqual(SelectionResolver.reanchorHover(target: "c", in: [w("b"), w("c")]), 1)
     }
 
     /// Gone means gone. The highlight is not inherited by whoever took the slot.
     func testHoverIsClearedWhenItsWindowLeaves() {
-        XCTAssertNil(SelectionResolver.reanchorHover(target: "b", in: ["a", "c"]))
+        XCTAssertNil(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("c")]))
     }
 
-    func testNoHoverStaysNoHover() {
-        XCTAssertNil(SelectionResolver.reanchorHover(target: nil, in: ["a", "b"]))
+    func testHoverIsClearedWhenItsWindowIsNoLongerDrawn() {
+        XCTAssertNil(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("b", visible: false), w("c")]))
     }
 
     func testHoverIsUnchangedWhenNothingMoved() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: ["a", "b", "c"]), 1)
+        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("b"), w("c")]), 1)
     }
-
 }

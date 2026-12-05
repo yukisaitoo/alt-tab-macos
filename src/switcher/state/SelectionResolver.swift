@@ -12,11 +12,9 @@ struct SelectionWindow: Equatable {
     /// (the drawn list must show the truth, so a window created and focused behind the switcher takes tile
     /// 0), but it was not among the windows the user was choosing between, so the default pick steps over it.
     ///
-    /// Presence at the summon, NOT "gained focus since". A tab group re-electing a different member of ITSELF
+    /// Presence at the summon, NOT "gained focus since": a tab group re-electing a different member of ITSELF
     /// as the drawn one is a focus change with no newcomer, and stepping over it slides the pick a tile
-    /// further every time. And marking on focus needs a hook in the reducer dispatch, which runs AFTER the
-    /// shell has already inserted the window and recomputed the selection (measured: 2ms in which a genuine
-    /// newcomer is present but not yet marked). Derived from the summon snapshot there is nothing to race.
+    /// further every time.
     ///
     /// Being a newcomer is not on its own a reason to step over it — see `defaultPickIndexAsOfSummon`,
     /// which only does so for the ones that lengthened the list rather than replaced a window that left it.
@@ -28,8 +26,9 @@ struct SelectionInputs: Equatable {
     let list: [SelectionWindow]
     let selectedIndex: Int
     let selectedTarget: String?
-    /// True iff `Preferences.windowOrder != .recentlyFocused`
-    /// AND `Applications.frontmostPid != nil`. Gates the alpha/space-ordering initial-pick path.
+    /// True iff `Preferences.windowOrder != .recentlyFocused` AND `Applications.frontmostPid != nil`. Gates
+    /// the lowest-`lastFocusOrder` initial pick, used for every other window order (recently created,
+    /// alphabetical, Space).
     let useLastFocusedRule: Bool
     /// How many windows were VISIBLE when the shortcut was pressed. Compared against the visible count now,
     /// it says how many of the newcomers actually lengthened the list — see `defaultPickIndexAsOfSummon`.
@@ -37,15 +36,8 @@ struct SelectionInputs: Equatable {
     /// True once the user moved the selection themselves. Until then `selectedTarget` is merely where the
     /// DEFAULT landed, not a commitment to that window — see `SwitcherSession.userPickedSelection`.
     let userPickedSelection: Bool
-    /// Is the window the user is looking at among the drawn tiles? The default pick steps over the front of
-    /// the list because that is normally the window you are ON, and you summoned the switcher to leave it —
-    /// but filters can drop it from the list entirely (`Apps to show: Non-active apps`, a blacklisted active
-    /// app), and then the front tile IS the window you were on before and stepping over it lands one tile too
-    /// far (#5941).
-    ///
-    /// Answered exactly when attention names a window. App-only and unknown attention retain the conservative
-    /// app-wide rule: guessing `false` while the user's window is drawn selects the window they are already on.
-    ///
+    /// Is the window the user is looking at among the drawn tiles? Why the default pick needs it is in
+    /// `defaultPickIndexAsOfSummon`; how the shell answers it is `currentWindowIsDrawn(_ evidence:)`.
     /// Defaults to `true`: the ordinary case.
     var currentWindowIsDrawn = true
     var removalFallback: SelectionRemovalFallback? = nil
@@ -79,15 +71,16 @@ enum CurrentWindowDrawEvidence: Equatable {
 /// What the kernel recommends. Wrapper translates this into side effects (highlight redraws,
 /// scroll-to-visible, thumbnail preview, etc.).
 enum SelectionDecision: Equatable {
-    /// Post-firstVisible-guard empty case. Wrapper: clear `selectedTarget` and `hoveredIndex`.
+    /// No visible window in the list. Wrapper: clear `selectedTarget` and the hover.
     case clearTargetAndHover
 
     /// "From scratch" initial-pick path with a valid pick. Wrapper: clear hovered + reset
     /// `selectedTarget` first, then move selection to `index`.
     case resetThenSelect(Int)
 
-    /// "From scratch" but list has nothing to land on.
-    /// Wrapper: clear hovered + reset `selectedTarget`; leave `selectedIndex`.
+    /// "From scratch" but list has nothing to land on. `decide` returns `clearTargetAndHover` before it can get
+    /// here, so nothing reaches it today. Wrapper: clear hovered, reset `selectedTarget` and
+    /// `userPickedSelection`, and put `selectedIndex` back to 0.
     case resetWithoutSelection
 
     /// Move selection to `index`. `selectedTarget` follows to `list[index].id`.
@@ -132,7 +125,7 @@ enum SelectionResolver {
             return .selectAt(heir)
         }
         // 5) Target gone — adapt to the closest visible.
-        return adapt(i, visibleIndexes: visibleIndexes, lastVisible: visibleIndexes.last!)
+        return adapt(i, visibleIndexes: visibleIndexes)
     }
 
     /// The index `Windows.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's.
@@ -140,9 +133,11 @@ enum SelectionResolver {
         if i.useLastFocusedRule, let idx = getLastFocusedOrderWindowIndex(i.list) {
             return idx
         }
-        // Edge case: top two windows both minimized — land on index 0 rather than cycling past.
-        if i.list.count >= 2 && i.list[0].isMinimized && i.list[1].isMinimized {
-            return i.list[0].visible ? 0 : nil
+        // Edge case: the top two drawn windows both minimized — land on the first rather than cycling past. Counts
+        // drawn windows, as `secondVisibleIndex` does: under `Minimized windows: Hide` hidden ones keep their MRU place.
+        let visible = i.list.indices.filter { i.list[$0].visible }
+        if visible.count >= 2 && i.list[visible[0]].isMinimized && i.list[visible[1]].isMinimized {
+            return visible[0]
         }
         return defaultPickIndexAsOfSummon(i.list, i.visibleCountAtSummon, i.currentWindowIsDrawn)
     }
@@ -168,12 +163,13 @@ enum SelectionResolver {
     /// never seen (untracked inactive tabs are the norm), so it is a newcomer at tile 0 — but the tab it
     /// replaced left the drawn list in the same breath, so tile 1 is still the other Finder window. Stepping
     /// over the newcomer aimed one tile past it, at an unrelated app. The two are told apart by the length of
-    /// the list: newcomers are stepped over from the front only while the list is LONGER than it was at the
-    /// summon, which is exactly how many of them arrived rather than replaced.
+    /// the list: as many newcomers are stepped over, from the front, as the drawn list grew since the summon.
+    /// That is a count, not a match; SelectionResolverSpecs.md states the gap.
     ///
     /// This is not a pin to one window: it is re-derived every time, so a correction that tells us who was
     /// really frontmost at the press re-answers the question (a correction re-orders windows that were
-    /// already there, so none of them is a newcomer), and a window that closes or stops being drawn simply drops out of the answer.
+    /// already there, so none of them is a newcomer), and a window that closes or stops being drawn simply
+    /// drops out of the answer.
     /// When stepping over leaves nothing to land on, the plain rule takes over.
     static func defaultPickIndexAsOfSummon(_ list: [SelectionWindow], _ visibleCountAtSummon: Int,
                                            _ currentWindowIsDrawn: Bool = true) -> Int? {
@@ -238,13 +234,17 @@ enum SelectionResolver {
     ///
     /// So a placeholder, a phantom and a minimized window are all skipped: none of them is a window the user
     /// can be looking at. Everything else the app owns counts, drawn or not — which keeps #5941 exact for the
-    /// filters that drop a whole app, and coarse for the Spaces / Screens ones.
+    /// filters that drop a whole app, and coarse for the Spaces / Screens ones. The shell falls back to this
+    /// app-wide rule only when attention names no viable exact window.
     static func currentWindowIsDrawn(_ frontmostAppWindows: [FrontmostAppWindow]) -> Bool {
         let candidates = frontmostAppWindows.filter { !$0.isWindowlessApp && !$0.isPhantom && !$0.isMinimized }
         guard !candidates.isEmpty else { return true }
         return candidates.contains { $0.visible }
     }
 
+    /// `.exactWindow` is exact: the shell gives it only when it can name the window that could be the drawn
+    /// front one. `.application` uses the app-wide rule above. `.unknown` keeps the ordinary rule (`true`):
+    /// guessing `false` while the user's window is drawn selects the window they are already on.
     static func currentWindowIsDrawn(_ evidence: CurrentWindowDrawEvidence) -> Bool {
         switch evidence {
         case .exactWindow(let isDrawn): return isDrawn
@@ -266,10 +266,36 @@ enum SelectionResolver {
         return fallback.candidates.lazy.compactMap { findTarget(i.list, $0) }.first
     }
 
+    /// The drawn index `step` tiles from `from`, wrapping around. `from` is clamped first: a window can close
+    /// under the open switcher, and the selection fix-up runs behind `switcherUiRepaintCoalescer`, so a
+    /// trackpad or key-repeat step can arrive with `from` past the end.
+    static func indexAfterCycling(_ visible: [Bool], from: Int, step: Int) -> Int {
+        guard visible.contains(true) else { return from }
+        var target = min(from, visible.count - 1)
+        for _ in 0...visible.count {
+            let next = (target + step) % visible.count
+            target = next < 0 ? visible.count + next : next
+            if visible[target] { break }
+        }
+        return target
+    }
+
     /// Find the user's chosen window by id, returning its current index if visible.
     static func findTarget(_ list: [SelectionWindow], _ targetId: String?) -> Int? {
         guard let targetId else { return nil }
         return list.firstIndex { $0.id == targetId && $0.visible }
+    }
+
+    /// **Where the hover highlight belongs after the list changed under it.**
+    ///
+    /// `hoveredIndex` is a position, and a structural change keeps it a valid position while making it point
+    /// at a different window: insert or remove a tile before the hovered one and the highlight silently slides
+    /// to a neighbour. A bounds check cannot see that, because nothing is out of bounds.
+    ///
+    /// So the hover is re-derived from the window it MEANT. Gone means gone: a window that left the list or is
+    /// no longer drawn takes its highlight with it rather than handing it to whoever inherited the slot.
+    static func reanchorHover(target: String, in list: [SelectionWindow]) -> Int? {
+        list.firstIndex { $0.id == target && $0.visible }
     }
 
     // MARK: - Internal
@@ -281,27 +307,10 @@ enum SelectionResolver {
         return .resetWithoutSelection
     }
 
-    /// `visibleIndexes` is non-empty by the caller's guard, and `decide()` only invokes `adapt` after
-    /// the `selectedTarget == nil` early-return — so the only branching here is "is `selectedIndex`
-    /// still in `visibleIndexes`?"
-    private static func adapt(_ i: SelectionInputs, visibleIndexes: [Int], lastVisible: Int) -> SelectionDecision {
-        if !visibleIndexes.contains(i.selectedIndex) {
-            let closest = visibleIndexes.last(where: { $0 < i.selectedIndex }) ?? lastVisible
-            return .selectAt(closest)
-        }
-        return .selectAt(i.selectedIndex)
+    /// Keeps `selectedIndex` while it is drawn; otherwise the nearest drawn index before it, or the first one
+    /// after it when none comes before. `visibleIndexes` is non-empty by the caller's guard.
+    private static func adapt(_ i: SelectionInputs, visibleIndexes: [Int]) -> SelectionDecision {
+        guard !visibleIndexes.contains(i.selectedIndex) else { return .selectAt(i.selectedIndex) }
+        return .selectAt(visibleIndexes.last(where: { $0 < i.selectedIndex }) ?? visibleIndexes[0])
     }
-    /// **Where the hover highlight belongs after the list changed under it.**
-    ///
-    /// `hoveredIndex` is a position, and a structural change keeps it a valid position while making it point
-    /// at a different window: insert or remove a tile before the hovered one and the highlight silently slides
-    /// to a neighbour. A bounds check cannot see that, because nothing is out of bounds.
-    ///
-    /// So the hover is re-derived from the window it MEANT. Gone means gone: a window that left the list takes
-    /// its highlight with it rather than handing it to whoever inherited the slot.
-    static func reanchorHover(target: String?, in ids: [String]) -> Int? {
-        guard let target else { return nil }
-        return ids.firstIndex(of: target)
-    }
-
 }

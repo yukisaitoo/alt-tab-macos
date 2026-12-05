@@ -1,15 +1,15 @@
 import Cocoa
 
 /// Off-main scheduler for blocking WindowServer / SkyLight reads (`CGS*`, `CGWindowList*`). Sibling of
-/// `AXCallScheduler` (Accessibility) and `ProcessCallScheduler` (process & sysctl) — the three front doors
-/// for blocking SDK calls.
+/// `AXCallScheduler` (Accessibility) and `ProcessCallScheduler` (process & sysctl).
 ///
-/// The raw SDK functions are `fileprivate` here, so call sites can't make a naive main-thread call: they go
-/// through a use-case method that runs the work OFF the main thread on a bounded, QoS'd queue (no thread
-/// explosion; OS threads reused via GCD). Two shapes per use-case:
+/// The helpers wrapping the reads below are `fileprivate`, so those reads go through a use-case method that
+/// runs the work OFF the main thread on a bounded, QoS'd queue (no thread explosion; OS threads reused via
+/// GCD). Other CGS bindings stay callable directly; routing blocking reads through here is a convention.
+/// Two shapes per use-case:
 /// - `useCase(args, thenMain:)` — caller is ON main: dispatch off-main, deliver the result on main.
 /// - `useCase(args) -> T` — caller is ALREADY off-main: run inline; `dispatchPrecondition(.notOnQueue(.main))`
-///   turns a misuse from main into a loud debug crash.
+///   turns a misuse from main into a loud crash (in release too: it survives `-Osize`).
 class CGSCallScheduler {
     // isolated from the AX event-read pools so a slow WindowServer query can't starve focused-window reads.
     // Carries ALL blocking WindowServer/SkyLight reads, including the bulk SLSWindowQueryWindows discovery
@@ -25,7 +25,8 @@ class CGSCallScheduler {
     }
 
     /// Synchronous form for callers ALREADY off-main: the Space(s) a single window belongs to. Used by the
-    /// #5791 backfill (a window the per-Space enumeration misses would otherwise get empty spaceIds).
+    /// #5791 backfill (a window the per-Space enumeration misses would otherwise get empty spaceIds) and by
+    /// discovery; both rely on nil staying distinct from an empty array (see `rawWindowSpaces`).
     static func windowSpaces(_ wid: CGWindowID) -> [CGSSpaceID]? {
         dispatchPrecondition(condition: .notOnQueue(.main))
         return rawWindowSpaces(wid)
@@ -81,8 +82,8 @@ fileprivate func rawExistingWindowIds(_ wids: [CGWindowID]) -> Set<CGWindowID>? 
 }
 
 fileprivate func rawWindowsInSpaces(_ spaceIds: [CGSSpaceID], _ includeInvisible: Bool) -> [CGWindowID] {
-    var set_tags = ([] as CGSCopyWindowsTags).rawValue
-    var clear_tags = ([] as CGSCopyWindowsTags).rawValue
+    var set_tags = 0
+    var clear_tags = 0
     var options = [.screenSaverLevel1000] as CGSCopyWindowsOptions
     if includeInvisible {
         options = [options, .invisible1, .invisible2]

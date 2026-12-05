@@ -35,8 +35,13 @@ candidates; their parent and visibility are re-read from the WindowServer when t
 
 WindowServer parent ids are private and not trusted to form a finite, same-process tree. Traversal follows
 at most 32 same-process, acyclic parent rows and keeps the last trustworthy row when the next edge is
-missing, cyclic, or cross-process. The private WindowServer iterator accepts only requested, unique rows and
-cannot advance more times than the number of unique requested windows.
+missing, cyclic, or cross-process. `representativeWid` walks the inventory's own rows with the same stops
+but no depth cap; the cycle stop alone keeps it finite.
+
+## Query guard
+
+The private WindowServer iterator accepts only requested, unique rows and cannot advance more times than the
+number of unique requested windows.
 
 ## First summon during discovery
 

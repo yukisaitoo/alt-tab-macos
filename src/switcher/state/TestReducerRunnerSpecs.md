@@ -7,7 +7,7 @@ most regressions live in ADAPTER seams — event-handler choices, synthetic-fact
 orchestration — which one-shot kernel calls can't execute. The orchestration lives in
 `WindowEventReducer.reduce(inout TrackedWindowState, ReducerInput) -> [ReducerEffect]` (the adapters are an IO
 shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs runs as a unit test: initial
-`TrackedWindowState` + step sequence, assertions = invariants checked after EVERY step.
+`TrackedWindowState` + step sequence, assertions = invariants checked after each step.
 `TestScenarioSimulator` is its main caller; a test can also drive it directly with hand-written steps.
 
 ## The architecture the harness rides on
@@ -24,12 +24,14 @@ shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs run
   the payload plus the ambient facts the live handler read at that instant (uptime, in-Space-transition) — so
   a live capture transcribes input by input.
 - **`ReducerEffect`**: every side effect of a reduction (AX reads, WS queries, captures, UI refreshes, timers,
-  log facts). The live shell executes them verbatim; the harness records requests/timers and applies pure
-  twins of the model-mutating ones (`removeWindow`).
+  log facts). The live shell executes them verbatim; the harness records requests/timers and applies a pure
+  twin of `removeWindow`. The windowless placeholder is not modelled: live, the shell adds one to
+  `Windows.list` (taking an MRU slot) when an app's last real window goes or turns phantom, so after that the
+  harness's list and `lastFocusOrder` ranks are not the ones live has.
 
 ## Driving it
 
-- `.input` runs one reduction. Its clock is the input's own `now` where it carries one, else the previous
+- `.input` runs one reduction. Its clock is the input's own `now` (an attention commit's `at`) where it carries one, else the previous
   step plus a tick — always above zero, since zero means "never focused".
 - The shell actions the reducer does not own are steps of their own: `.track` (the shell appending a
   discovered window, which precedes its `.discoveryLanded`), `.setAppActive`, `.setFrontmost`,
@@ -37,7 +39,9 @@ shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs run
   (`Windows.sort()` before a show — not cosmetic, several reducer rules are first-wins over list order).
 - Timer effects land in `pendingTimers` and fire only when a test feeds the matching check input
   (`holdReleaseCheck` / `dragOutCheck` / `standaloneTabCheck`), so a test picks every ordering — races are
-  data. Async requests land in `pendingRequests`; the test supplies their results as later inputs.
+  data. Async requests are logged in `requests`; the test supplies their results as later inputs.
+- The per-frame invariants run after every step but `.setSpaces` and `.thumbnailCaptured`, which change
+  nothing they read.
 - Read back `state`, `violations` (empty = clean), `trace` (every log fact, tagged with its step),
   `refreshes` (every `.refreshUi`, the only way to repaint an OPEN switcher) and `deferredCaptures`.
 - `widsInSpaceTransition` exempts windows the OS is moving between Spaces from the visibility invariants; the
@@ -66,8 +70,9 @@ is decoration. Add one when adding an invariant.
 
 ## The step invariants
 
-1. **One tile per group** — ≤ 1 displayed member always; exactly 1 while the group has a screen claim,
-   0 once it's dead.
+1. **A group with a screen claim shows a tile** — its representative is a tracked member. At most one member
+   ever derives untabbed, so "≤ 1 tile" holds by construction; a group with no claim falls to its members' own
+   phantom verdicts and is not checked here.
 2. **A group's members must agree on their frame — as much as the way it was formed justifies.** Stated as
    "same frame" it asserts something FALSE about real tab groups:
    - **Guessed** (geometry alone noticed these windows look alike) → the FULL frame must match. That is
@@ -81,8 +86,9 @@ is decoration. Add one when adding an invariant.
    That last exemption is whole-group on purpose: fullscreen resizes only the ACTIVE tab, so a fullscreen
    window's tabs legitimately wear several frames at once (frozen before the transition vs frozen after it),
    and frames carry no theft signal there.
-3. **The focused window is never hidden** — most recently focused window of the frontmost active app, unless
-   it is minimized, windowless, its app hidden, or the OS is moving it between Spaces.
+3. **The focused window is never hidden** — the window ranked first in focus order, when it belongs to the
+   frontmost active app, unless it is minimized, windowless, its app hidden, or the OS is moving it between
+   Spaces. While another app's window still ranks first, nothing is checked.
 4. **A real on-Space window is never claimed** — tabbed ⇒ Space empty/borrowed/held; exempt while a
    creation is in flight (the sanctioned atomic claim) or while a drag-out or standalone-tab verdict is
    pending for the wid (its genuine Space outlives the swap by a few ms).
@@ -92,8 +98,10 @@ is decoration. Add one when adding an invariant.
 7. **Reconcile is at a fixed point** — running `reconcile` once more on a copy changes nothing (compared by a
    group-id-independent fingerprint). A reducer that re-forms a group with a fresh id every pass is valid
    frame by frame and still churns the open switcher forever. Not checked after a bare shell step (`.track`,
-   `.setMinimized`, `.sortByMru`), whose reconcile is legitimately pending, nor after a Space JOIN, whose
-   paired leave lands a millisecond later.
+   `.setMinimized`, `.sortByMru`), whose reconcile is legitimately pending. A Space JOIN may be the first half
+   of a swap whose leave lands a millisecond later, so its check is owed instead: a driver that knows no leave
+   follows runs it with `checkConvergenceOwedByJoin` (`TestScenarioSimulator` does, at the end of every unit,
+   since a unit never ends mid-handover).
 
 ## What stayed in the shell, and why
 
@@ -107,3 +115,6 @@ is decoration. Add one when adding an invariant.
   NSWorkspace observers, the factless activation's bounded focused-window read, the Space-transition
   debounce, `Window.init`'s `checkIfFocused` seed, and the full-rescan sweeps (`discardDeadPhantomWindows`) —
   pure IO or init-time seeding.
+- **Attention** (`AttentionEngine` / `AttentionDriver`): which window an activation, an AX focus answer or a
+  click names, committed in the same dispatch as `.attentionCommitted`. The reducer does not treat
+  `.windowFocused` as attention, so a replay that wants the MRU to move feeds `.attentionCommitted` itself.

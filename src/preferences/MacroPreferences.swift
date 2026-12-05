@@ -113,8 +113,7 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Stored by index under the `showTabsAsWindows` key, so `singleWindow` must stay at index 0 and
-/// `separateWindows` at index 1 for saved values to keep their meaning.
+/// Stored under the `showTabsAsWindows` key.
 enum GroupTabsPreference: CaseIterable, MacroPreference {
     case singleWindow
     case separateWindows
@@ -127,7 +126,6 @@ enum GroupTabsPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Stored by index: add new cases at the end.
 enum ShowTitlesPreference: CaseIterable, MacroPreference {
     case windowTitle
     case appName
@@ -166,7 +164,8 @@ enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
     }
 }
 
-enum ExceptionHidePreference: String/* required for jsonEncode */, CaseIterable, MacroPreference, Codable {
+/// Stored by raw value in the exceptions JSON, so the raw values must not change.
+enum ExceptionHidePreference: String, CaseIterable, MacroPreference, Codable {
     case none = "0"
     case always = "1"
     case whenNoOpenWindow = "2"
@@ -174,7 +173,7 @@ enum ExceptionHidePreference: String/* required for jsonEncode */, CaseIterable,
 
     var localizedString: LocalizedString {
         switch self {
-            case .none: return ""
+            case .none: return NSLocalizedString("Don't hide", comment: "")
             case .always: return NSLocalizedString("Always", comment: "")
             case .whenNoOpenWindow: return NSLocalizedString("When no open window", comment: "")
             case .windowTitleContains: return NSLocalizedString("Window title contains", comment: "")
@@ -182,21 +181,24 @@ enum ExceptionHidePreference: String/* required for jsonEncode */, CaseIterable,
     }
 }
 
-enum ExceptionIgnorePreference: String/* required for jsonEncode */, CaseIterable, MacroPreference, Codable {
+/// Stored by raw value in the exceptions JSON, so the raw values must not change.
+enum ExceptionIgnorePreference: String, CaseIterable, MacroPreference, Codable {
     case none = "0"
     case always = "1"
     case whenFullscreen = "2"
 
     var localizedString: LocalizedString {
         switch self {
-            case .none: return ""
+            case .none: return NSLocalizedString("Never", comment: "")
             case .always: return NSLocalizedString("Always", comment: "")
             case .whenFullscreen: return NSLocalizedString("When fullscreen", comment: "")
         }
     }
 }
 
-/// A preference with a fixed set of choices, stored as the index of the chosen case.
+/// A preference with a fixed set of choices, stored as the index of the chosen case (`indexAsString`): reordering
+/// the cases changes what saved values mean, so new cases go at the end. The exception enums are stored by raw value
+/// instead, inside the exceptions JSON.
 protocol MacroPreference {
     var localizedString: LocalizedString { get }
 }

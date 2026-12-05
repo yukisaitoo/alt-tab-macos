@@ -28,4 +28,11 @@ enum ShortcutModifierResolver {
         // Default: the event modifiers are exactly the shortcut's, or exactly the shortcut's + hold.
         return eventModifiers == shortcutModifiers || eventModifiers == (shortcutModifiers | holdModifiers)
     }
+
+    /// Whether a shortcut on an arrow key fires on the same key press as the bare arrow that moves the selection.
+    /// The arrow matches no modifiers or the hold alone, so the two share a press exactly when the shortcut's
+    /// modifiers are within the hold's.
+    static func firesWithBareArrow(shortcutModifiers: UInt32, holdModifiers: UInt32) -> Bool {
+        shortcutModifiers & ~holdModifiers == 0
+    }
 }

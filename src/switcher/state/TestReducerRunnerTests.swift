@@ -1,9 +1,10 @@
 import XCTest
 
-/// Smoke tests for the replay harness itself: a clean end-to-end replay of the new-tab creation race
-/// (create → 1326 → hold → discovery → atomic claim → hold release) produces no violations, and each
-/// hand-corrupted state trips exactly the invariant built to catch it. Scenarios built from user actions live
-/// in `TestScenarioSimulatorTests`.
+/// Replays through `TestReducerRunner`: the harness's own checks (a clean end-to-end replay of the new-tab
+/// creation race produces no violations, and each hand-corrupted state trips the invariant built to catch it),
+/// plus reducer behaviour pinned as captured event sequences — holds and handovers, minted tabs, tab reads
+/// and standalone splits, MRU repairs, and the z-order seed. Scenarios built from user actions live in
+/// `TestScenarioSimulatorTests`.
 final class TestReducerRunnerTests: XCTestCase {
 
     private func window(_ wid: CGWindowID, pid: pid_t = 500, title: String = "~",
@@ -96,6 +97,62 @@ final class TestReducerRunnerTests: XCTestCase {
         let harness = TestReducerRunner(initial: s)
         XCTAssertTrue(harness.violations.contains { $0.contains("focus says #1") },
                       "violations were: \(harness.violations)")
+    }
+
+    /// A group whose representative was never tracked shows no tile while a member still holds the screen.
+    func testHarnessFlagsAClaimedGroupWithNoTile() {
+        var s = state(windows: [window(2, spaceIds: [3], spaceIsBorrowed: true, lastFocusOrder: 0)], frontmostPid: nil)
+        s.formGroup([1, 2], representative: 1, reason: "test")
+        let violations = TestReducerRunner(initial: s).violations
+        XCTAssertTrue(violations.contains { $0.contains("ZERO tiles") }, "violations were: \(violations)")
+    }
+
+    /// A group whose every member is Space-less and unheld is dead remains (Finder keeps destroyed tab
+    /// windows): its representative falls to its own phantom verdict and hides.
+    func testADeadGroupShowsNoTile() {
+        var s = state(windows: [window(1, spaceIds: [], lastFocusOrder: 0), window(2, spaceIds: [], lastFocusOrder: 1)],
+                      frontmostPid: nil)
+        s.formGroup([1, 2], representative: 1, reason: "test")
+        XCTAssertTrue(s.isPhantom(s.window(1)!))
+    }
+
+    /// A Space-less, ungrouped, unheld window still on screen stands as a stray tile.
+    func testHarnessFlagsAShownSpacelessStray() {
+        var s = state(windows: [window(1, spaceIds: [], lastFocusOrder: 0)], frontmostPid: nil)
+        s.windows[0].isOrderedIn = true
+        let violations = TestReducerRunner(initial: s).violations
+        XCTAssertTrue(violations.contains { $0.contains("Space-less ungrouped window wid-1 is not hidden") },
+                      "violations were: \(violations)")
+    }
+
+    /// A member grouped but left Space-less is not a reconcile fixed point: the next pass lends it the
+    /// representative's Space.
+    func testHarnessFlagsAStateReconcileWouldStillChange() {
+        var s = state(windows: [window(1, spaceIds: [3], lastFocusOrder: 0), window(2, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([1, 2], representative: 1, reason: "test")
+        let violations = TestReducerRunner(initial: s).violations
+        XCTAssertTrue(violations.contains { $0.contains("NOT at a fixed point") }, "violations were: \(violations)")
+    }
+
+    /// A group the OS confirmed (`tabCount > 1`) may differ in height, as a tab bar grows the window, not in width.
+    func testHarnessFlagsAConfirmedGroupSpanningDistinctWidths() {
+        var s = state(windows: [window(1, spaceIds: [3], lastFocusOrder: 0),
+                                window(2, size: CGSize(width: 757, height: 543), spaceIds: [3], spaceIsBorrowed: true,
+                                       lastFocusOrder: 1)])
+        s.windows[0].tabCount = 2
+        s.formGroup([1, 2], representative: 1, reason: "test")
+        XCTAssertFalse(TestReducerRunner(initial: s).violations.contains { $0.contains("spans distinct") })
+        s.windows[1].size = CGSize(width: 800, height: 543)
+        let violations = TestReducerRunner(initial: s).violations
+        XCTAssertTrue(violations.contains { $0.contains("spans distinct widths") }, "violations were: \(violations)")
+    }
+
+    /// The shell stamps an attention commit with the dispatch's own clock, so a replayed commit sets the
+    /// runner's clock like every other input that carries its time.
+    func testAnAttentionCommitAdvancesTheClockToItsTime() {
+        let harness = TestReducerRunner(initial: state(windows: [window(100, spaceIds: [3])]))
+        harness.run([.input(.attentionCommitted(wid: 100, observed: 100, at: 10.0))])
+        XCTAssertEqual(harness.state.now, 10.0)
     }
 
     /// A Space-less, ungrouped, unheld window shown as a tile (an orphaned ex-representative: once its
@@ -198,10 +255,11 @@ final class TestReducerRunnerTests: XCTestCase {
                 .input(.discoveryLanded(wid: 99, accepted: true, newlyTracked: true, adoptedAsInactiveTab: true,
                                         queriedSpaceIds: [], isOrderedIn: false, tabTitles: nil, tabGroupToken: nil)),
             ])
-            XCTAssertEqual(harness.violations, [])
-            XCTAssertEqual(harness.state.groups.siblingWids(of: 101)?.sorted(), [99, 100, 101])
-            XCTAssertTrue(harness.state.groups.isTabbed(100))
-            XCTAssertEqual(harness.state.window(100)?.isOrderedIn, false)
+            XCTAssertEqual(harness.violations, [], "sawOrderOut=\(sawOrderOut)")
+            XCTAssertEqual(harness.state.groups.siblingWids(of: 101)?.sorted(), [99, 100, 101],
+                           "sawOrderOut=\(sawOrderOut): \(harness.trace)")
+            XCTAssertTrue(harness.state.groups.isTabbed(100), "sawOrderOut=\(sawOrderOut)")
+            XCTAssertEqual(harness.state.window(100)?.isOrderedIn, false, "sawOrderOut=\(sawOrderOut)")
         }
     }
 
@@ -362,8 +420,8 @@ final class TestReducerRunnerTests: XCTestCase {
     /// Background tabs carry borrowed Spaces, and a tab left over from the window's pre-fullscreen life still
     /// carries the OLD windowed Space. Borrowing that back put a fullscreen group on a Space it had long
     /// left; its own tabs then read as "genuinely on-screen" and could no longer be claimed, so the window
-    /// flashed two tiles. Requiring a GENUINE source instead is too strict — every tab of a windowed window
-    /// has a borrowed Space, and refusing those makes the representative vanish mid-swap.
+    /// flashed two tiles. A borrowed source is still accepted: every tab of a windowed window has a borrowed
+    /// Space, and refusing those makes the representative vanish mid-swap.
     func testRepresentativeDoesNotBorrowASpaceItJustLeft() {
         var s = TrackedWindowState()
         finderApp(&s)
@@ -410,9 +468,8 @@ final class TestReducerRunnerTests: XCTestCase {
                                     queriedSpaceIds: [100], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
         ])
         XCTAssertEqual(harness.violations, [])
-        XCTAssertNil(harness.state.groups.groupId(of: 99).flatMap { gid in
-            harness.state.groups.membersByGroup[gid]?.contains(10) == true ? gid : nil
-        }, "merged two windows via the time-based pairing: \(harness.trace)")
+        XCTAssertFalse(harness.state.groups.siblingWids(of: 99)?.contains(10) ?? false,
+                       "merged two windows via the time-based pairing: \(harness.trace)")
     }
 
     /// Reported live (2026-07-22): on a FULLSCREEN Finder window, switching the visible tab to "Movies"
@@ -580,9 +637,8 @@ final class TestReducerRunnerTests: XCTestCase {
     }
 
     /// T-06 live shape: dragging the selected Finder tab out leaves TWO ordered-in windows on the same
-    /// Space. The selected wid reports a completed standalone AX read, but the old nil policy retained its
-    /// three-member group forever. Two settled, distinct frames confirm that this is not a transient tab
-    /// switch, so the escaped window must regain its own tile.
+    /// Space, and the selected wid reports a completed standalone AX read. Two settled, distinct frames
+    /// confirm that this is not a transient tab switch, so the escaped window must regain its own tile.
     func testStandaloneActiveTabAtASecondPhysicalFrameLeavesItsOldGroup() {
         let harness = TestReducerRunner(initial: activeTabTornIntoWindowState())
         harness.run([
@@ -680,10 +736,9 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(harness.state.groups.representativeByGroup.values.sorted(), [20])
     }
 
-    /// A title read that CHANGES group membership must leave the state at a reconcile fixed point. The
-    /// discovery path reconciled after `updateTabState` and this one did not, so derived per-member facts —
-    /// above all the fullscreen mirror, copied from each group's active tab — stayed stale: a tab that had
-    /// left a fullscreen group kept wearing that group's fullscreen flag until some unrelated later pass.
+    /// A title read that CHANGES group membership must leave the state at a reconcile fixed point, so derived
+    /// per-member facts — above all the fullscreen mirror, copied from each group's active tab — are current:
+    /// a tab that left a fullscreen group must not keep wearing that group's fullscreen flag.
     func testTitleReadThatChangesMembershipLeavesAFixedPoint() {
         var s = TrackedWindowState()
         finderApp(&s)
@@ -760,8 +815,8 @@ final class TestReducerRunnerTests: XCTestCase {
         ])
         XCTAssertEqual(harness.violations, [])
         XCTAssertEqual(harness.state.window(100)?.lastFocusOrder, 0, "the window focused during the gap keeps the front")
-        // The re-shown window claims nothing of its own: an order-in is not attention, so it keeps the rank
-        // it had. Where it lands relative to the older windows is decided the next time its app speaks.
+        // Its app was frontmost at the order-in, so discovery places it at the order-in's time (a
+        // circumstantial promotion), behind the attention that came after it.
         XCTAssertNotNil(harness.state.window(150))
     }
 
@@ -784,7 +839,6 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(harness.state.window(100)?.lastFocusOrder, 0)
         XCTAssertEqual(harness.state.window(150)?.lastFocusOrder, 1, "appended, not promoted")
     }
-
 
     /// RECORDED 2026-07-29, macOS 26, #5849 follow-up (SamadiPour): two Chrome windows with another app's
     /// window between them in the MRU. Fullscreen the front Chrome window, then leave fullscreen, and the
@@ -822,7 +876,6 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(harness.state.window(44617)?.lastFocusOrder, 1, "the other app's window was not overtaken")
         XCTAssertEqual(harness.state.window(51081)?.lastFocusOrder, 2, "the untouched sibling stayed where it was")
     }
-
 
     // MARK: - the handover edge (`recordHandover`)
     //
@@ -960,7 +1013,7 @@ final class TestReducerRunnerTests: XCTestCase {
                                     tabGroupToken: nil)),
         ])
         XCTAssertEqual(harness.state.groups.siblingWids(of: 900)?.sorted(), [100, 101, 900])
-        let asked = harness.pendingRequests.contains {
+        let asked = harness.requests.contains {
             if case .queryWindowServerState(let wids) = $0 { return wids.contains(900) && wids.contains(100) }
             return false
         }
@@ -1067,6 +1120,76 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertNil(harness.state.window(100)?.replacedByWid)
     }
 
+    /// A tab torn out of its window is still at the parent's frame when the first check runs, 0.4s after its
+    /// join, and no leave pairs with that join because the parent's active tab never moved. The first check
+    /// must not settle on "same frame, a switch": that ended the checks before the no-leave test, which needs
+    /// the pairing window to have elapsed, could run, and the torn-out window stayed hidden in the group.
+    func testASameFrameDragOutIsConfirmedOnceThePairingWindowElapses() {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.spaceMembershipChanged(wid: 101, spaceId: 3, added: true, now: 10.0, inSpaceTransition: false)),
+            .input(.dragOutCheck(wid: 101, previousRepWid: 100, attempt: 0)),
+        ])
+        XCTAssertNotNil(harness.state.groups.groupId(of: 101), "nothing is decided at the first check")
+        XCTAssertTrue(harness.pendingTimers.contains {
+            if case .scheduleDragOutCheck(101, 100, 1) = $0 { return true } else { return false }
+        }, "the first check must schedule the second: \(harness.pendingTimers)")
+        harness.run([.input(.dragOutCheck(wid: 101, previousRepWid: 100, attempt: 1))])
+        XCTAssertNil(harness.state.groups.groupId(of: 101))
+    }
+
+    /// A→B→A inside the drag-out window: the user switches to tab B and straight back to A. B's leave clears
+    /// its handover edge and normalize lends it the group's Space, so at B's second check A stands genuinely
+    /// on the Space and B appears to share it. B left again: it is a background tab, not a torn-out window,
+    /// and splitting it off left a ghost tile.
+    func testSwitchingAwayAndStraightBackIsNotADragOut() {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.spaceMembershipChanged(wid: 101, spaceId: 3, added: true, now: 10.0, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10.01, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: true, now: 10.3, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 101, spaceId: 3, added: false, now: 10.31, inSpaceTransition: false)),
+            .input(.dragOutCheck(wid: 101, previousRepWid: 100, attempt: 0)),
+            .input(.dragOutCheck(wid: 100, previousRepWid: 101, attempt: 0)),
+            .input(.dragOutCheck(wid: 101, previousRepWid: 100, attempt: 1)),
+        ])
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 100)?.sorted(), [100, 101], "\(harness.trace)")
+        XCTAssertTrue(harness.state.groups.isTabbed(101))
+    }
+
+    /// Stock Terminal, whose titles never name a tab: geometry forms {100, 101} on 100's count of 2 alone.
+    /// Window 102, stacked at the same frame, is then moved to another desktop: ordered out, then Space-less.
+    /// The links the first fold wrote must not confirm the second, or 102 is folded in, lent the Space and
+    /// hidden as a tab while the count still says the window has only one background tab. An AX read in
+    /// between whose titles name nobody must not confirm them either.
+    func testACountOnlyGroupDoesNotAbsorbASeparateSameFrameWindow() {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 2),
+                                window(102, spaceIds: [3], lastFocusOrder: 1)])
+        s.windows[0].tabCount = 2
+        s.windows[0].isOrderedIn = true
+        s.windows[2].isOrderedIn = true
+        let harness = TestReducerRunner(initial: s)
+        harness.run([.input(.windowOrderedOut(wid: 101, inSpaceTransition: false))])
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 100)?.sorted(), [100, 101], "the count-only fold")
+        harness.run([
+            // Terminal's tab titles name no window, so this read keeps 101 by the stability rule alone and
+            // confirms nothing: the group must stay count-only
+            .input(.titleAndTabsRead(wid: 100, tabGroup: .group(titles: ["x", "y"], token: nil), reconcileTabs: true,
+                                     changedSoFar: false)),
+            .input(.windowOrderedOut(wid: 102, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 102, spaceId: 3, added: false, now: 10.0, inSpaceTransition: false)),
+        ])
+        XCTAssertNil(harness.state.groups.groupId(of: 102), "\(harness.trace)")
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 100)?.sorted(), [100, 101])
+    }
+
     // MARK: - the z-order seed (the very first summon)
 
     private func mru(_ harness: TestReducerRunner) -> [CGWindowID] {
@@ -1102,14 +1225,8 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(mru(harness), [100, 101, 102])
     }
 
-    /// **A reorder nobody is told about is a reorder the user watches happen.** The seed writes the stacking
-    /// order into `lastFocusOrder` and then asks `recomputeFocusRanks` what moved — but by then the write has
-    /// already landed, so on a cold model (every `focusedAt` still 0) the re-derivation finds its own answer
-    /// in place and reports nothing changed. The reducer then emits no log and, worse, no `.refreshUi`: the
-    /// order really did change and the open switcher keeps drawing the old one.
-    ///
-    /// Live evidence, 2026-08-25: an app's process reordered the MRU front onto a Finder window with no
-    /// `zOrder seed reordered` line anywhere in its debug log — the change was visible only in telemetry.
+    /// A z-order seed on a cold model (every `focusedAt` still 0) still reports the wids it moved and asks for
+    /// a repaint (see `seedFocusOrderFromZOrder`).
     func testZOrderReportsWhatItMovedOnAColdModel() {
         let harness = TestReducerRunner(initial: state(windows: [
             window(100, spaceIds: [3], lastFocusOrder: 0),

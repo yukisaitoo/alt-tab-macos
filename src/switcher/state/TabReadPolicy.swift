@@ -16,57 +16,44 @@ struct TabReadCandidate: Equatable {
     let capability: AppTabCapability
     /// the owning app gained or lost a window since this window's tabs were last read
     let appWindowsChangedSinceLastRead: Bool
-    /// nil = tabs have never been read for this window. Lower = read longer ago; the backstop's ordering.
+    /// nil = tabs have never been read for this window. Lower = read longer ago.
     let lastReadGeneration: UInt64?
+    /// reads in a row that ended unknown since the last completed one, and the generation of the newest
+    var unknownStreak = 0
+    var lastUnknownGeneration: UInt64? = nil
+    /// the owning app gained or lost a window since the newest unknown read
+    var appWindowsChangedSinceLastUnknown = false
 }
 
-/// **Which windows pay for a tab read on a given switcher show.**
-///
-/// The tab read is the most expensive thing AltTab asks of other processes. `tabGroupObservation` hunts for
-/// an `AXTabGroup` among bounded pages of a window's DIRECT children, and there is no OS batch across
-/// elements, so it costs one Mach round trip per child — and a window with no tabs pays for every one of them
-/// before concluding there is no tab bar. An ordinary AppKit window has several children (the close/minimize/zoom
-/// buttons, a toolbar, a split group), so reading every tracked window on every show runs to several hundred
-/// round trips per summon on an ordinary desktop, into as many processes, each capable of stalling a bounded
-/// worker for the full 1s messaging timeout.
-///
-/// **The per-show read was never the mechanism, only the backstop.** Everything that actually changes a tab
-/// group announces itself: opening or closing a tab creates or destroys a window (WindowServer 811/804), a
-/// tab switch arrives as `AXMainWindowChanged` naming the wid, a rename arrives as `AXTitleChanged`, and a
-/// tab dragged out is the reducer's own drag-out check. So the read is owed when something structural
-/// happened, when we know nothing yet, or as a slow rolling sweep that re-checks everything eventually —
-/// never for every window every time.
-///
-/// Deliberately NOT a rule: "this app has tabs, so read it every show". Finder and Terminal are exactly the
-/// apps whose windows are most numerous and whose children are most plentiful, and they are the ones the
-/// event signals cover best. Capability only orders the backstop, so a missed notification is noticed sooner
-/// where tabs actually exist.
+/// **Which windows pay for a tab read on a given switcher show.** The tab read is the most expensive thing
+/// AltTab asks of other processes, and everything that changes a tab group already announces itself, so the
+/// per-show read is a backstop: owed when something structural happened, when nothing is known yet, or by a
+/// slow rolling sweep. The cost, the rules and what is deliberately not a rule are in `TabReadPolicySpecs.md`.
 enum TabReadPolicy {
     /// How many otherwise-skipped windows are re-read per pass, oldest first. Small on purpose: it exists so
     /// a notification that never arrived is corrected within a few summons, not so the sweep stays cheap by
     /// accident. At 5, a 40-window desktop is fully re-checked inside ~8 shows at ~1/8 the cost of reading
     /// all of them.
     static let backstopReadsPerPass = 5
+    /// Unknown reads in a row after which rules 1-3 stop electing a window until its app's window set changes
+    /// again. Enough to ride out a tab bar mid-animation or one elapsed budget.
+    static let unknownReadsBeforeBackstop = 3
 
     static func windowsToRead(_ candidates: [TabReadCandidate]) -> Set<CGWindowID> {
         var read = Set<CGWindowID>()
         var backstopEligible = [TabReadCandidate]()
         for candidate in candidates {
-            if candidate.lastReadGeneration == nil || candidate.capability == .unknown
-                   || candidate.appWindowsChangedSinceLastRead {
-                read.insert(candidate.wid)
-            } else {
-                backstopEligible.append(candidate)
-            }
+            let owed = candidate.lastReadGeneration == nil || candidate.capability == .unknown
+                || candidate.appWindowsChangedSinceLastRead
+            let failing = candidate.unknownStreak >= unknownReadsBeforeBackstop
+                && !candidate.appWindowsChangedSinceLastUnknown
+            if owed && !failing { read.insert(candidate.wid) } else { backstopEligible.append(candidate) }
         }
-        // oldest read first; among equally stale windows, the ones whose app actually has tabs go first
+        // longest since the newest attempt first, completed or not, so a window that keeps failing goes to the back
         let ordered = backstopEligible.sorted {
-            let a = $0.lastReadGeneration ?? 0, b = $1.lastReadGeneration ?? 0
-            if a != b { return a < b }
-            if ($0.capability == .seenTabGroup) != ($1.capability == .seenTabGroup) {
-                return $0.capability == .seenTabGroup
-            }
-            return $0.wid < $1.wid
+            let a = max($0.lastReadGeneration ?? 0, $0.lastUnknownGeneration ?? 0)
+            let b = max($1.lastReadGeneration ?? 0, $1.lastUnknownGeneration ?? 0)
+            return a != b ? a < b : $0.wid < $1.wid
         }
         for candidate in ordered.prefix(backstopReadsPerPass) { read.insert(candidate.wid) }
         return read

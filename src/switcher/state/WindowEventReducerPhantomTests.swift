@@ -1,7 +1,8 @@
 import XCTest
 
-/// Pins the EFFECTS the reducer emits when the CGS phantom pass (`cgsWindowListsRead`) flips a window's
-/// derived phantom. Drives `WindowEventReducer.reduce` directly and inspects the returned effects, because
+/// Pins the reducer's phantom-related EFFECTS across the CGS pass (`cgsWindowListsRead`), the order events,
+/// attention, and the transparent re-read. Drives `WindowEventReducer.reduce` directly and inspects the
+/// returned effects, because
 /// `.removeWindowlessPlaceholder` is display-side: the replay harness deliberately swallows it, so a
 /// scenario replay cannot observe it. See WindowEventReducerPhantomSpecs.md.
 final class WindowEventReducerPhantomTests: XCTestCase {
@@ -54,10 +55,20 @@ final class WindowEventReducerPhantomTests: XCTestCase {
     // MARK: - A. Un-phantoming drops the app's stale windowless placeholder (#5849)
 
     /// The captured bug: Slack's window is latched phantom, so its app also carries a windowless
-    /// placeholder tile. The CGS pass then sees the window in both lists and clears the verdict. Without
+    /// placeholder tile. The CGS pass then lists the window as visible and clears the verdict. Without
     /// the effect the placeholder survives forever and the app shows TWO tiles ("appears twice in the list
     /// and won't change even if I wait or switch windows").
     func testUnphantomingEmitsRemoveWindowlessPlaceholder() {
+        var s = state([slackWindow(latchedPhantom: true)])
+        XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and off screen")
+        let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
+            visible: [Self.slackWid], all: [Self.slackWid], queried: [Self.slackWid]))
+        XCTAssertFalse(s.isPhantom(s.windows[0]))
+        XCTAssertTrue(dropsPlaceholder(effects))
+    }
+
+    /// The negative side: listed in no visible list, an off-screen latched window stays phantom.
+    func testCgsPassAloneCannotClearAnOffScreenWindow() {
         var s = state([slackWindow(latchedPhantom: true)])
         XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and off screen")
         let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
@@ -92,6 +103,18 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
     }
 
+    /// The same asymmetry for a window an earlier CGS pass latched: the order-in that brought it back is what
+    /// beat the latch, so a later order-out (minimized, hidden, or moved off the visible Space) must not put
+    /// the latch back in charge and swap the window for an icon placeholder.
+    func testAnOrderInClearsTheLatchSoALaterOrderOutDoesNotRephantom() {
+        var s = state([slackWindow(latchedPhantom: true)])
+        _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: Self.slackWid, now: 10, inSpaceTransition: false))
+        let effects = WindowEventReducer.reduce(&s, .windowOrderedOut(wid: Self.slackWid,
+            inSpaceTransition: false))
+        XCTAssertFalse(s.isPhantom(s.windows[0]))
+        XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
+    }
+
     /// The reverse flip (real → phantom) must NOT drop a placeholder: the app is becoming windowless, which
     /// is exactly when the placeholder is legitimate.
     func testBecomingPhantomDoesNotEmitRemoveWindowlessPlaceholder() {
@@ -102,8 +125,8 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(dropsPlaceholder(effects))
     }
 
-    /// No flip, no effect — a steady-state pass must stay silent, or every CGS read would churn the list.
-    func testNoFlipEmitsNothing() {
+    /// No flip, no placeholder drop: a steady-state pass must not churn the list on every CGS read.
+    func testNoFlipDropsNoPlaceholder() {
         var s = state([slackWindow(latchedPhantom: false, isOrderedIn: true)])
         let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
             visible: [Self.slackWid], all: [Self.slackWid], queried: [Self.slackWid]))
@@ -125,6 +148,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         _ = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
             visible: [], all: [Self.slackWid], queried: [Self.slackWid]))
         XCTAssertFalse(s.isPhantom(s.windows[0]))
+        XCTAssertFalse(s.windows[0].cgsPhantomLatch, "the CGS pass latched a window the WindowServer shows on screen")
     }
 
     /// The same window while the WindowServer is NOT showing it: that is the `orderOut:` / `show:false`
@@ -234,11 +258,16 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
     }
 
-    /// Un-phantoming is the opposite edge and must never ADD one.
+    /// Un-phantoming is the opposite edge: it drops the placeholder and must never ADD one. The ordered-in
+    /// bit can be stale when the window's Space becomes current again, so CGS listing it visible is what
+    /// clears it here.
     func testUnphantomingEmitsNoAdd() {
-        var s = state([slackWindow(latchedPhantom: true, isOrderedIn: true)])
+        var s = state([slackWindow(latchedPhantom: true)])
+        XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and ordered out")
         let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
             visible: [Self.slackWid], all: [Self.slackWid], queried: [Self.slackWid]))
+        XCTAssertFalse(s.isPhantom(s.windows[0]))
+        XCTAssertTrue(dropsPlaceholder(effects))
         XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
     }
 

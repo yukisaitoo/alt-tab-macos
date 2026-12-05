@@ -1,11 +1,10 @@
 import XCTest
 
 /// Pins the branch order of `ShortcutModifierResolver.matches` (the decision extracted from
-/// `ATShortcut.modifiersMatch`). Pure data in, `Bool` out — no AppKit, no globals. `ATShortcut` is
-/// the thin adapter that feeds these inputs from `SwitcherSession` / `ControlsTab`.
+/// `ATShortcut.modifiersMatch`). Pure data in, `Bool` out — no AppKit, no globals.
 ///
 /// Groups: A holdShortcut ("contains at least") · B nextWindow base-key during a session ·
-/// D default exact / exact+hold matching.
+/// C default exact / exact+hold matching.
 final class ShortcutModifierResolverTests: XCTestCase {
 
     // Opaque modifier bits — the kernel only compares bits, so real Carbon values aren't needed.
@@ -45,7 +44,7 @@ final class ShortcutModifierResolverTests: XCTestCase {
                              isNextWindow: true, sessionActive: false))
     }
 
-    // MARK: - D. Default matching (exact, or exact + hold)
+    // MARK: - C. Default matching (exact, or exact + hold)
 
     func testKeyShortcutMatchesExactModifiers() {
         XCTAssertTrue(match(event: Self.command, shortcut: Self.command))
@@ -58,5 +57,25 @@ final class ShortcutModifierResolverTests: XCTestCase {
 
     func testKeyShortcutFailsWithExtraModifier() {
         XCTAssertFalse(match(event: Self.command | Self.shift, shortcut: Self.command))
+    }
+
+    // MARK: - E. Arrow-key collisions
+
+    /// `firesWithBareArrow` must agree with `matches` itself: some press fires both the bare arrow and the
+    /// shortcut. Every modifier combination of the shortcut and the hold, as the next-window key or not.
+    func testFiresWithBareArrowAgreesWithMatching() {
+        let all: [UInt32] = (0..<8).map { UInt32($0) }
+        for hold in all { for shortcut in all { for isNext in [false, true] {
+            let firesTogether = all.contains { event in
+                match(event: event, shortcut: 0, hold: hold, sessionActive: true)
+                    && match(event: event, shortcut: shortcut, hold: hold, isNextWindow: isNext, sessionActive: true)
+            }
+            XCTAssertEqual(ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: shortcut, holdModifiers: hold),
+                           firesTogether, "hold \(hold) shortcut \(shortcut) next \(isNext)")
+        } } }
+    }
+
+    func testShiftArrowUnderCommandHoldIsKept() {
+        XCTAssertFalse(ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: Self.command | Self.shift, holdModifiers: Self.command))
     }
 }

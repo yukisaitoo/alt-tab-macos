@@ -2,8 +2,8 @@ import XCTest
 
 /// Pins the split between the two Space-switch reactions: the leading edge reads the topology and nothing
 /// else, the trailing edge keeps the work that has to wait for the transition's storm to be over. Drives
-/// `WindowEventReducer.reduce` directly — the replay harness buckets both branches' requests together and
-/// swallows `.refreshUi`, so it cannot tell them apart. See WindowEventReducerSpaceSpecs.md.
+/// `WindowEventReducer.reduce` directly to assert each branch's exact effect list. See
+/// WindowEventReducerSpaceSpecs.md.
 final class WindowEventReducerSpaceTests: XCTestCase {
 
     private static let pid: pid_t = 4711
@@ -76,7 +76,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
                        "widB is on Space 2, which is not on screen: recapturing it costs the OS for nothing")
     }
 
-    // MARK: - C. The Spaces answer applies only to the windows it was asked about
+    // MARK: - C. Scope and completion are separate facts: silence is skipped, an answer is applied
 
     /// The pass captures its wid list on main, queries off-main, and lands later. A window discovered in that
     /// gap is in the model but was never asked about, so the map cannot place it — and applying the map to it
@@ -191,7 +191,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         XCTAssertEqual(s.windows, snapshot)
     }
 
-    // MARK: - G. A window admitted on attention learns its Space when its discovery lands
+    // MARK: - F. A window admitted on attention learns its Space when its discovery lands
 
     private func discoveryLanded(_ wid: CGWindowID, spaceIds: [UInt64]) -> ReducerInput {
         .discoveryLanded(wid: wid, accepted: true, newlyTracked: false, adoptedAsInactiveTab: false,
@@ -213,7 +213,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         XCTAssertEqual(s.window(Self.widB)?.spaceIds, [2])
     }
 
-    // MARK: - H. A window discovered with no frame asks the WindowServer for one
+    // MARK: - G. A window discovered with no frame asks the WindowServer for one
 
     /// A window created at 0x0 and sized a millisecond later: the resize arrived while it was untracked,
     /// nothing re-read the frame, and the tile kept a 0x0 window whose capture never matched it.
@@ -228,5 +228,29 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         var s = state()
         let effects = WindowEventReducer.reduce(&s, discoveryLanded(Self.widA, spaceIds: [1]))
         XCTAssertFalse(effects.contains(.queryWindowServerState(wids: [Self.widA])))
+    }
+
+    // MARK: - H. A member that left a fullscreen group lends the group nothing
+
+    /// A tab dragged out of a fullscreen window onto its own fullscreen Space still carries the membership
+    /// until normalize unlinks it. It is a separate window by then, so the remaining representative, still
+    /// waiting for its own capture, must not borrow its pixels.
+    func testARepresentativeDoesNotBorrowTheThumbnailOfAMemberThatLeft() {
+        let frame = (size: CGSize(width: 1440, height: 900), position: CGPoint.zero)
+        var rep = trackedWindow(1, Self.pid, order: 0, spaceIds: [2], spaceIndexes: [2],
+            size: frame.size, position: frame.position, isOrderedIn: true)
+        rep.isFullscreen = true
+        rep.hasThumbnail = false
+        var departed = trackedWindow(2, Self.pid, order: 1, spaceIds: [3], spaceIndexes: [3],
+            size: frame.size, position: frame.position)
+        departed.isFullscreen = true
+        var s = state()
+        s.windows = [rep, departed]
+        s.visibleSpaces = [2]
+        s.spaceIndexById = [2: 2, 3: 3]
+        s.formGroup([2, 1], representative: 1, reason: "fixture")
+        let effects = WindowEventReducer.reconcile(&s)
+        XCTAssertNil(s.groups.groupId(of: 2), "precondition: normalize unlinked the departed member")
+        XCTAssertFalse(effects.contains(.copyThumbnail(from: 2, to: 1)), "effects were \(effects)")
     }
 }

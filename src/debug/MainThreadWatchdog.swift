@@ -10,8 +10,9 @@ import Foundation
 /// so a nested run loop that never sleeps in a common mode counts too: main is not serving input either way.
 /// A sample suspends main, reads its registers and walks its frame-pointer chain, then resumes it. Nothing
 /// allocates or takes a lock while main is suspended: main may hold the malloc or dyld lock at that moment.
-/// Frames are logged as `image+offset`; when a symbol is missing, `atos -o <image> -l <load address>`
-/// resolves the address (load address = address minus offset, for the main executable add 0x100000000).
+/// Frames are logged as `image+0xOFF`; when a symbol is missing, `atos -o <image path> -l 0x100000000
+/// <0x100000000 + OFF>` resolves it. Any load address works, as long as the address passed is that load
+/// address plus OFF.
 enum MainThreadWatchdog {
     static let thresholdInMs = 100.0
     private static let intervalInMs = 50
@@ -36,7 +37,7 @@ enum MainThreadWatchdog {
 
     /// Call once, on main.
     static func start() {
-        guard Thread.isMainThread, timer == nil else { return }
+        guard Thread.isMainThread, timer == nil, canWalkStacks else { return }
         let thread = pthread_self()
         mainThread = pthread_mach_thread_np(thread)
         let top = UInt(bitPattern: pthread_get_stackaddr_np(thread))
@@ -48,6 +49,16 @@ enum MainThreadWatchdog {
         _ = walkStack()
         observeRunLoop()
         startTimer()
+    }
+
+    /// Only arm64 has a stack walker (`walkStack`); elsewhere every sample would come back empty, for the cost
+    /// of suspending main on every tick.
+    private static var canWalkStacks: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
     }
 
     private static func observeRunLoop() {

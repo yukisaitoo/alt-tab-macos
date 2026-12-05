@@ -1,6 +1,6 @@
 # Switcher panel background — Specs
 
-No unit tests: `NSGlassEffectView` needs macOS 26 at runtime, and CI runs on macOS 15.
+No unit tests: the glass branch needs `NSGlassEffectView`, which exists only on macOS 26+.
 
 - **One of two effect views**, picked by `makeEffectView()` from the macOS version: regular glass
   (`NSGlassEffectView`) on macOS 26+, frosted (`NSVisualEffectView`, `.hudWindow` material) before. Both follow

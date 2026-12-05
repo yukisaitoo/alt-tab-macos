@@ -1,8 +1,6 @@
 import XCTest
 
-/// Pins what may move the window order, and what may not. Sequence-shaped scenarios (a window being born)
-/// are replayed through `TestReducerRunner` because the bug is a sequence rather than a single decision;
-/// rule-level ones drive `WindowEventReducer.reduce` directly. See WindowEventReducerFocusSpecs.md.
+/// Pins what may move the window order, and what may not. See WindowEventReducerFocusSpecs.md.
 final class WindowEventReducerFocusTests: XCTestCase {
 
     private static let reaperPid: pid_t = 15690
@@ -11,8 +9,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
     private static let reaperDialogWid: CGWindowID = 4557 // "Insert Multiple Media Items"
     private static let finderWid: CGWindowID = 664        // "Liebesleid"
 
-    /// Finder frontmost with its window in front, REAPER's main window behind it — the state the capture
-    /// starts from (the reporter had just alt-tabbed to Finder to drag the audio files).
+    /// A one-Space state with the REAPER and Finder apps, the given windows and the given frontmost pid.
     private func state(_ windows: [TrackedWindow], frontmost: pid_t) -> TrackedWindowState {
         var s = TrackedWindowState()
         s.windows = windows
@@ -32,12 +29,15 @@ final class WindowEventReducerFocusTests: XCTestCase {
         state.window(wid)?.lastFocusOrder
     }
 
+    private func placeholder(order: Int) -> TrackedWindow {
+        TrackedWindow(id: "pid-\(Self.reaperPid)", wid: nil, pid: Self.reaperPid,
+            isWindowlessApp: true, lastFocusOrder: order)
+    }
+
     func testActivatingWindowlessAppUpdatesItsRecentPosition() {
         var front = trackedWindow(Self.finderWid, Self.finderPid, "Finder", order: 0)
         front.focusedAt = 10
-        let placeholder = TrackedWindow(id: "pid-\(Self.reaperPid)", wid: nil,
-            pid: Self.reaperPid, isWindowlessApp: true, lastFocusOrder: 1)
-        var s = state([front, placeholder], frontmost: Self.finderPid)
+        var s = state([front, placeholder(order: 1)], frontmost: Self.finderPid)
         s.now = 20
         let effects = WindowEventReducer.reduce(&s, .appActivated(pid: Self.reaperPid, now: s.now))
         XCTAssertEqual(s.windows.first { $0.isWindowlessApp }?.lastFocusOrder, 0)
@@ -48,11 +48,6 @@ final class WindowEventReducerFocusTests: XCTestCase {
         _ = WindowEventReducer.reduce(&s, .attentionCommitted(wid: Self.finderWid,
             observed: Self.finderWid, at: s.now))
         XCTAssertEqual(s.windows.first { $0.isWindowlessApp }?.lastFocusOrder, 1)
-    }
-
-    private func placeholder(order: Int) -> TrackedWindow {
-        TrackedWindow(id: "pid-\(Self.reaperPid)", wid: nil, pid: Self.reaperPid,
-            isWindowlessApp: true, lastFocusOrder: order)
     }
 
     func testLastWindowTransfersItsFocusHistoryToTheAppEntry() {
@@ -106,10 +101,12 @@ final class WindowEventReducerFocusTests: XCTestCase {
         var other = trackedWindow(Self.finderWid, Self.finderPid, "Other", order: 0)
         other.focusedAt = 10
         let entry = placeholder(order: 1)
-        var s = state([other, entry], frontmost: Self.reaperPid)
-        s.inheritWindowlessFocus(entry.id, replacing: [older, recent])
-        XCTAssertEqual(s.windows.first { $0.id == entry.id }?.focusedAt, 20)
-        XCTAssertEqual(s.windows.first { $0.id == entry.id }?.lastFocusOrder, 0)
+        for removed in [[older, recent], [recent, older]] {
+            var s = state([other, entry], frontmost: Self.reaperPid)
+            s.inheritWindowlessFocus(entry.id, replacing: removed)
+            XCTAssertEqual(s.windows.first { $0.id == entry.id }?.focusedAt, 20)
+            XCTAssertEqual(s.windows.first { $0.id == entry.id }?.lastFocusOrder, 0)
+        }
     }
 
     func testBulkClosePreservesTheRelativeOrderOfWindowlessApps() {
@@ -130,6 +127,8 @@ final class WindowEventReducerFocusTests: XCTestCase {
         }
     }
 
+    /// The latch is the scenario, not a gate: `inheritWindowlessFocus` does not read it. The shell creates
+    /// the placeholder because every remaining window is phantom, and the kernel inherits from that window.
     func testPhantomWindowTransfersItsFocusHistoryToTheAppEntry() {
         var phantom = trackedWindow(Self.reaperMainWid, Self.reaperPid, "Phantom", order: 0)
         phantom.focusedAt = 20
@@ -192,16 +191,14 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertEqual(order(s, Self.reaperMainWid), 0)
     }
 
-    func testWindowServerDestroyRetiresTheSurfaceBeforeRemovingIt() {
+    func testWindowServerDestroyRetiresTheSurfaceBeforeRemovingIt() throws {
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
             frontmost: Self.reaperPid)
         let effects = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperMainWid))
         XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .surfaceEnded)
-        let retirement = effects.firstIndex(of: .retireSurface(Self.reaperMainWid))
-        let removal = effects.firstIndex(of: .removeWindow(Self.reaperMainWid))
-        XCTAssertNotNil(retirement)
-        XCTAssertNotNil(removal)
-        XCTAssertLessThan(retirement!, removal!)
+        let retirement = try XCTUnwrap(effects.firstIndex(of: .retireSurface(Self.reaperMainWid)))
+        let removal = try XCTUnwrap(effects.firstIndex(of: .removeWindow(Self.reaperMainWid)))
+        XCTAssertLessThan(retirement, removal)
     }
 
     func testAxElementEndWaitsForCrossSourceReconciliation() {
@@ -294,7 +291,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
     }
 
     /// An inactive tab is off screen too — what the user sees is its group's representative.
-    func testInactiveTabsAreNotPromoted() {
+    func testInactiveTabsAreNotPromoted() throws {
         let backgroundTab: CGWindowID = 4600
         var s = state([
             trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Insert Multiple Media Items", order: 0),
@@ -302,15 +299,29 @@ final class WindowEventReducerFocusTests: XCTestCase {
             trackedWindow(Self.reaperMainWid, Self.reaperPid, "Country Dance - REAPER v7.78", order: 2),
         ], frontmost: Self.reaperPid)
         s.formGroup([Self.reaperMainWid, backgroundTab], representative: Self.reaperMainWid, reason: "test")
-        XCTAssertTrue(s.isTabbed(s.window(backgroundTab)!), "precondition: an inactive tab")
+        XCTAssertTrue(s.isTabbed(try XCTUnwrap(s.window(backgroundTab))), "precondition: an inactive tab")
         let effects = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperDialogWid))
         XCTAssertTrue(effects.contains(.applyFocus(Self.reaperMainWid)))
         XCTAssertFalse(effects.contains(.applyFocus(backgroundTab)))
     }
 
+    /// A phantom is not something the user can see either, so it never takes the slot.
+    func testPhantomWindowsAreNotPromoted() throws {
+        let phantom: CGWindowID = 4600
+        var s = state([
+            trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Insert Multiple Media Items", order: 0),
+            trackedWindow(phantom, Self.reaperPid, "phantom", order: 1, cgsPhantomLatch: true),
+            trackedWindow(Self.reaperMainWid, Self.reaperPid, "Country Dance - REAPER v7.78", order: 2),
+        ], frontmost: Self.reaperPid)
+        XCTAssertTrue(s.isPhantom(try XCTUnwrap(s.window(phantom))), "precondition: a phantom")
+        let effects = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperDialogWid))
+        XCTAssertTrue(effects.contains(.applyFocus(Self.reaperMainWid)))
+        XCTAssertFalse(effects.contains(.applyFocus(phantom)))
+    }
+
     // MARK: nothing physical may move the order
 
-    /// Finder in front with REAPER's window behind it: the state every rule below starts from.
+    /// Finder in front with REAPER's window behind it; used by the attention tests in this section.
     private func twoAppState() -> TrackedWindowState {
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "REAPER", order: 1),
                        trackedWindow(Self.finderWid, Self.finderPid, "Finder", order: 0)],
@@ -334,7 +345,6 @@ final class WindowEventReducerFocusTests: XCTestCase {
                                                            inSpaceTransition: false))
         XCTAssertEqual(s.mruFrontWid, Self.finderWid)
     }
-
 
     /// A committed decision is the one thing that may claim the user moved.
     func testCommittedAttentionMovesTheOrder() {
@@ -367,6 +377,18 @@ final class WindowEventReducerFocusTests: XCTestCase {
                        "the front window closed and its app's next window did not take the slot")
     }
 
+    /// A structural repair is not a claim about the user, so it keeps the coalesced repaint: only a committed
+    /// attention decision asks for the immediate one.
+    func testAStructuralRepairUsesTheCoalescedRepaint() {
+        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "REAPER", order: 0),
+                       trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Dialog", order: 1)],
+                      frontmost: Self.reaperPid)
+        s.now = 100
+        let effects = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperMainWid))
+        XCTAssertTrue(effects.contains { if case .refreshUi(_, false) = $0 { return true }; return false })
+        XCTAssertFalse(effects.contains { if case .refreshUiImmediately = $0 { return true }; return false })
+    }
+
     // MARK: a window being born
 
     /// The birth sequence the WindowServer actually emits, from the live capture: a create, a join of the
@@ -375,7 +397,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
         [.input(.windowCreated(wid: wid, now: 100, inSpaceTransition: false)),
          .input(.spaceMembershipChanged(wid: wid, spaceId: 1, added: true, now: 100,
                                         inSpaceTransition: false)),
-         .track(trackedWindow(wid, pid, title, order: 9)),
+         .track(trackedWindow(wid, pid, title, order: 0)),
          .input(.discoveryLanded(wid: wid, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
                                  queriedSpaceIds: [1], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil))]
     }
@@ -464,13 +486,8 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertNil(s.groups.groupId(of: incomingWid))
     }
 
-    /// **A held window carrying NO group is not a handover.** Live capture (2026-09-09, macOS 26): two
-    /// 620x472 windows of one app, the BACKGROUND one sent to fullscreen. Entering fullscreen takes that
-    /// window Space-less while the transition mints its own surfaces, which arms the hold; 519ms later the
-    /// app answers the activation with its other window, still on the windowed Space the held one just left.
-    /// The merge made two separate windows one group, and nothing re-splits an established group, so the
-    /// window that went fullscreen read `shown=false tabbed=true` for the rest of the session — the reported
-    /// "a window disappears after leaving fullscreen".
+    /// **A held window carrying NO group is not a handover**: a window entering fullscreen is held by accident
+    /// (measurement and mechanism at `inheritHeldGroupAtAttention`).
     func testSemanticFocusDoesNotCarryAHeldWindowThatCarriesNoGroup() {
         let incomingWid: CGWindowID = 900
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Window 1", order: 0),
@@ -500,12 +517,8 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertEqual(s.mruFrontWid, Self.reaperDialogWid)
     }
 
-    /// **The minted chain is tab evidence even before the group exists.** Live capture (2026-09-10, macOS 26):
-    /// a 5x cmd+T burst on Finder mints a wid per tab, each displacing the last before discovery reaches it,
-    /// so `pendingGroupInheritance` carries the membership while no group is formed. An AX window-created
-    /// answer landed 1.25s into the burst for a wid already handed on, attention admitted it, and with only
-    /// the group check to go on it stood as a second tile for 250ms — the tab escaping its group that the live run
-    /// asserts against.
+    /// **The minted chain is tab evidence even before the group exists**: a cmd+T burst member adopted
+    /// mid-burst (measurement and mechanism at `heldTabEvidence`).
     func testSemanticFocusCarriesAHeldWindowLinkedByTheMintedChain() {
         let incomingWid: CGWindowID = 900
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Tab A", order: 0),
@@ -567,9 +580,6 @@ final class WindowEventReducerFocusTests: XCTestCase {
     /// side of the click that named the window they chose. Read as in-app raises, those order-ins walk the
     /// app's OTHER windows to the top behind the pick, which is how a Chrome window untouched for hours came
     /// back sitting at the front of the switcher.
-    ///
-    /// Nothing mutes anything here — an 815 is not entitled to the order in the first place — and this pins
-    /// the whole gesture.
     ///
     /// Another app's window sits BETWEEN the app's own windows in the order, because that is what makes the
     /// damage visible: with them already adjacent, a burst that re-fronts all three changes nothing anybody

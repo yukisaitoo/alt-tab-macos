@@ -12,15 +12,17 @@ corrupt value before AppKit ever sees it.
 The persisted string is space-separated numbers: the window frame `x y w h`, optionally followed by the
 save-time screen frame `x y w h` (so 4 or 8 tokens), with a trailing space. AppKit's own validity rule is
 `CGRectContainsRect(CGRectMake(INT_MIN, INT_MIN, INT_MAX-INT_MIN, INT_MAX-INT_MIN), frame)` — i.e. every
-edge must stay within `Int32` bounds and be finite. This predicate mirrors that rule exactly.
+edge must stay within `Int32` bounds and be finite. This predicate is a conservative superset of that rule:
+it rejects every frame AppKit would reject, and also rejects negative sizes (which AppKit never writes) and
+range-checks the screen-frame tokens.
 
 ## Behavior & edge cases
 
 - **At least 4 numeric tokens** are required (the window frame). Fewer → invalid.
 - Parsing is C-locale via `Double(Substring)` (period decimal, never comma); `"nan"`/`"inf"` parse to
   non-finite values and are rejected by the `isFinite` check.
-- Every token must be **finite** and within **`Int32` bounds** (`Int32.min ... Int32.max`) — this is the
-  exact range AppKit's `CGRectContainsRect` enforces; values outside it are what abort the app.
+- Every token must be **finite** and within **`Int32` bounds** (`Int32.min ... Int32.max`), the range
+  AppKit's `CGRectContainsRect` enforces on the window frame; values outside it are what abort the app.
 - Width and height must be **non-negative**, and `x + w` / `y + h` must not overflow `Int32.max` (a frame
   whose origin is in range but whose far edge isn't is still rejected; a far edge exactly on `Int32.max` is
   valid).

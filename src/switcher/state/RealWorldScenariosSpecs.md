@@ -20,8 +20,8 @@ records; a test overrides it only to model a count read at a different instant t
 Run the app with `--logs=debug` (one line per event: the input, then every decision the reducer made for it,
 plus the per-show tile dump with frames/spaceIds/flags), reproduce ONCE on a real machine, then transcribe the
 raw values into a new `static let` capture with a provenance comment (app, macOS version, date, gesture) and
-iterate offline against it. Extend `frameCorpus` when the capture has 2+ windows, so the cross-cutting frame
-invariants cover it too. Never hand-tune the numbers to make a test pass — if behavior changed, change the
+iterate offline against it. Extend `frameCorpus` when the capture has 2+ windows and means something without
+per-test state, so the cross-cutting frame invariants cover it too. Never hand-tune the numbers to make a test pass — if behavior changed, change the
 expectation. When a capture samples a RACE, don't trust the one order it caught: write down the partial
 order and unroll the free pairs as input states (see the "Race interleavings" section in the test file).
 
@@ -46,6 +46,12 @@ move up to the coarser layer.
 - **`finderTabLyingAboutItsWindow*`** — live 2026-08-02 and 2026-08-26: two same-size Finder windows, each
   declaring its own 3-tab AXTabGroup, whose B background tabs report A's origin. Position is the only fact
   separating two same-size windows, so tolerance cannot rescue the split; no group may hold more than three.
+- **`finderTabSwitchInASecondSameSizeWindow`** — live 2026-09-10: two same-size 3-tab Finder windows parked
+  apart; after a tab switch in the top one, the second window's active tab declares an AXTabGroup of its own
+  from another position, so the first window's count cannot sweep it in.
+- **`finderTabSwitchBesideAnotherWindow`** — live 2026-08-02: a tab switch in one Finder window must not fold
+  it into the neighbour's cluster: the switching window outranks the neighbour in MRU, which beats the count
+  waiver.
 - **`terminalActive9Titles` / `terminal9TabsTracked`** — mid-creation of a 9-tab group: active reports 9 `~`,
   only 5 background siblings tracked yet (3 tabs not yet discovered).
 - **`finderActive4Tabs`** — Finder 4-tab window, AXTabGroup `["QRHYWK4QHQ","lwouis","lwouis","lwouis"]`; only
@@ -92,7 +98,8 @@ move up to the coarser layer.
 - **`finderTwoWindowsSharingATabTitleActive` / `Other`** — "the void": at launch everything is newly TRACKED,
   so the on-screen claim must not fire, or a real window sharing a tab title is swallowed and hidden.
 - **`finderFocusedWindowWronglyTabbed`** — the focused window can never be a background tab; the focus signal
-  recovers a coherent group whose visible got wrongly tabbed (`groupRepresentative`).
+  recovers a coherent group whose visible got wrongly tabbed (`groupRepresentative`). Reference only: no test
+  reads the fixture; `testCoherentGroupThatLostItsVisibleRecoversViaTheFocusedMember` is modelled on it.
 - **`finderDuplicateTabTitlesActiveA/B` / `TabsOfB` / `Standalone`** — two groups sharing tab titles; the
   frames are the ground truth (one window's tabs agree on the frame; the standalone sits at its own).
 - **`finderSelfOnlyLinkNewTabGapVisible` / `Backgrounding`** — a window linked only to ITSELF (its tabs
@@ -146,14 +153,18 @@ its test supplies `tabCount: 2` itself, justified by the Space-swap signature in
 
 Every theft this corpus captures was ONE bug — a window at frame F grouped with a window at frame F'. A
 per-scenario test pins only the path its scenario took, so `frameCorpus` + `testNoGeometryGroupEverMixesDistinctFrames`
-+ `testNoTitleMatchEverClaimsAcrossFrames` pin the rule over the WHOLE corpus and BOTH claim paths, and the next
-claim path added has to satisfy it too. Extend `frameCorpus` with every new multi-window capture.
++ `testNoTitleMatchEverClaimsAcrossFrames` pin the rule over a curated subset of the multi-window captures and
+BOTH claim paths, and the next claim path added has to satisfy it too. The title sweep runs `matchSiblings`
+with `activeIsNewlyDiscovered` false only, so the creation-claim passes are pinned by their own tests, not by
+the sweep. A capture that only means something with per-test state (held, MRU, borrowed Space) stays out of
+`frameCorpus`; the count waiver cannot catch a cross-window group whose size coincides with the visible's
+count, which the dedicated tests pin.
 
 **The one exception, forced by the OS (measured 2026-07-30).** Merge All Windows never converges the tabs'
 frames, so a merged group spans a 29px cascade for as long as it lives. On the GEOMETRY path frames may differ
 where AX itself accounted for every member — the visible's AXTabGroup count equals the cluster size — and the
 SIZE still matches. A count that merely coincides is not an account: a second window's active tab, reporting an
-AXTabGroup of its own from another position, is never swept in by it (measured live 2026-09-10). The TITLE path
+AXTabGroup of its own from another position, is never swept in by it (`finderTabSwitchInASecondSameSizeWindow`). The TITLE path
 keeps the invariant unconditionally: waiving position there admits `finderTwoCascadedWindows`, and it doesn't
 need waiving because geometry writes the link that `positionsCompatible` already honours.
 

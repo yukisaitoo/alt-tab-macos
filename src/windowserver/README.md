@@ -29,7 +29,7 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
 | `WsEventRouting` (triad) | pure | WindowServer notification id → the model action it implies |
 | `WsWindowState` (triad) | pure | decode raw SLS fields (attrs/tags/spaceMask) → on-screen/minimized/fullscreen |
 | `WindowServerQuery.swift` | impure | the "one big SLS call": batch-query the WindowServer → `[WsRawWindow]` |
-| `WindowSurfaceInventory` (triad) | pure | every WindowServer surface from the latest snapshot, including non-switchable ones, and which surface represents a window |
+| `WindowSurfaceInventory` (triad) | stateful, main thread | every WindowServer surface from the latest snapshot, including non-switchable ones, and which surface represents a window; its helpers (`WindowQueryGuard`, `WindowParentChain`, `CaptureArea`) are pure |
 | `PublishedWindows` (triad) | pure | the attributes of the one batched AX window read per app, and how its three answers fold together |
 | `WindowElementAcquisition.swift` | impure | resolves an AX element for a wid, current-Space or by brute force |
 
@@ -40,7 +40,7 @@ resolved by the target app; there is no reverse routine, no window-by-id paramet
 remote token carries an opaque app-internal id, not a wid — all RE-confirmed). So an AX element for an
 other-Space window can generally only be obtained by enumerate-and-match (the
 `_AXUIElementCreateWithRemoteToken` brute-force). Elements are therefore acquired lazily and cached. The
-periodic inventory groups every missing wid by process: one batched attribute read resolves its current-Space
+inventory sweep (`Applications.refreshWindowsViaWindowServer`) groups every missing wid by process: one batched attribute read resolves its current-Space
 subset plus the app's key/main window — `kAXFocusedWindow` and `kAXMainWindow` are the two window attributes
 AppKit does NOT put behind the Space filter, so they name an other-Space root for free — then one targeted
 brute-force shares a 250ms budget across whatever is left. Exact event-driven discovery still asks for one
@@ -57,5 +57,6 @@ push, so it only reaches windows that speak: it shrinks the brute-force populati
 ## Pure vs impure
 
 Pure kernels are co-located triads (`Foo.swift` + `FooSpecs.md` + `FooTests.swift`), compiled into both the
-app and `unit-tests` targets, holding no state and doing no IPC. Impure executors (the tap, the query, the
-acquisition) do the IPC and are verified at runtime. Document design in the `Specs.md`, not code comments.
+app and `unit-tests` targets, holding no state and doing no IPC. `WindowSurfaceInventory` shares the layout but
+holds the main-thread snapshot state; only its helpers are pure. Impure executors (the tap, the query, the
+acquisition) do the IPC and are verified at runtime.

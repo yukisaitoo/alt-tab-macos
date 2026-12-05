@@ -15,8 +15,9 @@ import Cocoa
 ///
 /// The overlay wins when it says something is up, and the notification answers otherwise. That keeps the
 /// versions that still announce exactly as they were (including macOS 12, where the overlay belongs to no
-/// separate process and this never fires), and it is also the safer way round: the observation is what
-/// recovers when an exit notification is missed.
+/// separate process and this never fires). The overlay only adds "up" answers: it does not clear an
+/// announcement whose exit notification never came (a Dock relaunched mid-gesture), which stands until the
+/// Dock announces something else.
 class MissionControl {
     private static let lock = NSLock()
     /// What the Dock last announced. On macOS 27 this stays `.inactive` for the life of the process.
@@ -28,6 +29,9 @@ class MissionControl {
     /// launch, so the first question is answered by a look rather than by the initial value.
     private static var changesSinceLook = true
     private static var lookScheduled = false
+    /// Looks overlap (the caller's thread and the WindowServer-read lane), so each is numbered when it starts.
+    private static var looksStarted: UInt64 = 0
+    private static var latestStoredLook: UInt64 = 0
     /// While the last look saw a gesture up, an answer this old is refreshed before it is trusted: a stale
     /// yes costs the user a focus or a summon, which is the expensive direction to be wrong in.
     private static let maxAge = 0.1
@@ -40,7 +44,9 @@ class MissionControl {
     /// `surfacesChanged`; AltTab's own surfaces cannot be overlays and are excluded. A cache with nothing
     /// pending is exact whatever its age. The window-list read runs on the caller's thread only while a
     /// change is inside its settle window, or the cache says a gesture is up (`maxAge`). Measured at 0.245ms
-    /// p50 and 0.43ms p95 in isolation, and 22–41ms right before a focus on macOS 27.
+    /// p50 and 0.43ms p95 in isolation. The 22–41ms measured right before a focus on macOS 27 (QA S-21/S-22)
+    /// was taken before 44dcbe32 excluded AltTab's own panels, which caused it: hiding the switcher counted
+    /// as a surface change, so the focus that followed paid for a fresh read.
     static func state() -> MissionControlState {
         if needsFreshLook() { look() }
         lock.lock()
@@ -48,8 +54,8 @@ class MissionControl {
         return observed == .inactive ? announced : observed
     }
 
-    /// The Dock announced a gesture. Recorded whatever the overlay says, so the two never disagree about
-    /// which source was heard from.
+    /// The Dock announced a gesture. Stored separately from the observed state; `state()` uses it only while
+    /// the overlay shows nothing.
     static func setState(_ state: MissionControlState) {
         lock.lock()
         let changed = announced != state
@@ -60,10 +66,10 @@ class MissionControl {
 
     /// A WindowServer surface came or went. The overlay's create and destroy travel on that same stream, so
     /// this is what makes the gesture known WHILE it is up instead of at the next question: `updatesBeforeShowing`
-    /// and `focusSelectedWindow` then read a state that is already there, and a capture records the moment.
-    /// Coalesced on the trailing edge, so a burst of window events costs one look, and that look runs on
-    /// the WindowServer-read lane: every window created anywhere (a tooltip, a menu) lands here, and none of
-    /// them is worth a round trip on the main thread.
+    /// and `focusSelectedWindow` then read a state that is already there. Throttled: the first event schedules
+    /// one look `settleDelay` later, and events arriving before it runs share it. That look runs on the
+    /// WindowServer-read lane: every window created anywhere (a tooltip, a menu) lands here, and none of them
+    /// is worth a round trip on the main thread.
     static func surfacesChanged() {
         lock.lock()
         defer { lock.unlock() }
@@ -85,13 +91,19 @@ class MissionControl {
         return observed != .inactive && ProcessInfo.processInfo.systemUptime - lastLookAt > maxAge
     }
 
-    /// Cleared BEFORE the read, so a surface arriving during it is looked at again rather than lost.
+    /// Cleared BEFORE the read, so a surface arriving during it is looked at again rather than lost. A look
+    /// that finishes after a later-started one is dropped: its read can predate an overlay the later one saw,
+    /// and nothing would look again to correct it.
     private static func look() {
         lock.lock()
         changesSinceLook = false
+        looksStarted += 1
+        let sequence = looksStarted
         lock.unlock()
         let state = overlayState()
         lock.lock()
+        guard sequence > latestStoredLook else { return lock.unlock() }
+        latestStoredLook = sequence
         let changed = observed != state
         observed = state
         lastLookAt = ProcessInfo.processInfo.systemUptime

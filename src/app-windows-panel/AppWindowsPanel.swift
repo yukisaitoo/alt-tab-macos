@@ -2,7 +2,7 @@ import Cocoa
 
 /// A floating panel listing one app's windows with live thumbnails (see `AppWindowsPanelSpecs.md`). It never
 /// activates AltTab or becomes key, so the app the user is in keeps focus. It is never shown together with the
-/// switcher: while a switcher session is open, `CursorEvents` swallows every click outside `TilesPanel`. Hiding
+/// switcher: `show` refuses while a switcher session is open, and `App.showUiOrCycleSelection` hides it. Hiding
 /// when the pointer leaves belongs to its trigger (`DockPreviews`).
 final class AppWindowsPanel: NSPanel {
     private(set) static var shared: AppWindowsPanel?
@@ -13,13 +13,16 @@ final class AppWindowsPanel: NSPanel {
     private var listedWindowIds = Set<CGWindowID>()
     private var shownWindowIds = Set<CGWindowID>()
     private var clickMonitor: Any?
+    /// The windows whose captures the panel waits for before fading in, and the wait's timeout.
+    private var awaitedThumbnails = Set<CGWindowID>()
+    private var fadeInWork: DispatchWorkItem?
     private static let fadeInDuration = 0.12
+    private static let captureWaitInMs = 100
 
     override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
     convenience init() {
-        self.init(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        self.init(contentRect: .zero, styleMask: .nonactivatingPanel, backing: .buffered, defer: false)
         applyFloatingPanelChrome()
         collectionBehavior.formUnion([.transient, .fullScreenAuxiliary])
         // above the Dock, below the switcher's `.popUpMenu`
@@ -54,8 +57,12 @@ final class AppWindowsPanel: NSPanel {
     }
 
     static func thumbnailDidChange(_ window: Window) {
-        guard let pid = visiblePid, window.application.pid == pid else { return }
-        shared?.requestRefresh()
+        guard let pid = visiblePid, window.application.pid == pid, let panel = shared else { return }
+        guard let wid = window.cgWindowId, panel.awaitedThumbnails.remove(wid) != nil else {
+            panel.requestRefresh()
+            return
+        }
+        if panel.awaitedThumbnails.isEmpty { panel.fadeInWithFreshThumbnails() }
     }
 
     /// Whether a window-event refresh that the switcher would skip while closed should still run. An empty list
@@ -71,10 +78,13 @@ final class AppWindowsPanel: NSPanel {
         pid = application.pid
         self.anchor = anchor
         let windows = refresh()
-        guard self.pid != nil else { return }
-        fadeIn()
+        guard !windows.isEmpty else { return }
+        let comingOnScreen = !isVisible || fadeInWork != nil
+        if !isVisible { orderFrontInvisible() }
         installClickMonitor()
-        WindowThumbnails.refreshAsync(windows, .refreshUiAfterExternalEvent, force: true)
+        let capturedIds = WindowThumbnails.refreshAsync(windows, .refreshUiAfterExternalEvent, force: true)
+        guard comingOnScreen else { return }
+        fadeInAfterCaptures(capturedIds)
     }
 
     private func dismiss() {
@@ -82,6 +92,9 @@ final class AppWindowsPanel: NSPanel {
         pid = nil
         listedWindowIds = []
         shownWindowIds = []
+        awaitedThumbnails = []
+        fadeInWork?.cancel()
+        fadeInWork = nil
         removeClickMonitor()
         orderOut(nil)
         windowsView.releaseImages()
@@ -89,14 +102,37 @@ final class AppWindowsPanel: NSPanel {
         DockPreviews.panelDidHide()
     }
 
-    /// Only a panel coming on screen fades in; moving from one Dock icon to the next keeps it up.
-    private func fadeIn() {
-        guard !isVisible || alphaValue < 1 else { return }
-        if !isVisible {
-            alphaValue = 0
-            windowsView.resetHover()
-        }
+    /// On screen at once, so `visiblePid` and the hover tracking in `DockPreviews` see it, but invisible until
+    /// `fadeIn`.
+    private func orderFrontInvisible() {
+        alphaValue = 0
+        windowsView.resetHover()
         orderFrontRegardless()
+    }
+
+    /// Only a panel coming on screen waits and fades in; moving from one Dock icon to the next keeps it up. It
+    /// waits for its windows' captures, at most `captureWaitInMs`, for the same reason as the switcher
+    /// (`App.revealPanelAfterCapture`): a window that changed since its last capture would open stale, then jump.
+    private func fadeInAfterCaptures(_ wids: Set<CGWindowID>) {
+        fadeInWork?.cancel()
+        awaitedThumbnails = wids
+        guard !wids.isEmpty else { return fadeIn() }
+        let work = DispatchWorkItem { [weak self] in self?.fadeInWithFreshThumbnails() }
+        fadeInWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Self.captureWaitInMs), execute: work)
+    }
+
+    /// The captures that landed during the wait skipped the coalesced refresh, so the tiles take them now.
+    private func fadeInWithFreshThumbnails() {
+        refresh()
+        fadeIn()
+    }
+
+    private func fadeIn() {
+        awaitedThumbnails = []
+        fadeInWork?.cancel()
+        fadeInWork = nil
+        guard isVisible else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.fadeInDuration
             animator().alphaValue = 1
@@ -134,19 +170,12 @@ final class AppWindowsPanel: NSPanel {
         listedWindowIds = Set(windows.compactMap { $0.cgWindowId })
         Logger.debug { "app windows panel pid:\(pid) windows:\(windows.map { "\($0.title)\($0.isMinimized ? " (minimized)" : "")\($0.thumbnail == nil ? " (no thumbnail)" : "")" })" }
         let (size, shownCount) = windowsView.update(application, windows,
-            widthMax: screenFrame.width * AppWindowsPanelLayout.maxWidthRatio, heightMax: AppWindowsPanelLayout.heightMax(anchor: anchor))
+            widthMax: AppWindowsPanelLayout.widthMax(anchor: anchor), heightMax: AppWindowsPanelLayout.heightMax(anchor: anchor))
         let newFrame = NSRect(origin: AppWindowsPanelLayout.panelOrigin(panelSize: size, anchor: anchor), size: size)
         if frame != newFrame { setFrame(newFrame, display: true) }
         let shown = Array(windows.prefix(shownCount))
         shownWindowIds = Set(shown.compactMap { $0.cgWindowId })
         return shown
-    }
-
-    private var screenFrame: CGRect {
-        switch anchor {
-            case .centered(let screen): return screen
-            case .dockItem(_, _, _, let screen): return screen
-        }
     }
 
     // MARK: - Dismissal

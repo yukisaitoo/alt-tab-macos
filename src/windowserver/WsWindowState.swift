@@ -14,8 +14,8 @@ struct WsRawWindow: Equatable {
     var parentWid: CGWindowID = 0
     /// WindowServer compositing alpha. `0` is a visibility/phantom fact, not semantic rejection.
     var alpha: Float = 1
-    /// window frame in top-left-origin global coordinates (origin = AX position, size = AX size). Defaulted
-    /// so the pure-decode tests can build a `WsRawWindow` without it; `WindowServerQuery` fills it in live.
+    /// WindowServer frame (`SLSWindowIteratorGetBounds`), in the top-left-origin global coordinates AX uses.
+    /// Defaulted so the pure-decode tests can build a `WsRawWindow` without it; `WindowServerQuery` fills it in.
     var bounds: CGRect = .zero
     /// `SLSWindowIteratorGetTags` — a SECOND bitfield alongside `attributes`, and the one that carries
     /// minimized/hidden/fullscreen. Defaulted for the same reason as `bounds`; 0 decodes to "none of them",
@@ -28,14 +28,13 @@ struct WsRawWindow: Equatable {
 enum WsWindowState {
     /// `attributes` bit set while the window is on-screen / ordered-in; cleared when the window is ordered
     /// OUT — which happens for minimize, app-hide, moving to another Space, AND a closing window mid-teardown.
-    /// So this is an ordered-in / on-screen signal (used for capture decisions), NOT a minimized signal.
+    /// So this is an ordered-in / on-screen signal, NOT a minimized signal.
     static let visibleAttribute: UInt64 = 0x2
     /// `tags` bit set exactly while the window is MINIMIZED, and cleared the moment it is restored.
     ///
     /// Preferred over AX `kAXMinimized`, which is a call INTO the window's own app and stalls for as long as
-    /// that app is busy (~500ms measured mid-animation, and unboundedly for a beach-balling one). This is a
-    /// field of the batched WindowServer query we already issue, so it costs nothing extra and cannot be
-    /// blocked by an app.
+    /// that app is busy. This is a field of the batched WindowServer query we already issue, so it costs
+    /// nothing extra and cannot be blocked by an app (timings in `WsWindowStateSpecs.md`).
     ///
     /// Proven SPECIFIC, not merely correlated (see `WsWindowStateSpecs.md` for the full state matrix): it
     /// stays clear for an `orderOut:` window, an alpha=0 window, an app-hidden window, a fullscreen window
@@ -43,10 +42,10 @@ enum WsWindowState {
     /// independently with `hiddenTag`. Minimizing a TAB GROUP sets it on every member, active and background
     /// tabs alike, which is the same thing `mirrorActiveTabStateToInactiveTabs` derives.
     static let minimizedTag: UInt64 = 1 << 60
-    /// `tags` bit set while the window's APP is hidden (Cmd+H). Not read today — `ApplicationState.isHidden`
+    /// `tags` bit set while the window's APP is hidden (Cmd+H), and also on a fullscreen window whose app isn't,
+    /// so it is no app-hidden signal by itself. Not read today — `ApplicationState.isHidden`
     /// comes from AppKit — but recorded here because it is the bit that would otherwise be confused with
-    /// `minimizedTag`, and because it proved MORE accurate than AppKit's own flag in the mapping run
-    /// (`NSRunningApplication.isHidden` read false while the app was hidden and this bit was set).
+    /// `minimizedTag`.
     // periphery:ignore - deliberately recorded though unread; see the note above
     static let hiddenTag: UInt64 = 1 << 39
     /// `spaceTypeMask` bit set when the window lives on a fullscreen-type Space.
@@ -57,11 +56,8 @@ enum WsWindowState {
         w.attributes & visibleAttribute != 0
     }
 
-    /// Minimized, straight from the WindowServer. Prompt on the way IN (~35ms after the minimize, measured on
-    /// TextEdit / Chrome / Finder) but LATE on the way OUT: on a Dock restore the bit only clears when the
-    /// animation ends (~644ms), later than AX. So a `true` from this is stale news about a window the
-    /// WindowServer has already ordered back in, and the un-minimize is derived from that order-in instead —
-    /// see `WindowEventReducer.movedResizedOrOrderedIn`. Callers must apply the same rule the reducer does.
+    /// Minimized, straight from the WindowServer. Prompt on the way in, but late to clear on a Dock restore,
+    /// so a `true` is believed only through the reducer's guard (`WindowEventReducerMinimizeSpecs.md`).
     static func isMinimized(_ w: WsRawWindow) -> Bool {
         w.tags & minimizedTag != 0
     }

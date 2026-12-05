@@ -68,7 +68,7 @@ class AxObserverRegistry {
         trackedElements.withLock { map in
             if let element {
                 map[pid, default: [:]][wid] = element
-            } else if map[pid] != nil {
+            } else {
                 map[pid]?.removeValue(forKey: wid)
                 if map[pid]?.isEmpty == true { map[pid] = nil }
             }
@@ -87,8 +87,8 @@ class AxObserverRegistry {
     /// the window. A descendant never becomes a window (an `AXUIElementID` is not reused within a process),
     /// so the verdict holds for the process's life; dropped with `forgetTrackedElements`.
     ///
-    /// Bounded and FIFO: a page that re-creates its nodes would otherwise grow it without limit, and the
-    /// element it retitles most is the one that stays hot.
+    /// Bounded and FIFO, so a page that re-creates its nodes cannot grow it without limit: it keeps the 32 most
+    /// recently learned descendants, and an evicted one is learned again with one read.
     private static let nonWindowElements = ConcurrentMap<pid_t, [AXUIElement]>()
     private static let nonWindowElementsCapacity = 32
 
@@ -128,7 +128,6 @@ class AxObserverRegistry {
         let observer: AXObserver
         let element: AXUIElement
         let observerGeneration: UInt64
-        var sourceInstalled = false
     }
 
     /// AltTab's own process is excluded: a same-process AX read runs AppKit on the CALLING thread, and this
@@ -177,11 +176,10 @@ class AxObserverRegistry {
     private func armRecoveryTickIfNeeded() {
         guard !recoveryTickArmed, health.awaitsRecovery else { return }
         recoveryTickArmed = true
-        BackgroundWork.axSemanticsThread?.asyncAfter(Self.recoveryTickInterval) { [weak self] in
-            guard let self else { return }
-            recoveryTickArmed = false
-            recoverAll(.recoveryTick)
-            onAxThread { self.armRecoveryTickIfNeeded() }
+        BackgroundWork.axSemanticsThread?.asyncAfter(Self.recoveryTickInterval) {
+            self.recoveryTickArmed = false
+            self.recoverAll(.recoveryTick)
+            self.onAxThread { self.armRecoveryTickIfNeeded() }
         }
     }
 
@@ -189,7 +187,7 @@ class AxObserverRegistry {
     /// only catches an entry whose timer was lost. Matched to the sparse cooldown, because a shorter tick
     /// only asks a silent app more often for the same answer, and every ask is an AX call to a process that
     /// is not listening.
-    private static let recoveryTickInterval: Double = 30
+    private static let recoveryTickInterval = Double(AxObserverRetryPolicy.default.sparseCooldown) / 1_000_000_000
 
     /// Every process at once, for a system-wide event. Cheap: `.recover` refuses anything not in an expired
     /// cooldown, so a wake costs one pass over the table and a subscription attempt only where one is owed.
@@ -206,6 +204,7 @@ class AxObserverRegistry {
         if case let .processGenerationReplaced(previous) = decision {
             releaseObserver(previous.pid)
             Self.forgetTrackedElements(pid: previous.pid)
+            Self.destroyCorrelations.withLock { $0[previous.pid] = nil }
         }
         guard decision != .duplicateProcess else { return }
         startObserverCreation(process)
@@ -244,18 +243,16 @@ class AxObserverRegistry {
     private func scheduleObserverCreationRetry(_ process: ProcessGeneration,
                                                _ deadline: MonotonicTimestamp) {
         armRecoveryTickIfNeeded()
-        let delay = Self.delay(until: deadline)
-        BackgroundWork.axSemanticsThread?.asyncAfter(max(delay, 0)) {
+        BackgroundWork.axSemanticsThread?.asyncAfter(Self.delay(until: deadline)) {
             self.startObserverCreation(process)
         }
     }
 
-    /// **`.commonModes`, and installed exactly once.** A source added in the default mode alone stops
-    /// delivering while a scroll or a menu tracking loop is up.
+    /// **`.commonModes`, and added once per fresh observer** (each comes from `makeObserver`). A source added
+    /// in the default mode alone stops delivering while a scroll or a menu tracking loop is up.
     private func installSource(_ entry: ObserverEntry) {
-        guard !entry.sourceInstalled, let runLoop = BackgroundWork.axSemanticsThread?.runLoop else { return }
+        guard let runLoop = BackgroundWork.axSemanticsThread?.runLoop else { return }
         CFRunLoopAddSource(runLoop, AXObserverGetRunLoopSource(entry.observer), .commonModes)
-        observers[entry.process.pid]?.sourceInstalled = true
     }
 
     /// Deliberately narrow. `kAXFocusedUIElementChanged` is NOT here and must never be: subscribing to it
@@ -286,16 +283,16 @@ class AxObserverRegistry {
     private func applySubscriptionResult(_ process: ProcessGeneration, _ observerGeneration: UInt64,
                                          _ capability: AxNotificationCapability,
                                          _ error: AxObserverError?) {
-        let hadNothing = health.entry(for: process)?.capabilities.isEmpty ?? true
+        let hadAnswered = health.entry(for: process)?.hasAnswered ?? false
         let decision = AxObserverHealth.reduce(&health, .subscriptionResult(process,
             observerGeneration: observerGeneration, capability, error: error, at: Self.now()))
         publishHealth(process)
         // **Rescan when an app STARTS ANSWERING, not when we ask it to.** An app that is permanently silent
         // is asked again on every sparse retry, and firing a whole-machine rescan per attempt cost 903 of
         // them in 55 minutes of ordinary use — measured, with six such apps on the machine. A rescan is only
-        // owed when a process that had no working subscriptions gains one: that is the moment its windows
-        // may be acquirable at last.
-        if hadNothing, decision == .capabilitySubscribed {
+        // owed the first time a process answers (`AxProcessObserverHealth.hasAnswered`): that is the moment
+        // its windows may be acquirable at last. An observer rebuild re-subscribes an app already answering.
+        if !hadAnswered, decision == .capabilitySubscribed {
             DispatchQueue.main.async {
                 // The rescan is owed a fresh surface budget or it cannot act on what this moment just
                 // taught it: the inventory sweep's give-up is keyed to the app's window set, so the
@@ -307,7 +304,7 @@ class AxObserverRegistry {
         }
         switch decision {
         case let .retryScheduled(at): scheduleRetry(process, at)
-        case let .observerRebuildRequired(generation): rebuild(process, generation)
+        case .observerRebuildRequired, .observerRebuildDeferred: rebuild(process, decision)
         default: break
         }
     }
@@ -319,8 +316,7 @@ class AxObserverRegistry {
     /// `subscribe` directly.
     private func scheduleRetry(_ process: ProcessGeneration, _ deadline: MonotonicTimestamp) {
         armRecoveryTickIfNeeded()
-        let delay = Self.delay(until: deadline)
-        BackgroundWork.axSemanticsThread?.asyncAfter(max(delay, 0)) {
+        BackgroundWork.axSemanticsThread?.asyncAfter(Self.delay(until: deadline)) {
             guard AxObserverHealth.reduce(&self.health, .recover(process, at: Self.now())) == .recoveryStarted
             else { return }
             self.subscribeAll(process)
@@ -329,10 +325,19 @@ class AxObserverRegistry {
     }
 
     /// An element that outlived its window (Electron and Zoom replace one without sending a destroy) makes
-    /// every later call return `.invalidUIElement`. The cure is a new observer generation, not a retry.
-    private func rebuild(_ process: ProcessGeneration, _ generation: UInt64) {
+    /// every later call return `.invalidUIElement`. The cure is a new observer generation, not a retry; the
+    /// policy decides whether it is created now or after a cooldown.
+    private func rebuild(_ process: ProcessGeneration, _ decision: AxObserverHealthDecision) {
         releaseObserver(process.pid)
-        createObserver(process, generation: generation)
+        dropQueuedSubscriptions(process.pid)
+        if case let .observerRebuildRequired(generation) = decision { createObserver(process, generation: generation) }
+        if case let .observerRebuildDeferred(until) = decision { scheduleObserverCreationRetry(process, until) }
+    }
+
+    /// The old observer's subscription calls not yet started would message the app through a released
+    /// observer, holding the pid's scheduler slots, for results the generation check then ignores.
+    private func dropQueuedSubscriptions(_ pid: pid_t) {
+        AXCallScheduler.shared.removeEntries(withPrefix: "axobs-\(pid)-")
     }
 
     // MARK: teardown
@@ -344,16 +349,17 @@ class AxObserverRegistry {
         guard let process = health.entries[pid]?.process else { return }
         _ = AxObserverHealth.reduce(&health, .teardown(process))
         releaseObserver(pid)
+        dropQueuedSubscriptions(pid)
         Self.forgetTrackedElements(pid: pid)
+        Self.destroyCorrelations.withLock { $0[pid] = nil }
     }
 
     private static func setTitleCapability(_ pid: pid_t, _ delivers: Bool) {
-        titleCapablePids.withLock { delivers ? ($0[pid] = true) : ($0[pid] = nil) }
+        titleCapablePids.withLock { $0[pid] = delivers ? true : nil }
     }
 
     private func releaseObserver(_ pid: pid_t) {
         Self.setTitleCapability(pid, false)
-        Self.destroyCorrelations.withLock { $0[pid] = nil }
         guard let entry = observers.removeValue(forKey: pid) else { return }
         guard let runLoop = BackgroundWork.axSemanticsThread?.runLoop else { return }
         CFRunLoopRemoveSource(runLoop, AXObserverGetRunLoopSource(entry.observer), .commonModes)
@@ -367,8 +373,9 @@ class AxObserverRegistry {
         shared.handle(pid, observerGeneration, capability, element)
     }
 
-    /// Runs on the observer thread. It captures, it does not read: the only IPC a semantic edge needs is the
-    /// element's wid, and that goes to the bounded pool so a wedged app cannot hold this runloop.
+    /// Runs on the observer thread. It makes no AX call itself: each edge's reads go to `AXCallScheduler`, so a
+    /// wedged app cannot hold this runloop. What each edge reads is on `refreshTitle`, `windowCreated`,
+    /// `resolveWid` and `readTabGroup`.
     private func handle(_ pid: pid_t, _ observerGeneration: UInt64, _ capability: AxNotificationCapability,
                         _ element: AXUIElement) {
         guard let entry = observers[pid], entry.observerGeneration == observerGeneration else { return }
@@ -408,7 +415,7 @@ class AxObserverRegistry {
             if let wid = trackedWid {
                 guard let axTitle = try? element.attributes([kAXTitleAttribute], pid: process.pid).title else { return }
                 let title = Window.axOrLiveWindowServerTitle(axTitle, wid)
-                DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title) }
+                DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title, axTitleIsEmpty: axTitle.isEmpty) }
                 return
             }
             guard let attributes = try? element.attributes([kAXTitleAttribute, kAXRoleAttribute], pid: process.pid)
@@ -422,7 +429,7 @@ class AxObserverRegistry {
                     guard let wid = try? element.cgWindowId(pid: process.pid), wid != 0 else { return }
                     Self.offerElement(process, wid, element, source: "axTitle")
                     let title = Window.axOrLiveWindowServerTitle(axTitle, wid)
-                    DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title) }
+                    DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title, axTitleIsEmpty: axTitle.isEmpty) }
             }
         }
     }
@@ -604,7 +611,6 @@ extension AxNotificationCapability {
         case .elementDestroyed: return kAXUIElementDestroyedNotification
         }
     }
-
 
     init?(notificationName: String) {
         guard let match = Self.allCases.first(where: { $0.notificationName == notificationName }) else {

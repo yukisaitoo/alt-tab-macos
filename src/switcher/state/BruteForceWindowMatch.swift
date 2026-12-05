@@ -18,7 +18,8 @@ import Cocoa
 enum BruteForceWindowMatch {
     /// True iff `candidate` is the target's root window element: it owns the target wid AND its role is
     /// `AXWindow`. A descendant sharing the wid (any non-`AXWindow` role) returns false, so the scan keeps
-    /// going until it reaches the real window element.
+    /// going until it reaches the real window element. Both production callers have already matched the wid
+    /// and pass it as `candidateWid` and `targetWid` alike, so for them the role half is the whole check.
     static func isTargetWindowRoot(candidateWid: CGWindowID?, candidateRole: String?, targetWid: CGWindowID) -> Bool {
         candidateWid == targetWid && candidateRole == kAXWindowRole
     }
@@ -29,8 +30,8 @@ enum BruteForceWindowMatch {
     /// of window B, and when the user later switched to that tab it became the REPRESENTATIVE of A's group, so
     /// every real member of A stopped being drawn and A vanished from the switcher entirely.
     ///
-    /// `WindowAdmissionResolver`'s physical acquisition gate does not reach this: an inactive tab of another window is not on
-    /// screen either, so it looks exactly like one of ours.
+    /// The on-screen gate in `Applications.discoverInactiveTabs` does not reach this: an inactive tab of another
+    /// window is not on screen either, so it looks exactly like one of ours.
     ///
     /// The separating fact is where the candidate SITS. A tab is positioned by its parent window, so a
     /// candidate parked exactly on another of this app's tracked windows is that window's tab, not the

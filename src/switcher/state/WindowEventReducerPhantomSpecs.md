@@ -2,13 +2,14 @@
 
 ## Summary
 
-Covers the effects `WindowEventReducer.cgsWindowListsRead` emits when the CGS phantom pass flips a
-window's DERIVED phantom. Specs + Tests without a same-named kernel (like `RealWorldScenarios`): the
+Covers the effects the reducer emits when a window's DERIVED phantom flips, or may flip: the CGS phantom
+pass (`WindowEventReducer.cgsWindowListsRead`), the order events, attention, and the re-read of a window read
+on screen and fully transparent. Specs + Tests without a same-named kernel (like `RealWorldScenarios`): the
 subject is the reducer's effect emission, not a pure function of its own.
 
 Driven through `WindowEventReducer.reduce` directly rather than the replay harness, because
-`.removeWindowlessPlaceholder` is a display-side effect that `TestReducerRunner` deliberately swallows
-(it has no model content) — so a scenario replay cannot observe it.
+`TestReducerRunner` does not model the windowless placeholder (`TestReducerRunnerSpecs.md`), so a scenario
+replay cannot observe `.removeWindowlessPlaceholder`.
 
 ## The windowless placeholder follows the verdict (#5849)
 
@@ -47,9 +48,10 @@ flag an on-screen surface — with no dependence on MRU order or on which app is
 while the WindowServer is not showing it is a phantom, frontmost app or not.
 
 The order-in carries the un-phantom edge, ~250ms before the CGS pass would run, so the placeholder is dropped
-from there. The reverse is deliberately NOT symmetric: going off screen is not evidence on its own (a
-minimize, a Space move and an app-hide all look like it), so an order-out alone never phantoms a window that
-still holds a Space; only the authoritative pass may latch a phantom.
+from there, and it clears the CGS latch the bit just beat. The reverse is deliberately NOT symmetric: going
+off screen is not evidence on its own (a minimize, a Space move and an app-hide all look like it), so an
+order-out alone never phantoms a window that still holds a Space, including one an earlier pass had latched;
+only the authoritative pass may latch a phantom.
 
 ## Attention clears a stale verdict immediately
 
@@ -70,6 +72,13 @@ Which answers are worth anything is not decided here. `kAXFocusedWindow` reports
 keys", which every app has at all times, so an answer from an app the user is not in is a fact about that app
 rather than a bid for the front (#5785). That gate lives in `AttentionModel`; the reducer only sees what it
 committed.
+
+## A refilled Space drops the latch
+
+A Space answer that refills an empty membership drops the CGS latch (`TrackedWindowState.applyWindowSpaces`),
+including a Space only borrowed from the window's active tab, which is not CGS placing it. Inside the group the
+member exemption hides the difference. Known gap: a member that then leaves the group keeps the borrowed Space
+without its latch, and shows until the next CGS pass decides again.
 
 ## A window read on screen and fully transparent is read again
 

@@ -6,6 +6,12 @@ enum AppWindowsPanelAnchor: Equatable {
     case centered(screen: CGRect)
     /// Next to a Dock icon, `gap` away from the Dock's edge, kept inside `screen`.
     case dockItem(item: CGRect, edge: DockEdge, gap: CGFloat, screen: CGRect)
+
+    var screen: CGRect {
+        switch self {
+            case .centered(let screen), .dockItem(_, _, _, let screen): return screen
+        }
+    }
 }
 
 enum DockEdge: Equatable {
@@ -37,12 +43,12 @@ enum AppWindowsPanelLayout {
 
     /// Fills the box's height and keeps the window's aspect ratio, unless that makes it wider than the box.
     /// An unknown or empty size (windowless apps, a window not read yet) gets the whole box.
-    static func thumbnailSize(windowSize: CGSize?, maxBox: CGSize = thumbnailBox) -> CGSize {
-        guard let windowSize, windowSize.width > 0, windowSize.height > 0 else { return maxBox }
+    static func thumbnailSize(windowSize: CGSize?) -> CGSize {
+        guard let windowSize, windowSize.width > 0, windowSize.height > 0 else { return thumbnailBox }
         let aspect = windowSize.width / windowSize.height
-        let width = maxBox.height * aspect
-        if width <= maxBox.width { return CGSize(width: width.rounded(), height: maxBox.height) }
-        return CGSize(width: maxBox.width, height: (maxBox.width / aspect).rounded())
+        let width = thumbnailBox.height * aspect
+        if width <= thumbnailBox.width { return CGSize(width: width.rounded(), height: thumbnailBox.height) }
+        return CGSize(width: thumbnailBox.width, height: (thumbnailBox.width / aspect).rounded())
     }
 
     static func tileWidth(thumbnailWidth: CGFloat) -> CGFloat {
@@ -53,7 +59,7 @@ enum AppWindowsPanelLayout {
     static let overflowTileWidth = tileWidth(thumbnailWidth: 0)
 
     /// The tiles the panel shows: the first `shownCount` windows, then, when `hiddenCount > 0`, the overflow
-    /// label in the last origin of `layout`.
+    /// label in the last origin of `layout`. `layout.maxX` is the panel's width.
     struct Grid: Equatable {
         var layout: TileGridLayout.Result
         var shownCount: Int
@@ -62,8 +68,9 @@ enum AppWindowsPanelLayout {
 
     /// As many rows as fit in `heightMax`, and always at least one window. When rows are cut, the last slot of
     /// the last row kept becomes the overflow label. One re-layout is enough: no tile is narrower than the label,
-    /// so putting it in a tile's slot never moves a wrap. The exception is a grid so narrow that a row holds a
-    /// single tile (under about 760pt of screen): the one window kept and the label then take two rows.
+    /// so putting it in a tile's slot never makes the grid taller. The exception is the at-least-one-window case:
+    /// when one row fits and it holds a single tile, the label goes after that window, and on a screen under 610pt
+    /// wide (for a 292pt tile; less for a narrower one) it takes a second row, so the grid outgrows `heightMax`.
     static func grid(widths: [CGFloat], widthMax: CGFloat, heightMax: CGFloat) -> Grid {
         let all = layout(widths, widthMax)
         let rows = maxRows(heightMax: heightMax)
@@ -71,6 +78,10 @@ enum AppWindowsPanelLayout {
         let shown = max(1, all.rows.prefix(rows).joined().count - 1)
         return Grid(layout: layout(Array(widths.prefix(shown)) + [overflowTileWidth], widthMax),
             shownCount: shown, hiddenCount: widths.count - shown)
+    }
+
+    static func widthMax(anchor: AppWindowsPanelAnchor) -> CGFloat {
+        anchor.screen.width * maxWidthRatio
     }
 
     static func maxRows(heightMax: CGFloat) -> Int {
@@ -88,8 +99,15 @@ enum AppWindowsPanelLayout {
         }
     }
 
+    /// A grid narrower than `minPanelWidth` is widened to it with each row centered, so the tiles sit in the panel's
+    /// middle, over the Dock icon, rather than against its left edge.
     private static func layout(_ widths: [CGFloat], _ widthMax: CGFloat) -> TileGridLayout.Result {
-        TileGridLayout.compute(TileGridLayout.Input(widths: widths, tileHeight: tileHeight, widthMax: widthMax, padding: gridPadding))
+        var result = TileGridLayout.compute(TileGridLayout.Input(widths: widths, tileHeight: tileHeight, widthMax: widthMax, padding: gridPadding))
+        guard result.maxX < minPanelWidth else { return result }
+        let offsets = TileGridLayout.centeringOffsets(rowWidths: result.rows.map { $0.map { widths[$0] } }, padding: gridPadding, within: minPanelWidth)
+        for (row, offset) in zip(result.rows, offsets) { row.forEach { result.origins[$0].x += offset } }
+        result.maxX = minPanelWidth
+        return result
     }
 
     static func panelOrigin(panelSize: CGSize, anchor: AppWindowsPanelAnchor) -> CGPoint {
@@ -109,8 +127,9 @@ enum AppWindowsPanelLayout {
         }
     }
 
-    /// A panel larger than the screen sticks to the screen's left and top edges. `grid` keeps the panel within the
-    /// screen's height, so only a screen shorter than one row gets here vertically.
+    /// Keeps the panel inside the screen; one larger than the screen sticks to its left and top edges. `grid` keeps the
+    /// panel within its room except in the at-least-one-window case, where a panel above a bottom Dock can be moved
+    /// down over the icon.
     private static func clamp(_ origin: CGPoint, _ size: CGSize, _ screen: CGRect) -> CGPoint {
         let x = max(screen.minX, min(origin.x, screen.maxX - size.width))
         let y = min(screen.maxY - size.height, max(origin.y, screen.minY))

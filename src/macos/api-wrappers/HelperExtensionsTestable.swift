@@ -1,18 +1,18 @@
 import Cocoa
 
 // allow using a closure for NSControl action, instead of selector
-class SelectorWrapper<T> {
+class SelectorWrapper {
     let selector: Selector
-    let closure: (T) -> Void
+    let closure: ActionClosure
 
-    init(withClosure closure: @escaping (T) -> Void) {
+    init(withClosure closure: @escaping ActionClosure) {
         selector = #selector(callClosure)
         self.closure = closure
     }
 
     @objc
     private func callClosure(sender: AnyObject) {
-        closure(sender as! T)
+        closure(sender as! NSControl)
     }
 }
 
@@ -23,11 +23,11 @@ typealias ActionClosure = (NSControl) -> Void
 extension NSControl {
     var onAction: ActionClosure? {
         get {
-            return (objc_getAssociatedObject(self, &handle) as? SelectorWrapper<NSControl>)?.closure
+            return (objc_getAssociatedObject(self, &handle) as? SelectorWrapper)?.closure
         }
         set {
             if let newValue {
-                let selectorWrapper = SelectorWrapper<NSControl>(withClosure: newValue)
+                let selectorWrapper = SelectorWrapper(withClosure: newValue)
                 objc_setAssociatedObject(self, &handle, selectorWrapper, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
                 action = selectorWrapper.selector
                 target = selectorWrapper
@@ -44,9 +44,9 @@ extension NSWindow {
     /// AppKit persists window frames in `UserDefaults` as space-separated numbers ("x y w h",
     /// optionally followed by the save-time screen "x y w h"). On restore it rejects any frame that
     /// isn't finite or escapes Int32 bounds (CGRectContainsRect against INT_MIN..INT_MAX) by
-    /// throwing NSInternalInconsistencyException — which aborts the app. Mirror that exact rule so a
-    /// poison value (seen in the field after display reconfiguration) can be dropped before AppKit
-    /// ever applies it. See `setFrameAutosaveNameSafely`.
+    /// throwing NSInternalInconsistencyException — which aborts the app. This rejects at least what that
+    /// rule rejects, so a poison value (seen in the field after display reconfiguration) can be dropped
+    /// before AppKit ever applies it. See `setFrameAutosaveNameSafely`.
     static func isValidPersistedFrame(_ string: String) -> Bool {
         let n = string.split(separator: " ").compactMap { Double($0) }
         guard n.count >= 4 else { return false } // need at least the window frame

@@ -68,6 +68,10 @@ final class WindowTitleTests: XCTestCase {
         XCTAssertEqual(WindowTitle.singleLine("\nTitle"), "Title")
     }
 
+    func testIndentationAfterALeadingBreakIsDropped() {
+        XCTAssertEqual(WindowTitle.singleLine("\n  import os"), "import os")
+    }
+
     func testTrailingBreakProducesNoSpace() {
         XCTAssertEqual(WindowTitle.singleLine("Title\n"), "Title")
     }

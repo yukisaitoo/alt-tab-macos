@@ -21,7 +21,7 @@ class TilesPanel: NSPanel {
         delegate = self
         applyFloatingPanelChrome()
         TilesView.initialize()
-        contentView! = TilesView.contentView
+        contentView = TilesView.contentView
         // 2nd highest level possible; this allows the app to go on top of context menus
         level = .popUpMenu
         // for VoiceOver
@@ -105,15 +105,22 @@ class TilesPanel: NSPanel {
         TilesView.clearNeedsLayout()
     }
 
+    /// Orders the panel front and key while it is still at alpha 0 (`App.showUiOrCycleSelection` hid it to mask
+    /// the rebuild), so the switcher's own keys reach it while the summon waits to `reveal()` it. The in-switcher
+    /// shortcuts come through a local event monitor, which only sees keys while this panel is key: ⌘W pressed
+    /// before then closes a tab of the app being left.
     func show() {
         MainThreadStall.step()
         showGeneration &+= 1
         afterOrderOut = nil
         updateAppearance()
-        // `App.showUiOrCycleSelection` hid the panel (alpha=0) to mask the rebuild. Reveal it atomically
-        // now that contents and Appearance are in their final state.
-        alphaValue = 1
         makeKeyAndOrderFront(nil)
+    }
+
+    /// Makes the panel visible, atomically, now that contents and Appearance are in their final state.
+    func reveal() {
+        MainThreadStall.step()
+        alphaValue = 1
         TilesView.redisplayTitles(force: true)
         // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN, and this
         // is the only anchor for that which is guaranteed to exist — see `SwitcherSession.panelShownAt`. Set

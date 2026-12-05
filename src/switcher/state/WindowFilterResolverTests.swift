@@ -39,6 +39,20 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       exceptions: [except], isOnPreferredScreen: true))
     }
 
+    /// Asking for the active app overrides a blanket hide rule for the frontmost app (#5810).
+    func testActiveAppScopeOverridesABlanketHideForTheFrontmostApp() {
+        let except = ExceptionEntry(bundleIdentifier: "com.x", hide: .always, ignore: .none)
+        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(), appState(pid: 100, bundleIdentifier: "com.x.app"),
+            onlyFrontmostApp: true, frontmostPid: 100, exceptions: [except], isOnPreferredScreen: true))
+    }
+
+    /// Being frontmost alone is not the override: without the active-app scope the hide rule applies.
+    func testBeingFrontmostWithoutTheActiveAppScopeKeepsTheHide() {
+        let except = ExceptionEntry(bundleIdentifier: "com.x", hide: .always, ignore: .none)
+        XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(pid: 100, bundleIdentifier: "com.x.app"),
+            frontmostPid: 100, exceptions: [except], isOnPreferredScreen: true))
+    }
+
     // MARK: - B. App scope (appsToShow)
 
     func testOnlyFrontmostAppHidesNonFrontmost() {
@@ -90,7 +104,7 @@ final class WindowFilterResolverTests: XCTestCase {
     }
 
     func testWindowlessBypassesWindowOnlyFilters() {
-        // A windowless row shows even under filters that would hide a real window — space/screen/min/full/tab only apply to real windows.
+        // A windowless row shows even under the Space and screen filters, which only apply to real windows.
         XCTAssertTrue(WindowFilterResolver.shouldShow(ws(isWindowlessApp: true, spaceIds: [99]), appState(),
                                                       onlyVisibleSpaces: true, onlyPreferredScreen: true,
                                                       visibleSpaceIds: [1], isOnPreferredScreen: false))
@@ -140,9 +154,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                        isOnPreferredScreen: true))
     }
 
-    /// The first-tab vanish (live 2026-07-24): a tab held through the new-tab discovery gap is
-    /// Space-less (its 1326 landed) but just backgrounded on the CURRENT visible Space, so it must still
-    /// show under `.visible` even though nothing puts it in a visible Space.
+    /// A Space-less held tab counts as on the visible Space, so it must show under `.visible`.
     func testOnlyVisibleSpacesShowsSpacelessHeldTab() {
         XCTAssertTrue(WindowFilterResolver.shouldShow(ws(isHeldVisibleForTab: true, spaceIds: []), appState(),
                                                       onlyVisibleSpaces: true, visibleSpaceIds: [1],

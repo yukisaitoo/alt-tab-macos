@@ -17,7 +17,7 @@ enum LogLevel: Int, Comparable {
         }
     }
 
-    /// xterm-256 color codes that match SwiftyBeaver's defaults (useTerminalColors = true).
+    /// xterm-256 foreground color codes, one per level.
     var ansiColorStart: String {
         switch self {
             case .debug: return "\u{001B}[38;5;35m"
@@ -29,7 +29,7 @@ enum LogLevel: Int, Comparable {
 }
 
 class Logger {
-    static let flag = "--logs="
+    private static let flag = "--logs="
     static var minLevel: LogLevel = .error
     /// Is `.debug` being emitted? Callers use this to skip building an expensive line (the per-show tile
     /// dump walks every window).
@@ -40,11 +40,13 @@ class Logger {
     /// produces a capture that merely looks complete (#5785). Gate a noisy line instead of forking the
     /// stream.
     static var debugEnabled: Bool { minLevel <= .debug }
-    private static var tap: ((LogLevel, String, Date) -> Void)?
+    private static var tap: ((LogLevel, String) -> Void)?
     private static let ansiReset = "\u{001B}[0m"
     private static let writeQueue = DispatchQueue(label: "Logger.writeQueue", qos: .utility)
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
+        // fixed-format and machine-read: without it, a locale with its own digits writes the timestamps in them
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm:ss.SSS"
         return f
     }()
@@ -64,7 +66,17 @@ class Logger {
         }
     }
 
-    static func setTap(_ tap: ((LogLevel, String, Date) -> Void)?) { self.tap = tap }
+    /// `tap` is only ever touched on `writeQueue`: a closure is two words with a refcounted context, so a store
+    /// on main racing the read there can retain a freed context. A line already queued may still reach the old tap.
+    static func setTap(_ tap: ((LogLevel, String) -> Void)?) { writeQueue.async { self.tap = tap } }
+
+    /// Waits until the lines queued so far are written, so an `_exit` right after doesn't drop them. Bounded,
+    /// because the caller can be a crashing thread that is `writeQueue` itself.
+    static func drain() {
+        let written = DispatchSemaphore(value: 0)
+        writeQueue.async { written.signal() }
+        _ = written.wait(timeout: .now() + 1)
+    }
 
     static func debug(_ message: () -> Any?, file: String = #fileID, function: String = #function, line: Int = #line) {
         emit(.debug, message, file, function, line)
@@ -98,18 +110,15 @@ class Logger {
         // Move formatting + IO off the calling thread (typically main on the hot path).
         writeQueue.async {
             let fileName = (file as NSString).lastPathComponent
-            // SwiftyBeaver console.format was: "$C$D{HH:mm:ss.SSS}$d $L$c $N.swift:$l $F $M"
-            // with $M wrapped as "[\(threadName())] \(message())".
             let timestamp = dateFormatter.string(from: now)
             let head = "\(timestamp) \(level.word)"
             let body = "\(fileName):\(line) \(cleanFunctionName(function)) [\(thread)] \(rendered)"
-            // Always emit ANSI colors — matches SwiftyBeaver's useTerminalColors=true behavior.
-            // Modern terminals (Terminal.app, iTerm2, VS Code, etc.) all render them; logs piped
-            // to files keep the codes harmlessly inline.
+            // ANSI colors are always emitted: terminals render them, and logs piped to files keep the codes
+            // harmlessly inline.
             print("\(level.ansiColorStart)\(head)\(ansiReset) \(body)")
             if let tap {
                 // DebugLogsWindow already does its own per-level coloring; pass the uncolored line.
-                tap(level, "\(head) \(body)", now)
+                tap(level, "\(head) \(body)")
             }
         }
     }

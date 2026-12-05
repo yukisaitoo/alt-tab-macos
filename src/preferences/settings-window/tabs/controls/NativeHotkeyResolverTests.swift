@@ -5,7 +5,7 @@ import Carbon.HIToolbox.Events
 /// issue #5653 (intermittent native ⌘⇥ override on launch).
 ///
 /// Groups: A repro case (⌘⇥ + ⌘⇧⇥ with hold ⌘⇧) · B single ⌘⇥ pairing ·
-/// C ⌘\` only (nothing to disable) · D default option · E empty.
+/// C ⌘\` only (nothing to disable) · D ⌥⇥ config, and the hold's part in ⌘⇧⇥ · E empty.
 final class NativeHotkeyResolverTests: XCTestCase {
     private func snap(_ mods: Int, _ key: Int) -> ShortcutSnapshot {
         ShortcutSnapshot(modifiers: UInt32(mods), keyCode: UInt32(key))
@@ -24,16 +24,14 @@ final class NativeHotkeyResolverTests: XCTestCase {
         XCTAssertEqual(result.enable, [])
     }
 
-    /// Within one process the result must be stable across repeated calls on identical inputs.
-    func testResolutionIsDeterministicAcrossRepeatedCalls() {
+    /// The shortcuts come from a dictionary, so the result must not depend on their order.
+    func testResolutionDoesNotDependOnTheShortcutsOrder() {
         let shortcuts = [snap(cmdKey, kVK_Tab), snap(cmdKey | shiftKey, kVK_Tab)]
         let hold = UInt32(cmdKey | shiftKey)
-        let first = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: hold)
-        for _ in 0..<50 {
-            let r = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: hold)
-            XCTAssertEqual(r.disable, first.disable)
-            XCTAssertEqual(r.enable, first.enable)
-        }
+        let forward = NativeHotkeyResolver.resolve(shortcuts: shortcuts, holdShortcutModifiers: hold)
+        let reversed = NativeHotkeyResolver.resolve(shortcuts: shortcuts.reversed(), holdShortcutModifiers: hold)
+        XCTAssertEqual(forward.disable, reversed.disable)
+        XCTAssertEqual(forward.enable, reversed.enable)
     }
 
     // MARK: - B. Single ⌘⇥ — still pairs with ⌘⇧⇥
@@ -70,6 +68,20 @@ final class NativeHotkeyResolverTests: XCTestCase {
             holdShortcutModifiers: UInt32(optionKey))
         XCTAssertEqual(result.disable, [])
         XCTAssertEqual(result.enable, [.commandTab, .commandShiftTab])
+    }
+
+    /// The hold's modifiers count: ⇧⇥ under a ⌘ hold is ⌘⇧⇥, but not ⌘⇥.
+    func testHoldModifiersMakeAShortcutMatchCommandShiftTab() {
+        let result = NativeHotkeyResolver.resolve(shortcuts: [snap(shiftKey, kVK_Tab)], holdShortcutModifiers: UInt32(cmdKey))
+        XCTAssertEqual(result.disable, [.commandShiftTab])
+        XCTAssertEqual(result.enable, [.commandTab])
+    }
+
+    /// A missing hold adds no modifiers, so an exact ⌘⇧⇥ still matches native ⌘⇧⇥.
+    func testExactCommandShiftTabDisablesNativeCommandShiftTabWithoutAHold() {
+        let result = NativeHotkeyResolver.resolve(shortcuts: [snap(cmdKey | shiftKey, kVK_Tab)], holdShortcutModifiers: nil)
+        XCTAssertEqual(result.disable, [.commandShiftTab])
+        XCTAssertEqual(result.enable, [.commandTab])
     }
 
     // MARK: - E. No shortcuts at all — nothing to override

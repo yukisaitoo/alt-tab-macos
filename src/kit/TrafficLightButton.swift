@@ -8,7 +8,7 @@ class TrafficLightButton: NSButton {
     private static var restingImages = [RestingImageKey: CGImage]()
     var isMouseOver = false
     var isActive = true
-    var type: TrafficLightButtonType!
+    let type: TrafficLightButtonType
     var window_: Window?
     /// For the per-app window panel, which gets normal mouse events. The switcher drives `isMouseOver` from its
     /// event tap instead (`TileOverView`).
@@ -16,11 +16,14 @@ class TrafficLightButton: NSButton {
     private var hoverArea: NSTrackingArea?
 
     init(_ type: TrafficLightButtonType, _ tooltip: String) {
-        super.init(frame: NSRect(origin: .zero, size: NSSize(width: TrafficLightButton.size, height: TrafficLightButton.size)))
         self.type = type
+        super.init(frame: NSRect(origin: .zero, size: NSSize(width: TrafficLightButton.size, height: TrafficLightButton.size)))
         target = self
         action = #selector(onClick)
         toolTip = tooltip
+        // `draw` paints the disc, so NSButton's default "Button" title would only reach VoiceOver
+        title = ""
+        setAccessibilityLabel(tooltip)
         appearance = NSAppearance(named: .aqua)
     }
 
@@ -33,12 +36,10 @@ class TrafficLightButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     @objc func onClick() {
-        if (type == .fullscreen) {
-            window_?.toggleFullscreen()
-        } else if (type == .miniaturize) {
-            window_?.minDemin()
-        } else if (type == .close) {
-            window_?.close()
+        switch type {
+            case .fullscreen: window_?.toggleFullscreen()
+            case .miniaturize: window_?.minDemin()
+            case .close: window_?.close()
         }
     }
 
@@ -137,52 +138,56 @@ class TrafficLightButton: NSButton {
 
     private static func drawSymbol(_ type: TrafficLightButtonType, _ bounds: NSRect, _ lineColor: NSColor, _ isFullscreen: Bool) {
         let symbol = NSBezierPath()
-        if (type == .fullscreen) {
-            var firstPointA, firstPointB, firstPointC, secondPointA, secondPointB, secondPointC: NSPoint!
-            if isFullscreen {
-                // Defullscreen symbol that the angles of the two triangles are face-to-face
-                firstPointA = NSMakePoint(bounds.width * 0.5, bounds.height * 0.5)
-                firstPointB = NSMakePoint(bounds.width * 0.12, bounds.height * 0.5)
-                firstPointC = NSMakePoint(bounds.width * 0.5, bounds.height * 0.12)
-                secondPointA = NSMakePoint(bounds.width * 0.5, bounds.height * 0.5)
-                secondPointB = NSMakePoint(bounds.width * 0.5, bounds.height * 0.88)
-                secondPointC = NSMakePoint(bounds.width * 0.88, bounds.height * 0.5)
-            } else {
-                // Fullscreen symbol that the angles of the two triangles are back-to-back
-                firstPointA = NSMakePoint(bounds.width * 0.25, bounds.height * 0.25)
-                firstPointB = NSMakePoint(bounds.width * 0.25, bounds.height * 0.65)
-                firstPointC = NSMakePoint(bounds.width * 0.65, bounds.height * 0.25)
-                secondPointA = NSMakePoint(bounds.width * 0.75, bounds.height * 0.75)
-                secondPointB = NSMakePoint(bounds.width * 0.35, bounds.height * 0.75)
-                secondPointC = NSMakePoint(bounds.width * 0.75, bounds.height * 0.35)
-            }
-            symbol.move(to: firstPointA)
-            symbol.line(to: firstPointB)
-            symbol.line(to: firstPointC)
-            symbol.close()
-            lineColor.setFill()
-            symbol.fill()
-            symbol.removeAllPoints()
-            symbol.move(to: secondPointA)
-            symbol.line(to: secondPointB)
-            symbol.line(to: secondPointC)
-            symbol.close()
-            symbol.fill()
-        } else if (type == .miniaturize) {
-            symbol.move(to: NSMakePoint(bounds.width * 0.22, bounds.height / 2))
-            symbol.line(to: NSMakePoint(bounds.width * 0.78, bounds.height / 2))
-            symbol.lineWidth = 1.1
-            lineColor.setStroke()
-            symbol.stroke()
-        } else if (type == .close) {
-            symbol.move(to: NSMakePoint(bounds.width * 0.30, bounds.height * 0.30))
-            symbol.line(to: NSMakePoint(bounds.width * 0.70, bounds.height * 0.70))
-            symbol.move(to: NSMakePoint(bounds.width * 0.70, bounds.height * 0.30))
-            symbol.line(to: NSMakePoint(bounds.width * 0.30, bounds.height * 0.70))
-            symbol.lineWidth = 1.1
-            lineColor.setStroke()
-            symbol.stroke()
+        switch type {
+            case .fullscreen: drawFullscreenSymbol(symbol, bounds, lineColor, isFullscreen)
+            case .miniaturize:
+                symbol.move(to: NSMakePoint(bounds.width * 0.22, bounds.height / 2))
+                symbol.line(to: NSMakePoint(bounds.width * 0.78, bounds.height / 2))
+                symbol.lineWidth = 1.1
+                lineColor.setStroke()
+                symbol.stroke()
+            case .close:
+                symbol.move(to: NSMakePoint(bounds.width * 0.30, bounds.height * 0.30))
+                symbol.line(to: NSMakePoint(bounds.width * 0.70, bounds.height * 0.70))
+                symbol.move(to: NSMakePoint(bounds.width * 0.70, bounds.height * 0.30))
+                symbol.line(to: NSMakePoint(bounds.width * 0.30, bounds.height * 0.70))
+                symbol.lineWidth = 1.1
+                lineColor.setStroke()
+                symbol.stroke()
         }
+    }
+
+    private static func drawFullscreenSymbol(_ symbol: NSBezierPath, _ bounds: NSRect, _ lineColor: NSColor, _ isFullscreen: Bool) {
+        var firstPointA, firstPointB, firstPointC, secondPointA, secondPointB, secondPointC: NSPoint!
+        if isFullscreen {
+            // Defullscreen symbol that the angles of the two triangles are face-to-face
+            firstPointA = NSMakePoint(bounds.width * 0.5, bounds.height * 0.5)
+            firstPointB = NSMakePoint(bounds.width * 0.12, bounds.height * 0.5)
+            firstPointC = NSMakePoint(bounds.width * 0.5, bounds.height * 0.12)
+            secondPointA = NSMakePoint(bounds.width * 0.5, bounds.height * 0.5)
+            secondPointB = NSMakePoint(bounds.width * 0.5, bounds.height * 0.88)
+            secondPointC = NSMakePoint(bounds.width * 0.88, bounds.height * 0.5)
+        } else {
+            // Fullscreen symbol that the angles of the two triangles are back-to-back
+            firstPointA = NSMakePoint(bounds.width * 0.25, bounds.height * 0.25)
+            firstPointB = NSMakePoint(bounds.width * 0.25, bounds.height * 0.65)
+            firstPointC = NSMakePoint(bounds.width * 0.65, bounds.height * 0.25)
+            secondPointA = NSMakePoint(bounds.width * 0.75, bounds.height * 0.75)
+            secondPointB = NSMakePoint(bounds.width * 0.35, bounds.height * 0.75)
+            secondPointC = NSMakePoint(bounds.width * 0.75, bounds.height * 0.35)
+        }
+        symbol.move(to: firstPointA)
+        symbol.line(to: firstPointB)
+        symbol.line(to: firstPointC)
+        symbol.close()
+        lineColor.setFill()
+        symbol.fill()
+        symbol.removeAllPoints()
+        symbol.move(to: secondPointA)
+        symbol.line(to: secondPointB)
+        symbol.line(to: secondPointC)
+        symbol.close()
+        symbol.fill()
     }
 }
 

@@ -4,14 +4,10 @@ import Cocoa
 /// application element must ask for, and how to fold the three answers into one list of window elements.
 /// `WindowElementAcquisition` matches that list by wid and brute-forces only what is left.
 ///
-/// **Why three attributes and not just `kAXWindows`.** AppKit builds `kAXWindows` from a single
-/// `windowsWithOptions:onSpaces:forConnectionID:` query restricted to `currentManagedSpaces`, which is the
-/// entire reason other-Space windows are missing from it. `kAXFocusedWindow` and `kAXMainWindow` are instead
-/// a bare `objc_loadWeak` of `NSApplication._keyWindow` / `._mainWindow`: no Space query, and no `isActive`
-/// guard either — unlike the public `NSApp.keyWindow`, which returns nil for a background app and is why this
-/// looks like it cannot work. So a background app whose windows all sit on another Space still hands back its
-/// last key window here, as a genuine `AXWindow` root with the right wid (measured on macOS 26.6.2). That is
-/// one other-Space window per app the brute-force sweep never has to search for.
+/// **Why three attributes and not just `kAXWindows`:** AppKit filters `kAXWindows` by Space, but not
+/// `kAXFocusedWindow` / `kAXMainWindow`, so a background app whose windows all sit on another Space still
+/// hands back its last key window (measured on macOS 26.6.2). That is one other-Space window per app the
+/// brute-force sweep never has to search for. The evidence is in `PublishedWindowsSpecs.md`.
 enum PublishedWindows {
     /// Asked for together, because `AXUIElementCopyMultipleAttributeValues` batches them into ONE round trip:
     /// the two unfiltered attributes cost no IPC over reading `kAXWindows` alone. Dropping either back out of

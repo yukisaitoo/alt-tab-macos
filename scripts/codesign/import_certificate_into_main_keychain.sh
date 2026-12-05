@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -exu
+set -eu
 
 certificateFile="$1"
 certificatePassword="$2"

@@ -1,7 +1,8 @@
+import Carbon.HIToolbox.Events
 import ShortcutRecorder
 import XCTest
 
-final class KeyboardEventsUtilsTests: XCTestCase {
+final class KeyboardEventsTests: XCTestCase {
     // alt-down > tab-down > tab-up > alt-up
     func testMostCommonSequence() throws {
         resetState()
@@ -47,9 +48,9 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "holdShortcut"])
     }
 
-    // alt-down > alt-up > nextWindowShortcut-down
-    // under heavy stress, macOS may miss sending us events
-    // we poll NSEvent.modifierFlags to try to see if modifiers are up
+    // alt-down > tab-down > (alt-up never lands) > tab-up
+    // Under heavy stress macOS may drop events. The key-up handler reads the live modifier state
+    // (ModifierFlags.current) and infers the lost release from it.
     func testSequenceWithMissingEventAndWeCanSaveTheDay() throws {
         resetState()
         ModifierFlags.current = [.option]
@@ -62,9 +63,8 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "holdShortcut"])
     }
 
-    // alt-down > alt-up > nextWindowShortcut-down
-    // under heavy stress, macOS may miss sending us events
-    // we poll NSEvent.modifierFlags to try to see if modifiers are up
+    // alt-down > tab-down > (alt-up never lands) > tab-up
+    // The live modifier state still shows the modifier held, so no release is inferred.
     func testSequenceWithMissingEventAndWeCanNotSaveTheDay() throws {
         resetState()
         ModifierFlags.current = [.option]
@@ -115,7 +115,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         resetState()
         ModifierFlags.current = [.option]
         handleKeyboardEvent(KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], .down,
-                            nil, nil, false, nil, true)
+                            nil, nil, false, true)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "holdShortcut"])
     }
 
@@ -226,6 +226,25 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertTrue(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
     }
 
+    func testInputLogDropsAnUnmatchedClaimAtTheGestureReleaseWithCapsLockLit() throws {
+        let option = CarbonModifierFlags(1 << 11)
+        let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
+        ModifierReleaseLog.setSwitchingChord(tab)
+        ModifierReleaseLog.record([.option, .capsLock])
+        XCTAssertFalse(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
+        ModifierReleaseLog.record([.capsLock])
+        ModifierReleaseLog.record([.option, .capsLock])
+        ModifierReleaseLog.recordKeyDown(48, [.option, .capsLock])
+        ModifierReleaseLog.record([.capsLock])
+        XCTAssertTrue(ModifierReleaseLog.claimRelease(after: tab, holdModifiers: option))
+    }
+
+    func testExpiryWaitOverrunByASecondMainStallStartsOver() {
+        let deadline: UInt64 = 10_000_000_000
+        XCTAssertFalse(ModifierReleaseLog.expiryWasOverrun(deadlineNs: deadline, firedNs: deadline + 100_000_000))
+        XCTAssertTrue(ModifierReleaseLog.expiryWasOverrun(deadlineNs: deadline, firedNs: deadline + 1_200_000_000))
+    }
+
     func testInputLogDropsAnUnmatchedClaimAtTheGestureRelease() throws {
         let option = CarbonModifierFlags(1 << 11)
         let tab = ModifierReleaseLog.Chord(keyCode: 48, modifiers: option)
@@ -275,7 +294,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut"])
         handleKeyboardEvent(KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], .up, nil, nil, false)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut"])
-        handleKeyboardEvent(nil, nil, keycodeMap["w"], [.option], false)
+        handleKeyboardEvent(nil, nil, UInt32(kVK_ANSI_W), [.option], false)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "closeWindowShortcut"])
         handleKeyboardEvent(nil, nil, nil, [.option], false)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["nextWindowShortcut", "closeWindowShortcut"])
@@ -307,7 +326,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         ModifierReleaseLog.reset()
     }
 
-    // Issue #5585: Escape (kVK_Escape = 53) reaches the matcher via the cghid event tap in
+    // Issue #5585: Escape reaches the matcher via the cghid event tap in
     // KeyboardEvents on the real device. These tests exercise the matcher logic that the tap
     // routes into — not the OS event delivery itself.
     func testEscapeFiresCancelShortcutWhileSwitcherActiveWithOptionHeld() throws {
@@ -315,7 +334,7 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         // Set up: switcher is open, Option still held (the original bug repro).
         SwitcherSession.current = SwitcherSession()
         ModifierFlags.current = [.option]
-        handleKeyboardEvent(nil, nil, escapeKeycode, [.option], false)
+        handleKeyboardEvent(nil, nil, UInt32(kVK_Escape), [.option], false)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, ["cancelShortcut"])
     }
 
@@ -323,24 +342,20 @@ final class KeyboardEventsUtilsTests: XCTestCase {
         resetState()
         SwitcherSession.current = nil
         ModifierFlags.current = []
-        handleKeyboardEvent(nil, nil, escapeKeycode, [], false)
+        handleKeyboardEvent(nil, nil, UInt32(kVK_Escape), [], false)
         XCTAssertEqual(ControlsTab.shortcutsActionsTriggered, [])
     }
 
-    private let escapeKeycode: UInt32 = 53 // kVK_Escape
-
-    private let keycodeMap: [Character: UInt32] = [
-        "a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03,
-        "h": 0x04, "g": 0x05, "z": 0x06, "x": 0x07,
-        "c": 0x08, "v": 0x09, "b": 0x0B, "q": 0x0C,
-        "w": 0x0D, "e": 0x0E, "r": 0x0F, "y": 0x10,
-        "t": 0x11, "1": 0x12, "2": 0x13, "3": 0x14,
-        "4": 0x15, "6": 0x16, "5": 0x17, "=": 0x18,
-        "9": 0x19, "7": 0x1A, "-": 0x1B, "8": 0x1C,
-        "0": 0x1D, "]": 0x1E, "o": 0x1F, "u": 0x20,
-        "[": 0x21, "i": 0x22, "p": 0x23, "l": 0x25,
-        "j": 0x26, "'": 0x27, "k": 0x28, ";": 0x29,
-        "\\": 0x2A, ",": 0x2B, "/": 0x2C, "n": 0x2D,
-        "m": 0x2E, ".": 0x2F, "`": 0x32, " ": 0x31
-    ]
+    func testDismissalDiscardsWindowlessKeysOnlyBetweenBeginAndCancel() throws {
+        defer { DismissalInput.cancel() }
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        XCTAssertNil(key.window)
+        XCTAssertFalse(DismissalInput.discard(key))
+        DismissalInput.begin()
+        XCTAssertTrue(DismissalInput.discard(key))
+        XCTAssertTrue(DismissalInput.discard(key))
+        DismissalInput.cancel()
+        XCTAssertFalse(DismissalInput.discard(key))
+    }
 }

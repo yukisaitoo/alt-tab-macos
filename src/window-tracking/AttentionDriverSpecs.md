@@ -36,8 +36,11 @@ model's by what it says about the user. Four groups:
   is a fact about that app, not a bid for the front: recorded, not refused, and activating that app later
   lands on the window it named with no read needed.
 - A cached fact retains the wid the app named and resolves it through the current tab mapping on activation,
-  rather than retaining a stale representative. An app answering with a background tab moves the tile that
-  stands for it, while the wid the app actually named is reported alongside.
+  and whenever the current user context is read, rather than retaining a stale representative. An app
+  answering with a background tab moves the tile that stands for it, while the wid the app actually named is
+  reported alongside.
+- An activation whose cached wid no longer has a tracked representative erases that fact and is treated as
+  factless: it asks for a read rather than fronting a window the reducer cannot apply.
 - The click names both levels at once, so it fronts a window of an app that has not activated yet. It is the
   only source that survives a wedged app.
 - AltTab's switch moves nothing by itself (#6055): when the focus did not take, the read of the target app
@@ -55,8 +58,8 @@ model's by what it says about the user. Four groups:
   dead process's window.
 - The read's answer carries the sequence it was ISSUED at, not the one it arrived at, so an app that spoke
   for itself in the meantime keeps the last word. This is the one place per-process monotonicity has teeth.
-- A failed read returns its issue sequence; once the app later supplies a fact, its next activation reuses
-  that fact without another IPC.
+- A failed read releases the in-flight read, so the next factless activation of that app asks for a new
+  bounded read. Once the app supplies a fact, its activations reuse it without IPC.
 - Lifecycle invalidation clears a dead cached target, so the next activation reads rather than resurrecting
   an unknown wid.
 - The app observer's trusted pid is not re-inferred from a wid that may be untracked or recycled.
@@ -67,7 +70,7 @@ The driver holds each process's latest AX answer while `AttentionEngine` waits o
 (`AttentionOrderSpecs.md`, Timing bounds); `takeSettled` releases an answer only if nothing from that process
 superseded it.
 
-- A run of answers (#5974: four answers 29ms apart) commits once, naming the window the run ended on; a lone
+- A run of answers (#5974) commits once, naming the window the run ended on; a lone
   answer commits itself, once.
 - Processes settle independently: a talkative app does not hold up a quiet one's answer.
 - A process exit drops its pending answer.

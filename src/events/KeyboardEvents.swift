@@ -14,17 +14,14 @@ class KeyboardEvents {
     /// key-downs only preserve source order for Carbon hotkeys delayed behind a main-thread stall.
     private static var eventTap: CFMachPort?
     /// `.keyDown` tap on `cghidEventTap` + `.defaultTap`, used only to absorb Esc ahead of macOS 26
-    /// Game Overlay (#5585). Created DISABLED; enabled only while a switcher session is open and a
-    /// shortcut binds Esc (`updateEscapeAbsorptionTap`). An active HID keyDown tap in the path of normal
-    /// typing breaks third-party IMEs like Vietnamese EVKey (#5766).
+    /// Game Overlay (#5585): cghid is the earliest tap point, so absorbing there preempts the overlay's hook on
+    /// `⌘⎋`. Enabled only while a switcher session is open and a shortcut binds Esc (`updateEscapeAbsorptionTap`):
+    /// an active HID keyDown tap in the path of normal typing breaks third-party IMEs like Vietnamese EVKey (#5766).
     private static var escapeEventTap: CFMachPort?
     // periphery:ignore - holds the monitor token so the handler stays installed
     private static var localEventMonitor: Any?
 
-    /// Set by `ControlsTab` when the configured shortcuts change. When true and `SwitcherSession.isActive`,
-    /// our `escapeEventTap` absorbs Esc keyDowns and routes them through the matcher. Issue #5585:
-    /// this is the only path that beats macOS 26 Game Overlay's hook on `⌘⎋`. Also gates whether
-    /// `escapeEventTap` is enabled at all (see `updateEscapeAbsorptionTap`).
+    /// Set by `ControlsTab` when the configured shortcuts change; gates `escapeEventTap`.
     static var anyShortcutUsesEscape = false
 
     private static let inputEventHandler: CGEventTapCallBack = { _, type, cgEvent, _ in
@@ -56,7 +53,6 @@ class KeyboardEvents {
     private static let escapeEventHandler: CGEventTapCallBack = { _, type, cgEvent, _ in
         switch type {
         case .keyDown:
-            // cghid is the earliest tap point; absorbing here preempts macOS 26 Game Overlay's hook on `⌘⎋`.
             if cgEvent.getIntegerValueField(.keyboardEventKeycode) != Int64(kVK_Escape) ||
                 !anyShortcutUsesEscape || !SwitcherSession.isActive {
                 return Unmanaged.passUnretained(cgEvent)
@@ -64,7 +60,7 @@ class KeyboardEvents {
             let modifiers = NSEvent.ModifierFlags(rawValue: UInt(cgEvent.flags.rawValue))
             let isARepeat = cgEvent.getIntegerValueField(.keyboardEventAutorepeat) != 0
             DispatchQueue.main.async {
-                handleKeyboardEvent(nil, nil, UInt32(kVK_Escape), modifiers, isARepeat, nil)
+                handleKeyboardEvent(nil, nil, UInt32(kVK_Escape), modifiers, isARepeat)
             }
             return nil
         case .tapDisabledByUserInput, .tapDisabledByTimeout:
@@ -80,26 +76,31 @@ class KeyboardEvents {
     }
 
     /// Carbon delivers the hotkey on main, so the 1s only starts once main is free: a hotkey delayed behind a
-    /// stall is claimed before its key-down is forgotten.
+    /// stall is claimed before its key-down is forgotten. A wait that main overran started again for the same
+    /// reason (`ModifierReleaseLog.expiryWasOverrun`).
     private static func forgetIfNeverReported(_ keySequence: UInt64) {
         DispatchQueue.main.async {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ModifierReleaseLog.forgetUnreported(keySequence) }
+            let deadline = DispatchTime.now() + 1
+            DispatchQueue.main.asyncAfter(deadline: deadline) {
+                guard !ModifierReleaseLog.expiryWasOverrun(deadlineNs: deadline.uptimeNanoseconds,
+                    firedNs: DispatchTime.now().uptimeNanoseconds) else { return forgetIfNeverReported(keySequence) }
+                ModifierReleaseLog.forgetUnreported(keySequence)
+            }
         }
     }
 
     static func addGlobalShortcut(_ controlId: String, _ shortcut: Shortcut) {
         addGlobalHandlerIfNeeded(shortcut)
-        registerHotKeyIfNeeded(controlId, shortcut)
+        // While an excluded app is frontmost, `toggleGlobalShortcuts(false)` registers it on the way out. This also
+        // covers launch, where the exclusion check runs before the shortcuts are added.
+        if !globalShortcutsAreDisabled { registerHotKeyIfNeeded(controlId, shortcut) }
         ModifierReleaseLog.setSwitchingChord(switchingChord())
     }
 
     private static func claimRecordedRelease(_ globalId: Int) -> Bool {
-        guard let controlId = KeyboardEventsTestable.globalShortcutsIds.first(where: { $0.value == globalId })?.key,
-              controlId == "nextWindowShortcut", let control = ControlsTab.shortcuts[controlId],
-              let hold = ControlsTab.shortcuts["holdShortcut"]
-        else { return false }
-        return ModifierReleaseLog.claimRelease(after: chord(control),
-                                               holdModifiers: hold.shortcut.carbonModifierFlags)
+        guard globalId == KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], let chord = switchingChord(),
+              let hold = ControlsTab.shortcuts["holdShortcut"] else { return false }
+        return ModifierReleaseLog.claimRelease(after: chord, holdModifiers: hold.shortcut.carbonModifierFlags)
     }
 
     private static func switchingChord() -> ModifierReleaseLog.Chord? {
@@ -119,17 +120,16 @@ class KeyboardEvents {
     }
 
     static func toggleGlobalShortcuts(_ shouldDisable: Bool) {
-        if shouldDisable != globalShortcutsAreDisabled {
-            let fn = shouldDisable ? unregisterHotKeyIfNeeded : registerHotKeyIfNeeded
-            for shortcutId in KeyboardEventsTestable.globalShortcutsIds.keys {
-                if let shortcut = ControlsTab.shortcuts[shortcutId]?.shortcut {
-                    fn(shortcutId, shortcut)
-                }
+        guard shouldDisable != globalShortcutsAreDisabled else { return }
+        let fn = shouldDisable ? unregisterHotKeyIfNeeded : registerHotKeyIfNeeded
+        for shortcutId in KeyboardEventsTestable.globalShortcutsIds.keys {
+            if let shortcut = ControlsTab.shortcuts[shortcutId]?.shortcut {
+                fn(shortcutId, shortcut)
             }
-            Logger.info { "disabled:\(shouldDisable)" }
-            globalShortcutsAreDisabled = shouldDisable
-            ModifierReleaseLog.reset()
         }
+        Logger.info { "disabled:\(shouldDisable)" }
+        globalShortcutsAreDisabled = shouldDisable
+        ModifierReleaseLog.reset()
     }
 
     static func reEnableTapIfNeeded() {
@@ -140,12 +140,13 @@ class KeyboardEvents {
         }
         // `updateEscapeAbsorptionTap` covers the Esc tap: it compares `tapIsEnabled` against what it
         // wants, so a tap macOS disabled while the switcher is open is re-enabled by that comparison.
-        updateEscapeAbsorptionTap()
+        // On main, like every other caller: run here on the input thread, it could read a session that main
+        // is closing and switch the tap back on after dismissal turned it off.
+        DispatchQueue.main.async { updateEscapeAbsorptionTap() }
     }
 
-    /// Enables `escapeEventTap` only while it can do something useful: a switcher session is open AND
-    /// a shortcut binds Esc (#5766, see `escapeEventTap`). Idempotent; safe from any thread; a no-op before
-    /// the tap exists (e.g. unit tests that set `SwitcherSession.current` directly).
+    /// Applies the `escapeEventTap` rule. Idempotent; main thread only, so the session read and the toggle
+    /// can't interleave with another caller's; a no-op until `addCgEventTap` creates the tap.
     static func updateEscapeAbsorptionTap() {
         guard let escapeEventTap else { return }
         let shouldEnable = anyShortcutUsesEscape && SwitcherSession.isActive
@@ -163,38 +164,35 @@ class KeyboardEvents {
     }
 
     private static func unregisterHotKeyIfNeeded(_ controlId: String, _ shortcut: Shortcut) {
-        if shortcut.keyCode != .none {
-            let key = shortcut.carbonKeyCode
-            let mods = shortcut.carbonModifierFlags
-            if let ref = eventHotKeyRefs[controlId] {
-                let status = UnregisterEventHotKey(ref)
-                if status == noErr {
-                    Logger.debug { "unregistered \(controlId) keyCode:\(key) modifiers:\(mods)" }
-                } else {
-                    Logger.error { "UnregisterEventHotKey failed for \(controlId) keyCode:\(key) modifiers:\(mods) status:\(status)" }
-                }
-                eventHotKeyRefs[controlId] = nil
-            }
+        guard shortcut.keyCode != .none, let ref = eventHotKeyRefs[controlId] else { return }
+        let key = shortcut.carbonKeyCode
+        let mods = shortcut.carbonModifierFlags
+        let status = UnregisterEventHotKey(ref)
+        if status == noErr {
+            Logger.debug { "unregistered \(controlId) keyCode:\(key) modifiers:\(mods)" }
+        } else {
+            Logger.error { "UnregisterEventHotKey failed for \(controlId) keyCode:\(key) modifiers:\(mods) status:\(status)" }
         }
+        eventHotKeyRefs[controlId] = nil
     }
 
     private static func registerHotKeyIfNeeded(_ controlId: String, _ shortcut: Shortcut) {
-        guard !StartupRecovery.isRecovering else { return }
-        if shortcut.keyCode != .none {
-            guard let id = KeyboardEventsTestable.globalShortcutsIds[controlId] else { return }
-            let hotkeyId = EventHotKeyID(signature: signature, id: UInt32(id))
-            let key = shortcut.carbonKeyCode
-            let mods = shortcut.carbonModifierFlags
-            let options = UInt32(kEventHotKeyNoOptions)
-            var shortcutsReference: EventHotKeyRef?
-            let status = RegisterEventHotKey(key, mods, hotkeyId, shortcutEventTarget, options, &shortcutsReference)
-            if status == noErr {
-                Logger.debug { "registered \(controlId) keyCode:\(key) modifiers:\(mods)" }
-            } else {
-                Logger.error { "RegisterEventHotKey failed for \(controlId) keyCode:\(key) modifiers:\(mods) status:\(status)" }
-            }
-            eventHotKeyRefs[controlId] = shortcutsReference
+        guard !StartupRecovery.isRecovering, shortcut.keyCode != .none,
+              let id = KeyboardEventsTestable.globalShortcutsIds[controlId] else { return }
+        let hotkeyId = EventHotKeyID(signature: signature, id: UInt32(id))
+        let key = shortcut.carbonKeyCode
+        let mods = shortcut.carbonModifierFlags
+        let options = UInt32(kEventHotKeyNoOptions)
+        // A second registration would orphan the first ref, which could then never be unregistered.
+        if let stale = eventHotKeyRefs.removeValue(forKey: controlId) ?? nil { UnregisterEventHotKey(stale) }
+        var shortcutsReference: EventHotKeyRef?
+        let status = RegisterEventHotKey(key, mods, hotkeyId, shortcutEventTarget, options, &shortcutsReference)
+        if status == noErr {
+            Logger.debug { "registered \(controlId) keyCode:\(key) modifiers:\(mods)" }
+        } else {
+            Logger.error { "RegisterEventHotKey failed for \(controlId) keyCode:\(key) modifiers:\(mods) status:\(status)" }
         }
+        eventHotKeyRefs[controlId] = shortcutsReference
     }
 
     private static func addLocalMonitorForKeyDownAndKeyUp() {
@@ -202,7 +200,7 @@ class KeyboardEvents {
             if DismissalInput.discard(event) { return nil }
             let keyCode = event.type == .keyDown ? UInt32(event.keyCode) : nil
             let isARepeat = event.type == .keyDown ? event.isARepeat : false
-            let shouldAbsorbEvent = handleKeyboardEvent(nil, nil, keyCode, event.modifierFlags, isARepeat, event)
+            let shouldAbsorbEvent = handleKeyboardEvent(nil, nil, keyCode, event.modifierFlags, isARepeat)
             // A key can settle a delayed hold release and close the switcher before this monitor returns it.
             if DismissalInput.discard(event) { return nil }
             return shouldAbsorbEvent ? nil : event
@@ -213,41 +211,37 @@ class KeyboardEvents {
         // CGEvent tap creation returns nil without Accessibility permission.
         // SecureInput does not block `.flagsChanged` on either cgSession or cghid taps; `.keyDown` is
         // filtered out at the system level for both.
-        eventTap = CGEvent.createInputTap(tap: .cgSessionEventTap,
+        eventTap = CGEvent.createRequiredTap(control: "keyboard", tap: .cgSessionEventTap,
             options: .listenOnly,
             eventsOfInterest: [CGEventType.flagsChanged, .keyDown]
                 .reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) },
-            callback: inputEventHandler)
-        guard let eventTap else { StartupRecovery.failed("keyboard"); return }
-        addToKeyboardRunLoop(eventTap)
+            callback: inputEventHandler, runLoop: BackgroundWork.inputEventsThread.runLoop)
+        guard eventTap != nil else { return }
         escapeEventTap = CGEvent.createInputTap(tap: .cghidEventTap,
             options: .defaultTap,
             eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue),
             callback: escapeEventHandler)
         guard let escapeEventTap else { StartupRecovery.failed("escape"); return }
+        // `tapCreate` returns the tap enabled. Disabled before its source is attached, so it never sees a
+        // keystroke outside a session (#5766).
         CGEvent.tapEnable(tap: escapeEventTap, enable: false)
-        addToKeyboardRunLoop(escapeEventTap)
+        CFRunLoopAddSource(BackgroundWork.inputEventsThread.runLoop, CFMachPortCreateRunLoopSource(nil, escapeEventTap, 0), .commonModes)
         updateEscapeAbsorptionTap()
     }
 
-    private static func addToKeyboardRunLoop(_ tap: CFMachPort) {
-        let runLoopSource = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(BackgroundWork.inputEventsThread.runLoop, runLoopSource, .commonModes)
-    }
-
     private static func addGlobalHandlerIfNeeded(_ shortcut: Shortcut) {
-        if shortcut.keyCode != .none && hotKeyPressedEventHandler == nil {
+        guard shortcut.keyCode != .none else { return }
+        if hotKeyPressedEventHandler == nil {
             var eventTypes = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed))]
             InstallEventHandler(shortcutEventTarget, { (_: EventHandlerCallRef?, event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus in
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 let globalId = Int(id.id)
-                handleKeyboardEvent(globalId, .down, nil, nil, false, nil,
-                                    KeyboardEvents.claimRecordedRelease(globalId))
+                handleKeyboardEvent(globalId, .down, nil, nil, false, KeyboardEvents.claimRecordedRelease(globalId))
                 return noErr
             }, eventTypes.count, &eventTypes, nil, &hotKeyPressedEventHandler)
         }
-        if shortcut.keyCode != .none && hotKeyReleasedEventHandler == nil {
+        if hotKeyReleasedEventHandler == nil {
             var eventTypes = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyReleased))]
             InstallEventHandler(shortcutEventTarget, { (_: EventHandlerCallRef?, event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus in
                 var id = EventHotKeyID()

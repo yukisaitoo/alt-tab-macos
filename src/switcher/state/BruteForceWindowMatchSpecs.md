@@ -74,3 +74,14 @@ own cascade positions, frozen), so demanding a match with the requester would ma
 permanently un-adoptable; those frozen frames sit on top of nothing, so they are waved through. Position only,
 not size: a tabbed window's members diverge in size as the tab bar resizes them, the same reason
 `TabGroupResolver.framePartitions` keys on position.
+
+**Known gap: a requester with no surface row waves every candidate through.** A tab the user just selected
+is the requester of the read its selection triggers, and it often has no row yet: as an inactive tab it was in
+no CGS list, so the full sweep dropped it, and its own row lands with the order-in query, in either order with
+that read. With no requester frame, a candidate parked exactly on another window of the app is adopted as the
+requester's tab, which is the cross-window adoption this gate exists to stop. The window is narrow (the row
+lands within one WindowServer query) and timing-dependent. Falling back to the requester's tracked frame does
+not close it safely: a window Merge All Windows just minted has a brand-new wid with a tracked frame but no
+row, and the absorbed window's former active can keep a stale `visible` row at the same frozen cascade frame,
+so candidates would be deferred against it and the lost-tabs-after-a-merge deadlock above would return. Read
+`requester=#…@nil` next to a non-empty `others=` in the scan log to see it happen.

@@ -1,7 +1,6 @@
 import Foundation
 
-/// A timeout says nothing about the grant. Retry that read at most three times, and let a newer
-/// permission event or user choice invalidate the old retry. Owned by the serial permissions queue.
+/// The retry rule is in `PermissionCheckRetrySpecs.md`. Owned by the serial permissions queue.
 struct PermissionCheckRetry {
     private(set) var generation = UInt64(0)
     private var attempt = 0

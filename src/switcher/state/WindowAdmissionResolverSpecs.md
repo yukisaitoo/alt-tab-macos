@@ -10,6 +10,8 @@ giving either source universal authority.
 
 1. WID zero is invalid.
 2. A WindowServer parent is an exact relationship: represent the parent, regardless of level, size or attention.
+   In the app a represented surface is simply not admitted: the `represent` / `latent` / `reject` distinction
+   labels the outcome for tests, and the parent wid is not consumed.
 3. **Placement gates every surface, on every channel.** A destination sits at the ordinary window level or
    covers the screen, unless AX positively marks it `kAXMain`. Above that level an app puts its HUDs, panels
    and overlays, and no subrole distinguishes them: Chromium describes ChatGPT's dictation strip as a titled
@@ -25,18 +27,26 @@ giving either source universal authority.
    A fullscreen window's toolbar is the exception for an undescribed surface: AppKit hosts it in a window of
    its own at the top of the screen, which accessibility does not list, and attention names it when the user
    clicks into it (Chrome's, #6094). An undescribed surface ordered in, overlapping a described fullscreen
-   window of the same app on a shown Space, with a frame of its own, represents that window. The surface's own
-   Space type is not required: AppKit's auxiliary windows read a different mask on a fullscreen Space.
-   A native tab shares the window's frame exactly, and a Split View neighbour does not overlap it.
+   window of the same app on a shown Space as a strip across that window's full width, its top edge within its
+   own height of the window's top, represents that window. The surface's own Space type is not required:
+   AppKit's auxiliary windows read a different mask on a fullscreen Space. A Settings or About window opened
+   over the fullscreen window does not span its width, a native tab shares its frame exactly, and a Split View
+   neighbour does not overlap it, so none of them is taken for its toolbar.
 5. Floating/system-dialog subroles are auxiliary. AppKit can mark a floating panel `kAXMain`; that does not
    turn the panel into a switch destination.
 6. A non-auxiliary AXWindow marked `kAXMain` is a destination.
 7. `AXStandardWindow` is a destination. A titled `AXDialog` is a destination; an untitled one remains latent.
 8. A substantial, titled AXWindow root is a custom-toolkit destination. This one generic rule covers Steam,
    Wine, presentation windows and similar unconventional apps, with no app-name exceptions.
-9. Size is an acquisition prior, never a rejection gate: level-zero surfaces are inspected even when small,
-   substantial surfaces are inspected at every level, and exact attention bypasses the optimization.
+9. Size is an acquisition prior and does not gate conventional windows (`kAXMain`, standard subrole, titled
+   dialog) or exact attention: level-zero surfaces are inspected even when small, substantial surfaces are
+   inspected at every level above it, and exact attention bypasses the optimization. Its one admission role is
+   rule 8: a custom root must be substantial, and below 100×50 it stays latent (not offered) until its
+   evidence changes. Surfaces in the desktop's layer are not inspected, since rule 3 rejects them whatever AX
+   says.
 10. A result is recomputed whenever semantic evidence is refreshed. No acceptance or rejection is permanent.
+    Known gap: a semantic refresh for a window with no WindowServer row is not kept (`Windows.reevaluateAdmission`
+    returns before storing it), so when the row returns, admission runs on the last facts read while a row existed.
 
 ## Boundaries
 

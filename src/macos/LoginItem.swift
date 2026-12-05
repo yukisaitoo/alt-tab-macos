@@ -23,19 +23,14 @@ enum LoginItem {
     ]
 
     /// Reconcile the launchd plist on disk with `Preferences.startAtLogin`. Writes the plist when
-    /// enabled; removes it when disabled. Also migrates the legacy `LSSharedFileList` login item.
+    /// enabled; removes it when disabled.
     /// Debug builds leave it alone: every launch rewrites `Program` to the running copy, so a dev
     /// or snapshot run would point the login item away from the installed Release copy.
     static func applyCurrentPreference() {
         #if !DEBUG
-        var preferenceEnabled = Preferences.startAtLogin
-        if (LoginItem.self as AvoidDeprecationWarnings.Type).removeLoginItemIfPresent() && !preferenceEnabled {
-            preferenceEnabled = true
-            Preferences.set("startAtLogin", "true", false)
-        }
         do {
-            try writePlistToDisk(preferenceEnabled)
-        } catch let error {
+            try writePlistToDisk(Preferences.startAtLogin)
+        } catch {
             Logger.error { "Failed to write plist file to disk. error:\(error)" }
         }
         #endif
@@ -58,31 +53,4 @@ enum LoginItem {
             Logger.debug { launchAgentsPath.absoluteString + " removed" }
         }
     }
-
-    @available(OSX, deprecated: 10.11)
-    fileprivate static func removeLoginItemIfPresent() -> Bool {
-        var removed = false
-        if let loginItems = LSSharedFileListCreate(nil, kLSSharedFileListSessionLoginItems.takeRetainedValue(), nil)?.takeRetainedValue(),
-           let loginItemsSnapshot = LSSharedFileListCopySnapshot(loginItems, nil)?.takeRetainedValue() as? [LSSharedFileListItem] {
-            let appUrl = URL(fileURLWithPath: Bundle.main.bundlePath)
-            // resolve without mounting: a login item's bookmark can point to an SMB share, and the
-            // default flags (0) mount it synchronously, freezing the main thread on a dead/stale
-            // server (#5773). We only read lastPathComponent below, which needs no mount.
-            let flags = LSSharedFileListResolutionFlags(kLSSharedFileListNoUserInteraction | kLSSharedFileListDoNotMountVolumes)
-            for item in loginItemsSnapshot {
-                let itemUrl = LSSharedFileListItemCopyResolvedURL(item, flags, nil)?.takeRetainedValue() as? URL
-                if itemUrl?.lastPathComponent == appUrl.lastPathComponent {
-                    LSSharedFileListItemRemove(loginItems, item)
-                    removed = true
-                }
-            }
-        }
-        return removed
-    }
 }
-
-fileprivate protocol AvoidDeprecationWarnings {
-    static func removeLoginItemIfPresent() -> Bool
-}
-
-extension LoginItem: AvoidDeprecationWarnings {}

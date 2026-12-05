@@ -5,8 +5,8 @@ class RunningApplicationsEvents {
     // Many short-lived helper processes (e.g. `*.CompileAppleScript`) launch and quit within ~80ms.
     // Eagerly tracking each is a wasted Application init + deinit, sometimes ~1/sec (#5721). We defer tracking
     // a newly-launched app by this delay and skip it if it's already gone, so transient helpers cost nothing.
-    // This applies ONLY to apps that appear during continuous monitoring; the initial bulk discovery
-    // (`addInitialRunningApplications`) is added immediately.
+    // This applies ONLY to apps that appear during continuous monitoring; the initial running-applications
+    // pass (`Applications.initialDiscovery`) adds them immediately.
     private static let newAppDebounce = DispatchTimeInterval.milliseconds(250)
 
     static func observe() {

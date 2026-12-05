@@ -17,8 +17,8 @@ the grid inherited it: the thumbnails were pushed down inside their tiles almost
 title drew over the image (#6010).
 
 `WindowTitle.singleLine` flattens the string where `Window.bestEffortTitle` records it, so the model has no
-multi-line titles in it and every consumer downstream — layout, search ranges, tooltips, VoiceOver, the
-`--list` CLI — keeps the single-line assumption it already makes. `TilesView.labelLineHeight()` is the second
+multi-line titles in it and every consumer downstream — layout, search ranges, tooltips, VoiceOver — keeps
+the single-line assumption it already makes. `TilesView.labelLineHeight()` is the second
 half of the same fix, and does not depend on this one: it makes the line height a property of the font, so
 no string that gets in by another route can move the grid again.
 

@@ -180,6 +180,55 @@ final class AxObserverHealthTests: XCTestCase {
                                                               at: time(1))), .observerReady)
     }
 
+    func testARebuildKeepsEachNotificationsBusyTierAndTheProcessesFirstAnswer() {
+        var state = state([process])
+        var generation = begin(&state, process, .titleChanged)
+        _ = complete(&state, process, generation, .titleChanged, nil)
+        XCTAssertEqual(refuse(&state, .focusedWindowChanged, at: 0), 10)
+        XCTAssertEqual(refuse(&state, .focusedWindowChanged, at: 10), 30)
+        generation = begin(&state, process, .focusedWindowChanged)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver, 30),
+                       .observerRebuildRequired(observerGeneration: 2))
+        XCTAssertEqual(state.entry(for: process)?.hasAnswered, true, "a rebuild doesn't owe another first-answer rescan")
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 2, succeeded: true, at: time(31)))
+        XCTAssertEqual(refuse(&state, .focusedWindowChanged, at: 40), 65,
+                       "a wedged notification resumes its backoff instead of restarting at the shortest wait")
+    }
+
+    /// An app answering every new observer with an invalid element, while `AXObserverCreate` keeps
+    /// succeeding, is rebuilt once at once and then on the sparse schedule, not as fast as it answers.
+    func testRepeatedInvalidObserverRebuildsBackOffUntilANotificationSubscribes() {
+        var state = state([process])
+        var generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver, 0),
+                       .observerRebuildRequired(observerGeneration: 2))
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 2, succeeded: true, at: time(1)))
+        generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver, 2),
+                       .observerRebuildDeferred(until: time(27)))
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(26))), .ignored)
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(27))),
+                       .observerCreationStarted(observerGeneration: 4))
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 4, succeeded: true, at: time(27)))
+        generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver, 28),
+                       .observerRebuildDeferred(until: time(78)), "each further rebuild doubles the wait")
+        _ = reduce(&state, .beginObserverCreation(process, at: time(78)))
+        _ = reduce(&state, .observerCreationResult(process, observerGeneration: 6, succeeded: true, at: time(78)))
+        generation = begin(&state, process, .titleChanged)
+        _ = complete(&state, process, generation, .titleChanged, nil, 79)
+        generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .invalidObserver, 80),
+                       .observerRebuildRequired(observerGeneration: 7),
+                       "a subscription since the last rebuild makes the next one immediate again")
+    }
+
+    func testACallbackThatBeatsItsSubscriptionResultIsAccepted() {
+        var state = state([process])
+        let generation = begin(&state, process, .titleChanged)
+        XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .titleChanged)), .callbackAccepted)
+    }
+
     func testOtherFailuresGoStraightToTheSparseCooldown() {
         var state = state([process])
         let generation = begin(&state, process)
@@ -194,7 +243,7 @@ final class AxObserverHealthTests: XCTestCase {
         XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .mainWindowChanged)),
                        .ignored)
         XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .cooldown(until: time(100)),
-                       "a delivery on another capability does not repair this one")
+                       "a callback for a capability in cooldown is ignored and leaves the cooldown in place")
     }
 
     func testPidGenerationReplacementKeepsOneFreshObserverState() {
@@ -219,23 +268,14 @@ final class AxObserverHealthTests: XCTestCase {
         XCTAssertEqual(state.entry(for: replacement), AxProcessObserverHealth(process: replacement))
     }
 
-    /// **The subscription surface stays narrow.** Broad AX subscriptions are what harmed JetBrains-derived
-    /// apps, LibreOffice and MATLAB, so the set every app gets subscribed to is enumerated here. A new
+    /// The set every app gets subscribed to is closed (`AxObserverHealthSpecs.md`, Capabilities), so a new
     /// capability fails here, which is the point.
-    ///
-    /// Three of the five REPLACE work AltTab would otherwise do rather than widening the surface. `titleChanged` replaces AX reads made against every app on every
-    /// order event. `elementDestroyed` is the only prompt signal for a close while minimized, app-hidden, on
-    /// another Space or as a background tab, and its matching order-out consumes the one duplicate probe.
-    /// `windowCreated` carries a live element and its tab group while WindowServer remains the primary
-    /// physical discovery trigger. All three are window-level notifications, not element-level streams.
-    /// `focusedUIElementChanged` is the one that must never appear here.
     func testCapabilitySurfaceHasOnlyNarrowCoreNotifications() {
         let core = Set(AxNotificationCapability.allCases)
         XCTAssertEqual(core, [.focusedWindowChanged, .mainWindowChanged, .titleChanged,
                               .windowCreated, .elementDestroyed],
                        "a capability was added to the set every app gets subscribed to")
     }
-
 
     func testDestroyDeliveryOnlySuppressesTheMatchingWindowsNextProbe() {
         var correlation = AxDestroyCorrelation()
@@ -291,4 +331,28 @@ final class AxObserverHealthTests: XCTestCase {
             isTabbed: true, groupShrank: true, groupGone: false, axQueryCoversWindow: true, appHidden: false), .confirmedClosed)
     }
 
+    /// A background tab adopted by inactive-tab discovery and never selected has no tab count of its own.
+    /// Its element ends while it lives (an app rebuilding its tree) and the app rebuilt its `AXTabGroup` too,
+    /// so no published window names the old group token. A live sibling must still be asked and keep it,
+    /// or `groupGone` alone condemns a live tab.
+    func testATabWithoutItsOwnCountStillAsksItsSiblings() {
+        let evidence = AxElementEndPolicy.siblingEvidence(siblings: [2, 3], previousTabCount: nil) { wid in
+            (present: wid == 3, tabCount: nil)
+        }
+        XCTAssertTrue(evidence.mayLive)
+        XCTAssertFalse(evidence.shrank)
+    }
+
+    func testAShrinkIsJudgedAgainstTheTabsOwnCount() {
+        XCTAssertTrue(AxElementEndPolicy.siblingEvidence(siblings: [2], previousTabCount: 3) { _ in (true, 2) }.shrank)
+        XCTAssertFalse(AxElementEndPolicy.siblingEvidence(siblings: [2], previousTabCount: 3) { _ in (true, 3) }.shrank)
+        XCTAssertFalse(AxElementEndPolicy.siblingEvidence(siblings: [2], previousTabCount: nil) { _ in (true, 1) }.shrank)
+        XCTAssertFalse(AxElementEndPolicy.siblingEvidence(siblings: [2], previousTabCount: 3) { _ in (false, nil) }.mayLive)
+    }
+
+    /// A tab is judged on its group's evidence before AX coverage is consulted: coverage governs non-tab windows.
+    func testATabCloseDoesNotNeedAxCoverage() {
+        XCTAssertEqual(AxElementEndPolicy.decide(ax: .absent, surfacePresent: true,
+            isTabbed: true, groupShrank: true, groupGone: false, axQueryCoversWindow: false, appHidden: false), .confirmedClosed)
+    }
 }

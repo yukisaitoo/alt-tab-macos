@@ -1,8 +1,6 @@
 import XCTest
 
-/// Pins when the switcher builds tiles. A tile built before launch applies the real appearance keeps the
-/// placeholder one (red shadows, a title clipped to the height of a 3pt line), so the rule under test is:
-/// nothing is built before the switcher UI, and the UI's first pool covers every window discovered before it.
+/// Pins when the switcher builds tiles (`TilePoolSpecs.md`).
 ///
 /// Groups: A before the UI · B the first pool · C growth · D a replayed launch.
 final class TilePoolTests: XCTestCase {

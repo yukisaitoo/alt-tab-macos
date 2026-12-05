@@ -5,59 +5,37 @@ import Cocoa
 class TableGroupSetView: NSStackView {
     override var acceptsFirstResponder: Bool { true }
     static let spacing = CGFloat(20)
-    static let tableGroupSpacing = CGFloat(5)
     static let othersSpacing = CGFloat(10)
     static let titleTableGroupSpacing = CGFloat(20)
     static let padding = CGFloat(20)
     static let leftRightPadding = 2 * TableGroupSetView.padding
 
-    var verticalViews = [NSView]()
-    var originalViews = [NSView]()
-
     convenience init(originalViews: [NSView],
                      toolsViews: [NSView]? = nil,
-                     spacing: CGFloat = TableGroupSetView.spacing,
-                     tableGroupSpacing: CGFloat = TableGroupSetView.tableGroupSpacing,
                      titleTableGroupSpacing: CGFloat = TableGroupSetView.titleTableGroupSpacing,
-                     othersSpacing: CGFloat = TableGroupSetView.othersSpacing,
                      padding: CGFloat = TableGroupSetView.padding,
-                     topPadding: CGFloat? = nil,
                      bottomPadding: CGFloat? = nil,
                      othersAlignment: NSLayoutConstraint.Attribute = .trailing,
                      toolsAlignment: NSLayoutConstraint.Attribute = .centerX) {
         self.init(frame: .zero)
-        let resolvedTopPadding = topPadding ?? padding
-        let resolvedBottomPadding = bottomPadding ?? padding
-        self.spacing = spacing
+        spacing = TableGroupSetView.spacing
         orientation = .vertical
-        self.originalViews = originalViews
+        var verticalViews = [NSView]()
         var continuousTableGroups = [NSView]()
         var continuousOthers = [NSView]()
         var lastViewWasTableGroup = false
         // Consecutive views of the same kind share one wrapping stack. Each of these closes the run it
         // owns and is a no-op on an empty run, so they can be called at every boundary unconditionally.
         func flushTableGroups() {
-            addContinuousTableGroupsToSetViews(&continuousTableGroups,
-                                               views: &verticalViews,
-                                               tableGroupSpacing: tableGroupSpacing,
-                                               titleTableGroupSpacing: titleTableGroupSpacing,
-                                               horizontalPadding: padding,
-                                               topPadding: resolvedTopPadding)
+            addContinuousTableGroupsToSetViews(&continuousTableGroups, views: &verticalViews, titleTableGroupSpacing: titleTableGroupSpacing,
+                                               horizontalPadding: padding, topPadding: padding)
         }
-        func flushOthers() {
-            addContinuousOthersToSetViews(&continuousOthers,
-                                          views: &verticalViews,
-                                          othersSpacing: othersSpacing,
-                                          horizontalPadding: padding,
-                                          topPadding: resolvedTopPadding,
-                                          alignment: othersAlignment)
-        }
-        func addTools(_ views: [NSView]) {
-            addToolsViewToSetViews(views, views: &verticalViews, horizontalPadding: padding, topPadding: resolvedTopPadding, alignment: toolsAlignment)
+        func flushOthers(_ alignment: NSLayoutConstraint.Attribute) {
+            addContinuousOthersToSetViews(&continuousOthers, views: &verticalViews, horizontalPadding: padding, topPadding: padding, alignment: alignment)
         }
         for view in originalViews {
             if view is TableGroupView {
-                if !lastViewWasTableGroup { flushOthers() }
+                if !lastViewWasTableGroup { flushOthers(othersAlignment) }
                 continuousTableGroups.append(view)
                 lastViewWasTableGroup = true
             } else {
@@ -67,41 +45,42 @@ class TableGroupSetView: NSStackView {
             }
         }
         flushTableGroups()
-        flushOthers()
+        flushOthers(othersAlignment)
         if let toolsViews {
-            addTools(toolsViews)
+            continuousOthers = toolsViews
+            flushOthers(toolsAlignment)
         }
         if let lastStackView = verticalViews.last {
-            lastStackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -resolvedBottomPadding).isActive = true
+            lastStackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -(bottomPadding ?? padding)).isActive = true
         }
     }
 
-    func addContinuousTableGroupsToSetViews(_ continuousTableGroups: inout [NSView],
-                                            views: inout [NSView],
-                                            tableGroupSpacing: CGFloat,
-                                            titleTableGroupSpacing: CGFloat,
-                                            horizontalPadding: CGFloat,
-                                            topPadding: CGFloat) {
+    private func addContinuousTableGroupsToSetViews(_ continuousTableGroups: inout [NSView],
+                                                    views: inout [NSView],
+                                                    titleTableGroupSpacing: CGFloat,
+                                                    horizontalPadding: CGFloat,
+                                                    topPadding: CGFloat) {
         if !continuousTableGroups.isEmpty {
             let stackView = NSStackView()
             stackView.orientation = .vertical
-            stackView.spacing = tableGroupSpacing
             stackView.alignment = .leading
             continuousTableGroups.enumerated().forEach { (index, view) in
+                // The gap above a titled table is `titleTableGroupSpacing`. The first of the run already gets this
+                // stack's `spacing` above it; the others sit in a stack whose spacing is 0 after every view.
                 if let tableGroupView = view as? TableGroupView, tableGroupView.title != nil {
                     var spacerHeight = CGFloat(0)
                     if index == 0 && !views.isEmpty {
-                        // at first, height: spacing + padding
                         spacerHeight = titleTableGroupSpacing - spacing
                     } else if index > 0 {
-                        // inner, height: tableGroupSpacing + padding
                         spacerHeight = titleTableGroupSpacing
                     }
-                    let spacerView = NSView()
-                    spacerView.translatesAutoresizingMaskIntoConstraints = false
-                    spacerView.heightAnchor.constraint(equalToConstant: spacerHeight).isActive = true
-                    stackView.addArrangedSubview(spacerView)
-                    stackView.setCustomSpacing(0, after: spacerView)
+                    if spacerHeight > 0 {
+                        let spacerView = NSView()
+                        spacerView.translatesAutoresizingMaskIntoConstraints = false
+                        spacerView.heightAnchor.constraint(equalToConstant: spacerHeight).isActive = true
+                        stackView.addArrangedSubview(spacerView)
+                        stackView.setCustomSpacing(0, after: spacerView)
+                    }
                 }
                 stackView.addArrangedSubview(view)
                 stackView.setCustomSpacing(0, after: view)
@@ -113,16 +92,15 @@ class TableGroupSetView: NSStackView {
         }
     }
 
-    func addContinuousOthersToSetViews(_ continuousOthers: inout [NSView],
-                                       views: inout [NSView],
-                                       othersSpacing: CGFloat,
-                                       horizontalPadding: CGFloat,
-                                       topPadding: CGFloat,
-                                       alignment: NSLayoutConstraint.Attribute) {
+    private func addContinuousOthersToSetViews(_ continuousOthers: inout [NSView],
+                                               views: inout [NSView],
+                                               horizontalPadding: CGFloat,
+                                               topPadding: CGFloat,
+                                               alignment: NSLayoutConstraint.Attribute) {
         if !continuousOthers.isEmpty {
             let stackView = NSStackView()
             stackView.orientation = .horizontal
-            stackView.spacing = othersSpacing
+            stackView.spacing = TableGroupSetView.othersSpacing
             stackView.alignment = alignment
             stackView.setViews(continuousOthers, in: .leading)
             continuousOthers.removeAll()
@@ -132,24 +110,7 @@ class TableGroupSetView: NSStackView {
         }
     }
 
-    func addToolsViewToSetViews(_ originalViews: [NSView],
-                                views: inout [NSView],
-                                horizontalPadding: CGFloat,
-                                topPadding: CGFloat,
-                                alignment: NSLayoutConstraint.Attribute) {
-        if !originalViews.isEmpty {
-            let stackView = NSStackView()
-            stackView.orientation = .horizontal
-            stackView.spacing = TableGroupSetView.othersSpacing
-            stackView.alignment = alignment
-            stackView.setViews(originalViews, in: .leading)
-            addArrangedSubview(stackView)
-            setStackViewConstraints(stackView, isFirst: views.isEmpty, horizontalPadding: horizontalPadding, topPadding: topPadding)
-            views.append(stackView)
-        }
-    }
-
-    func setStackViewConstraints(_ stackView: NSStackView, isFirst: Bool, horizontalPadding: CGFloat, topPadding: CGFloat) {
+    private func setStackViewConstraints(_ stackView: NSStackView, isFirst: Bool, horizontalPadding: CGFloat, topPadding: CGFloat) {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         if isFirst {
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: topPadding).isActive = true
@@ -167,8 +128,8 @@ class TableGroupView: NSStackView {
     static let rowIntraSpacing = CGFloat(5)
     static let cornerRadius = CGFloat(5)
     static let borderWidth = CGFloat(1)
-    /// Corner of the native `.primary` NSBox card, so rows and masked containers clip to it.
-    /// Measured on macOS 27 (12pt continuous, like System Settings); older releases draw a tighter group box.
+    /// Corner of the native `.primary` NSBox card, so rows and masked containers clip to it: 12pt continuous from
+    /// macOS 26, like System Settings (measured on macOS 27); older releases draw a tighter group box.
     static let cardCornerRadius: CGFloat = {
         if #available(macOS 26.0, *) { return 12 }
         return cornerRadius
@@ -185,10 +146,10 @@ class TableGroupView: NSStackView {
         return card
     }
 
-    var title: String?
-    var width: CGFloat = 500
-    let titleLabel = NSTextField(labelWithString: "")
-    let titleStackView = NSStackView()
+    fileprivate let title: String?
+    private let width: CGFloat
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let titleStackView = NSStackView()
     private let tableStackView = NSStackView()
     private var rows = [NSView]()
 
@@ -274,19 +235,11 @@ class TableGroupView: NSStackView {
     }
 
     func addRow(_ row: Row) {
-        addRow(leftText: row.leftTitle, rightViews: row.rightViews, subText: row.subTitle)
-    }
-
-    func addRow(leftText: String, rightViews: NSView) {
-        addRow(leftText: leftText, rightViews: [rightViews])
-    }
-
-    func addRow(leftText: String, rightViews: [NSView], subText: String? = nil) {
         let rowView = createRowView()
-        let mainRow = createMainRow(leftViews: [TableGroupView.makeText(leftText)], rightViews: rightViews)
+        let (mainRow, rightStackView) = createMainRow(leftViews: [LightLabel(row.leftTitle)], rightViews: row.rightViews)
         setMainRow(mainRow, in: rowView)
-        if let subText {
-            setSecondaryRow(createSubLabel(with: subText), rowView: rowView, mainRow: mainRow)
+        if let subText = row.subTitle {
+            setSecondaryRow(createSubLabel(with: subText), rowView: rowView, mainRow: mainRow, rightStackView: rightStackView)
         } else {
             mainRow.bottomAnchor.constraint(equalTo: rowView.bottomAnchor, constant: -TableGroupView.padding).isActive = true
         }
@@ -308,16 +261,8 @@ class TableGroupView: NSStackView {
         return rowView
     }
 
-    static func makeText(_ leftText: String) -> LightLabel {
-        // `LightLabel`, not `NSTextField`: see `LightLabel` for the per-redraw cost it avoids.
-        let leftLabel = LightLabel(leftText)
-        leftLabel.alignment = .left
-        leftLabel.lineBreakMode = .byTruncatingTail
-        leftLabel.maximumNumberOfLines = 1
-        return leftLabel
-    }
-
-    private func createMainRow(leftViews: [NSView], rightViews: [NSView]) -> NSStackView {
+    /// The row, and the stack of its right views.
+    private func createMainRow(leftViews: [NSView], rightViews: [NSView]) -> (NSStackView, NSStackView) {
         let mainRow = NSStackView()
         mainRow.orientation = .horizontal
         mainRow.spacing = 0
@@ -342,7 +287,7 @@ class TableGroupView: NSStackView {
         leftStackView.leadingAnchor.constraint(equalTo: mainRow.leadingAnchor).isActive = true
         rightStackView.trailingAnchor.constraint(equalTo: mainRow.trailingAnchor).isActive = true
         spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
-        return mainRow
+        return (mainRow, rightStackView)
     }
 
     private func setMainRow(_ mainRow: NSStackView, in rowView: NSStackView) {
@@ -370,7 +315,7 @@ class TableGroupView: NSStackView {
         return subLabel
     }
 
-    private func setSecondaryRow(_ subLabel: NSView, rowView: NSStackView, mainRow: NSStackView) {
+    private func setSecondaryRow(_ subLabel: NSView, rowView: NSStackView, mainRow: NSStackView, rightStackView: NSView) {
         let secondaryRow = NSStackView()
         secondaryRow.orientation = .horizontal
         secondaryRow.alignment = .leading
@@ -381,7 +326,6 @@ class TableGroupView: NSStackView {
         secondaryRow.topAnchor.constraint(equalTo: mainRow.bottomAnchor, constant: 2).isActive = true
         secondaryRow.bottomAnchor.constraint(equalTo: rowView.bottomAnchor, constant: -TableGroupView.padding).isActive = true
         // constrain trailing to the right views' leading so subtitle wraps before the toggle
-        let rightStackView = mainRow.arrangedSubviews[2]
         secondaryRow.leadingAnchor.constraint(equalTo: rowView.leadingAnchor, constant: TableGroupView.padding).isActive = true
         secondaryRow.trailingAnchor.constraint(lessThanOrEqualTo: rightStackView.leadingAnchor).isActive = true
     }

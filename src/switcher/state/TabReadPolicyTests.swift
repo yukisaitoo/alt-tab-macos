@@ -28,7 +28,7 @@ class TabReadPolicyTests: XCTestCase {
         XCTAssertEqual(visited, Array(0...130))
     }
 
-    func testExpiredBudgetDoesNotStartAnotherPageOrPublishAPartialRead() {
+    func testBudgetExpiringMidPageStopsVisitingAndIsUnknown() {
         var remaining = 130
         var offsets = [Int]()
         let result = AxChildrenTraversal.walk(pageSize: 128, mayRead: { remaining > 0 }, count: { 300 }, page: { offset, amount in
@@ -83,29 +83,43 @@ class TabReadPolicyTests: XCTestCase {
     }
 
     private func candidate(_ wid: CGWindowID, _ capability: AppTabCapability = .neverSeenTabGroup,
-                           changed: Bool = false, lastRead: UInt64? = 10) -> TabReadCandidate {
+                           changed: Bool = false, lastRead: UInt64? = 10, unknowns: Int = 0,
+                           lastUnknown: UInt64? = nil, changedSinceUnknown: Bool = false) -> TabReadCandidate {
         TabReadCandidate(wid: wid, capability: capability, appWindowsChangedSinceLastRead: changed,
-            lastReadGeneration: lastRead)
+            lastReadGeneration: lastRead, unknownStreak: unknowns, lastUnknownGeneration: lastUnknown,
+            appWindowsChangedSinceLastUnknown: changedSinceUnknown)
     }
 
     // MARK: - A. Always read (rules 1-3)
+    // A lone candidate is always read by the backstop, so each test also runs it beside `settledFiller`:
+    // more settled windows than the backstop takes, each at least as stale as the candidate and with a lower
+    // wid, so only the rule under test can elect wid 100.
+
+    private let settledFiller = (1...10).map { wid in
+        TabReadCandidate(wid: CGWindowID(wid), capability: .neverSeenTabGroup, appWindowsChangedSinceLastRead: false,
+            lastReadGeneration: 0)
+    }
 
     /// a window whose tabs were never read is always read
     func testNeverReadIsRead() {
         let read = TabReadPolicy.windowsToRead([candidate(1, lastRead: nil)])
         XCTAssertEqual(read, [1])
+        XCTAssertTrue(TabReadPolicy.windowsToRead(settledFiller + [candidate(100, lastRead: nil)]).contains(100))
     }
 
     /// a window of an app we have learned nothing about yet is always read
     func testUnknownCapabilityIsRead() {
         let read = TabReadPolicy.windowsToRead([candidate(1, .unknown)])
         XCTAssertEqual(read, [1])
+        XCTAssertTrue(TabReadPolicy.windowsToRead(settledFiller + [candidate(100, .unknown)]).contains(100))
     }
 
     /// the app gained or lost a window since this window's last read, so its grouping may be stale
     func testStructuralChangeIsRead() {
         let read = TabReadPolicy.windowsToRead([candidate(1, .seenTabGroup, changed: true)])
         XCTAssertEqual(read, [1])
+        XCTAssertTrue(TabReadPolicy.windowsToRead(settledFiller + [candidate(100, .seenTabGroup, changed: true)])
+            .contains(100))
     }
 
     // MARK: - B. Settled windows are skipped
@@ -117,8 +131,8 @@ class TabReadPolicyTests: XCTestCase {
         XCTAssertFalse(read.contains(10))
     }
 
-    /// the same for a tabbing app: capability alone never forces a read, which is what makes Finder and
-    /// Terminal cheap
+    /// the same for a tabbing app: capability alone never forces a read, which keeps Finder and Terminal
+    /// cheap on the shows where their window set has not changed
     func testSettledTabbingWindowIsSkipped() {
         let candidates = (1...10).map { candidate(CGWindowID($0), .seenTabGroup, lastRead: UInt64(100 + $0)) }
         let read = TabReadPolicy.windowsToRead(candidates)
@@ -135,20 +149,53 @@ class TabReadPolicyTests: XCTestCase {
         XCTAssertEqual(read, [1, 2, 3, 4, 5])
     }
 
-    /// among equally stale windows, the ones whose app actually has tabs are re-checked first, so a missed
-    /// notification is noticed sooner where tabs exist
-    func testBackstopPrefersTabbingApps() {
-        var candidates = (1...5).map { candidate(CGWindowID($0), .neverSeenTabGroup, lastRead: 50) }
-        candidates += (6...10).map { candidate(CGWindowID($0), .seenTabGroup, lastRead: 50) }
-        let read = TabReadPolicy.windowsToRead(candidates)
-        XCTAssertEqual(read, [6, 7, 8, 9, 10])
-    }
-
     /// fewer settled windows than the budget means all of them are re-read
     func testBackstopBudgetLargerThanCandidateSet() {
         let candidates = (1...3).map { candidate(CGWindowID($0), lastRead: UInt64($0)) }
         let read = TabReadPolicy.windowsToRead(candidates)
         XCTAssertEqual(read, [1, 2, 3])
+    }
+
+    // MARK: - E. Reads that end unknown
+
+    /// a window whose reads keep ending unknown stops being read on every show: it waits in the backstop
+    func testRepeatedlyUnknownWindowIsNotForcedEveryShow() {
+        var candidates = [candidate(1, lastRead: nil, unknowns: 3, lastUnknown: 100)]
+        candidates += (2...6).map { candidate(CGWindowID($0), lastRead: UInt64(8 + $0)) }
+        XCTAssertEqual(TabReadPolicy.windowsToRead(candidates), [2, 3, 4, 5, 6])
+    }
+
+    /// the same when its whole app never answered, which would otherwise read it under rule 2
+    func testRepeatedlyUnknownWindowOfAnUnknownAppIsNotForcedEveryShow() {
+        var candidates = [candidate(1, .unknown, lastRead: nil, unknowns: 3, lastUnknown: 100)]
+        candidates += (2...6).map { candidate(CGWindowID($0), lastRead: UInt64(8 + $0)) }
+        XCTAssertFalse(TabReadPolicy.windowsToRead(candidates).contains(1))
+    }
+
+    /// a transient unknown (a tab bar mid-animation, one elapsed budget) is retried on the next show
+    func testAFewUnknownsAreRetriedEveryShow() {
+        let read = TabReadPolicy.windowsToRead([candidate(1, lastRead: nil, unknowns: 2, lastUnknown: 100)])
+        XCTAssertEqual(read, [1])
+    }
+
+    /// the app gaining or losing a window since the newest unknown read makes the read owed again
+    func testAStructuralChangeRetriesAFailingWindow() {
+        var candidates = [candidate(1, lastRead: nil, unknowns: 5, lastUnknown: 100, changedSinceUnknown: true)]
+        candidates += (2...6).map { candidate(CGWindowID($0), lastRead: UInt64(8 + $0)) }
+        XCTAssertTrue(TabReadPolicy.windowsToRead(candidates).contains(1))
+    }
+
+    /// in the backstop, an unknown read counts as an attempt: the window goes to the back of the rotation
+    func testAnUnknownReadMovesAWindowToTheBackOfTheRotation() {
+        var candidates = [candidate(1, lastRead: 1, unknowns: 1, lastUnknown: 50)]
+        candidates += (2...6).map { candidate(CGWindowID($0), lastRead: UInt64($0)) }
+        XCTAssertEqual(TabReadPolicy.windowsToRead(candidates), [2, 3, 4, 5, 6])
+    }
+
+    /// never permanent: failing windows still get their turn
+    func testFailingWindowsAreStillReadByTheBackstop() {
+        let candidates = (1...3).map { candidate(CGWindowID($0), lastRead: nil, unknowns: 3, lastUnknown: UInt64(100 + $0)) }
+        XCTAssertEqual(TabReadPolicy.windowsToRead(candidates), [1, 2, 3])
     }
 
     // MARK: - D. Edges

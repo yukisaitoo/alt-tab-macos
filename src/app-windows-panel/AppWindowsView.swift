@@ -1,8 +1,7 @@
 import Cocoa
 
 /// The per-app window panel's content: one tile per window that fits, placed by `TileGridLayout`, then a "+N more"
-/// label for the rest. Each tile names the app
-/// the way a switcher tile does, so there is no header.
+/// label for the rest. Each tile names the app the way a switcher tile does, so there is no header.
 final class AppWindowsView: NSView {
     private let effectView = makeEffectView()
     private let content = FlippedView(frame: .zero)
@@ -15,9 +14,7 @@ final class AppWindowsView: NSView {
         effectView.updateAppearance(cornerRadius: AppWindowsPanelLayout.cornerRadius)
         // below macOS 26, where this is an `NSVisualEffectView`: `updateAppearance` applies the switcher's material
         (effectView as? NSVisualEffectView)?.material = .popover
-        effectView.autoresizingMask = [.width, .height]
         addSubview(effectView)
-        content.autoresizingMask = [.width, .height]
         effectView.hostView.addSubview(content)
         content.addSubview(overflowLabel)
     }
@@ -34,7 +31,7 @@ final class AppWindowsView: NSView {
         let grid = AppWindowsPanelLayout.grid(widths: widths, widthMax: widthMax, heightMax: heightMax)
         updateTiles(Array(windows.prefix(grid.shownCount)), application, widths, thumbnailSizes, grid.layout)
         updateOverflowLabel(grid)
-        let size = NSSize(width: max(grid.layout.maxX, AppWindowsPanelLayout.minPanelWidth), height: grid.layout.maxY)
+        let size = NSSize(width: grid.layout.maxX, height: grid.layout.maxY)
         frame.size = size
         effectView.frame = bounds
         content.frame = NSRect(origin: .zero, size: size)
@@ -54,7 +51,7 @@ final class AppWindowsView: NSView {
         while tiles.count < windows.count { addTile() }
         for (i, tile) in tiles.enumerated() {
             tile.update(windows[i], application, width: widths[i], thumbnailSize: thumbnailSizes[i])
-            tile.frame.origin = NSPoint(x: grid.origins[i].x, y: grid.origins[i].y)
+            tile.frame.origin = grid.origins[i]
         }
     }
 
@@ -82,5 +79,4 @@ final class AppWindowsView: NSView {
         content.addSubview(tile)
         tiles.append(tile)
     }
-
 }

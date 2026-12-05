@@ -1,28 +1,23 @@
 import Foundation
 
-/// Decides the display order of windows in the switcher: the user's chosen order (recently-focused /
-/// recently-created / alphabetical / by-space), after pushing any "show at the end" buckets (windowless /
-/// hidden / minimized) to the back, with a stable `lastFocusOrder` tiebreak. Pure kernel.
-///
-/// `OrderWindow` bundles the canonical `WindowState` + `ApplicationState` for a window; `OrderWindow`s are
-/// precomputed once per window and read repeatedly during sort. The config knobs are plain labeled params
-/// with defaults.
-
-enum OrderSortType: Equatable { case recentlyFocused, recentlyCreated, alphabetical, space }
+enum OrderSortType { case recentlyFocused, recentlyCreated, alphabetical, space }
 
 /// A window's data + its app's data, for ordering.
-struct OrderWindow: Equatable {
+struct OrderWindow {
     let state: WindowState
     let app: ApplicationState
 }
 
+/// The display order of windows in the switcher. "Show at the end" buckets (windowless / hidden / minimized)
+/// come first, then the sort type; the `lastFocusOrder` tiebreak applies only to alphabetical and space.
 enum WindowOrderResolver {
     /// Strict-weak-ordering "should `a` sort before `b`?"
     static func isOrderedBefore(_ a: OrderWindow, _ b: OrderWindow,
                                 windowlessAtEnd: Bool = false,   // showWindowlessApps == .showAtTheEnd
                                 hiddenAtEnd: Bool = false,       // showHiddenWindows == .showAtTheEnd
                                 minimizedAtEnd: Bool = false,    // showMinimizedWindows == .showAtTheEnd
-                                sortType: OrderSortType = .recentlyFocused) -> Bool {
+                                sortType: OrderSortType = .recentlyFocused,
+                                currentSpaceIndex: Int? = nil) -> Bool {
         // separate buckets for these window types (pushed to the end)
         if windowlessAtEnd && a.state.isWindowlessApp != b.state.isWindowlessApp { return b.state.isWindowlessApp }
         if hiddenAtEnd && a.app.isHidden != b.app.isHidden { return b.app.isHidden }
@@ -41,11 +36,11 @@ enum WindowOrderResolver {
                 order = .orderedAscending
             } else if b.state.isOnAllSpaces {
                 order = .orderedDescending
-            } else if let s0 = a.state.spaceIndexes.first, let s1 = b.state.spaceIndexes.first {
+            } else if let s0 = spaceIndex(a, currentSpaceIndex), let s1 = spaceIndex(b, currentSpaceIndex) {
                 order = intOrder(s0, s1)
-            } else if a.state.spaceIndexes.first != nil {
+            } else if spaceIndex(a, currentSpaceIndex) != nil {
                 order = .orderedAscending
-            } else if b.state.spaceIndexes.first != nil {
+            } else if spaceIndex(b, currentSpaceIndex) != nil {
                 order = .orderedDescending
             }
             if order == .orderedSame {
@@ -58,12 +53,17 @@ enum WindowOrderResolver {
         return order == .orderedAscending
     }
 
-    static func compareByAppNameThenTitle(_ a: OrderWindow, _ b: OrderWindow) -> ComparisonResult {
+    private static func compareByAppNameThenTitle(_ a: OrderWindow, _ b: OrderWindow) -> ComparisonResult {
         let order = (a.app.localizedName ?? "").localizedStandardCompare(b.app.localizedName ?? "")
         if order == .orderedSame {
             return a.state.title.localizedStandardCompare(b.state.title)
         }
         return order
+    }
+
+    /// A Space-less held tab sorts as on the current Space, where the filter shows it.
+    private static func spaceIndex(_ w: OrderWindow, _ currentSpaceIndex: Int?) -> Int? {
+        w.state.spaceIndexes.first ?? (w.state.isSpacelessHold ? currentSpaceIndex : nil)
     }
 
     private static func intOrder(_ a: Int, _ b: Int) -> ComparisonResult {

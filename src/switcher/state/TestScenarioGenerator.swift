@@ -27,7 +27,7 @@ struct TestScenarioGenerator {
         }
     }
 
-    /// Deterministic LCG (glibc constants). `Foundation.random` is seedable only via global state, and a
+    /// Deterministic LCG (Knuth MMIX constants). `Foundation.random` is seedable only via global state, and a
     /// generative test that can't be replayed exactly is worse than none.
     private struct Rng {
         private var state: UInt64
@@ -41,12 +41,15 @@ struct TestScenarioGenerator {
 
     /// Build one scenario. Only VALID actions are emitted — an action naming a window or tab that doesn't
     /// exist yet is a no-op in the model, and a scenario full of no-ops tests nothing and shrinks badly.
+    /// `length` is a target: actions stop being added once it is reached, and the last action's Space hop
+    /// and the closing show can add up to two more.
     static func scenario(seed: UInt64, length: Int = 14) -> (TestScenario, Config) {
         var rng = Rng(seed: seed)
         let config = Config(duplicateTitles: rng.bool(), reusesTabWindows: rng.bool(),
                             tabBarResizesWindow: rng.bool(), composedWindowTitles: rng.bool())
         var actions = TestScenario()
         var tabsPerWindow = [Int]()        // created order → tab count
+        var activeTab = [Int]()            // created order → its active tab; a switch to it is a model no-op
         var fullscreen = Set<Int>()
         // Which Space we are looking at: nil = the shared windowed one, else the fullscreen window we are in.
         // It decides REACHABILITY, and getting that wrong generates scenarios a user cannot perform — you
@@ -60,6 +63,7 @@ struct TestScenarioGenerator {
         // always start with a window, else the first actions are all no-ops
         actions.append(.newWindow(pid: 1))
         tabsPerWindow.append(1)
+        activeTab.append(0)
         func reach(_ w: Int) {
             let target: Int? = fullscreen.contains(w) ? w : nil
             guard target != onSpaceOf else { return }
@@ -67,19 +71,22 @@ struct TestScenarioGenerator {
             onSpaceOf = target
         }
         while actions.count < length {
-            let w = tabsPerWindow.isEmpty ? 0 : rng.next(tabsPerWindow.count)
+            let w = rng.next(tabsPerWindow.count)
             switch rng.next(8) {
             case 0:
                 actions.append(.newWindow(pid: pid_t(1 + rng.next(2))))   // 2 apps: cross-app clusters
                 tabsPerWindow.append(1)
+                activeTab.append(0)
                 onSpaceOf = nil                        // a new window opens on the windowed Space
             case 1 where !minimized.contains(w):
                 reach(w)
                 actions.append(.openTab(window: w))
+                activeTab[w] = tabsPerWindow[w]        // the new tab is appended and takes over
                 tabsPerWindow[w] += 1
             case 2 where tabsPerWindow[w] > 1 && !minimized.contains(w):
                 reach(w)
-                actions.append(.switchTab(window: w, tab: rng.next(tabsPerWindow[w])))
+                activeTab[w] = (activeTab[w] + 1 + rng.next(tabsPerWindow[w] - 1)) % tabsPerWindow[w]
+                actions.append(.switchTab(window: w, tab: activeTab[w]))
             case 3 where !fullscreen.contains(w) && !minimized.contains(w):
                 reach(w)
                 actions.append(.enterFullscreen(window: w))
@@ -117,46 +124,37 @@ struct TestScenarioGenerator {
                                           composedWindowTitles: c.composedWindowTitles)
     }
 
-    /// Can a user actually PERFORM this sequence? You cannot click a tab in a window sitting on a Space you
-    /// are not looking at, so `scenario(seed:)` inserts a `switchToSpace` before reaching such a window. The
-    /// shrinker drops actions blindly, and dropping one of those inserted hops yields a scenario no user can
-    /// reach — which then "fails" for something the app is not responsible for. Mirrors the generator's own
-    /// bookkeeping:
-    /// an action naming a window that no longer exists is a model no-op and constrains nothing.
+    /// Can a user actually PERFORM this sequence? `shrink` drops actions blindly, and a candidate the generator
+    /// could not have produced "fails" for something the app is not responsible for: dropping an inserted
+    /// `switchToSpace` leaves a click on a window sitting on another Space, and dropping a `newWindow`
+    /// renumbers every later window. So each action must pass the same rule `scenario(seed:)` applies to it.
+    /// An action naming a window that was never created is a model no-op and constrains nothing.
     static func isReachable(_ scenario: TestScenario) -> Bool {
         var windowCount = 0
         var fullscreen = Set<Int>()
         var minimized = Set<Int>()
         var onSpaceOf: Int? = nil
-        func canReach(_ w: Int) -> Bool {
-            guard w < windowCount else { return true }          // no-op: window never created
-            guard !minimized.contains(w) else { return false }  // off screen: nothing to click
-            return (fullscreen.contains(w) ? w : nil) == onSpaceOf
-        }
         for action in scenario {
+            if case .newWindow = action { windowCount += 1; onSpaceOf = nil }
+            guard let w = action.window, w < windowCount else { continue }
+            let isFullscreen = fullscreen.contains(w), isMinimized = minimized.contains(w)
+            let onItsSpace = !isMinimized && (isFullscreen ? w : nil) == onSpaceOf
             switch action {
-            case .newWindow: windowCount += 1; onSpaceOf = nil
-            case .openTab(let w), .switchTab(let w, _):
-                guard canReach(w) else { return false }
-            case .enterFullscreen(let w):
-                guard canReach(w) else { return false }
-                guard w < windowCount else { break }
+            case .openTab, .switchTab:
+                guard onItsSpace else { return false }
+            case .enterFullscreen:
+                guard onItsSpace && !isFullscreen else { return false }
                 fullscreen.insert(w); onSpaceOf = w
-            case .switchToSpace(let w):
-                guard canReach(w) else { return false }
-                guard w < windowCount else { break }
-                onSpaceOf = fullscreen.contains(w) ? w : nil
-            case .minimize(let w):
-                guard canReach(w) else { return false }
-                guard w < windowCount else { break }
+            case .switchToSpace:
+                guard !isMinimized else { return false }
+                onSpaceOf = isFullscreen ? w : nil
+            case .minimize:
+                guard onItsSpace && !isFullscreen else { return false }
                 minimized.insert(w)
-            // Dropping the `minimize` that a `restoreFromDock` answers leaves a restore of a window that was
-            // never minimized — a model no-op, and the shrinker must not mint one.
-            case .restoreFromDock(let w):
-                guard w >= windowCount || minimized.contains(w) else { return false }
+            case .restoreFromDock:
+                guard isMinimized && onSpaceOf == nil else { return false }
                 minimized.remove(w)
-                onSpaceOf = nil
-            case .show: break
+            case .newWindow, .show: break
             }
         }
         return true
@@ -204,19 +202,15 @@ struct TestScenarioGenerator {
     /// `testTitleReadThatChangesMembershipLeavesAFixedPoint`. The narrow version that did land is
     /// `belongsToAWindowOnAnotherSpace`.
     ///
-    /// Current entries, both untriaged; both fail under `.prompt`, so neither is a late-read race:
+    /// Current entry, untriaged; it fails under `.prompt`, so it is not a late-read race:
     /// - `94` — `[newWindow, openTab, switchTab, openTab, minimize, show]`: a 3-tab window shows TWO tiles.
-    /// - `132` — no minimize anywhere in it: a fullscreen window shows two tiles after a tab switch.
-    static let knownFailingSeeds: Set<UInt64> = [94, 132]
+    static let knownFailingSeeds: Set<UInt64> = [94]
 
     private struct SweptFailure {
         let rank: Int                  // position in the swept seeds, so the report picks the same one every run
         let seed: UInt64
         let scenario: TestScenario
         let config: Config
-        let ordering: TestScenarioSimulator.Ordering
-        let handover: TestScenarioSimulator.HandoverOrder
-        let late: TestScenarioSimulator.LateRead
     }
 
     /// Sweep `seeds`; returns the LOWEST-seed failure, already shrunk, rendered as a ready-to-paste scenario.
@@ -235,21 +229,23 @@ struct TestScenarioGenerator {
             lock.unlock()
             guard !outranked else { return }
             let (scenario, config) = self.scenario(seed: swept[rank], length: length)
-            guard let (ordering, handover, late, _) = failure(scenario, config) else { return }
+            guard failure(scenario, config) != nil else { return }
             lock.lock()
             if lowest.map({ rank < $0.rank }) ?? true {
-                lowest = SweptFailure(rank: rank, seed: swept[rank], scenario: scenario, config: config,
-                                      ordering: ordering, handover: handover, late: late)
+                lowest = SweptFailure(rank: rank, seed: swept[rank], scenario: scenario, config: config)
             }
             lock.unlock()
         }
         guard let found = lowest else { return nil }
         let minimal = shrink(found.scenario, found.config)
-        let (_, _, _, failures) = self.failure(minimal, found.config)
-            ?? (found.ordering, found.handover, found.late, [])
+        // `shrink` keeps only failing candidates, so the shrunk scenario still fails; it is labelled with the
+        // ordering it fails under, which need not be the original's
+        guard let (ordering, handover, late, failures) = failure(minimal, found.config) else {
+            return "seed \(found.seed) (\(found.config.description)) failed, but its shrunk scenario passes"
+        }
         return """
-            seed \(found.seed) (\(found.config.description)) broke under ordering .\(found.ordering) handover .\(found.handover) lateRead .\(found.late)
-              shrunk to \(minimal.count) action(s) from \(found.scenario.count):
+            seed \(found.seed) (\(found.config.description)) shrunk to \(minimal.count) action(s) from \(found.scenario.count), \
+            which breaks under ordering .\(ordering) handover .\(handover) lateRead .\(late):
               [\(minimal.map { $0.description }.joined(separator: ", "))]
               \(failures.joined(separator: "\n  "))
             """

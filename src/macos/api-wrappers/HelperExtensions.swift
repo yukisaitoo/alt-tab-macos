@@ -1,6 +1,4 @@
 import Cocoa
-import Darwin
-import Carbon.HIToolbox.Events
 
 class NoAnimationDelegate: NSObject, CALayerDelegate {
     static let shared = NoAnimationDelegate()
@@ -21,8 +19,7 @@ func caTransaction(_ body: () -> Void) {
 }
 
 extension NSAppearance {
-    /// Whether *this* appearance is a dark one. Used by the dynamic-color provider so AppKit can resolve a
-    /// color for whatever appearance a view is drawing in.
+    /// Whether this appearance is a dark one.
     var isDarkMode: Bool {
         bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
@@ -39,13 +36,11 @@ extension CALayer {
 }
 
 extension NSView {
-    // constrain size to fittingSize
     func fit() {
         addOrUpdateConstraint(widthAnchor, fittingSize.width)
         addOrUpdateConstraint(heightAnchor, fittingSize.height)
     }
 
-    // constrain size to provided width and height
     func fit(_ width: CGFloat, _ height: CGFloat) {
         addOrUpdateConstraint(widthAnchor, width)
         addOrUpdateConstraint(heightAnchor, height)
@@ -70,10 +65,11 @@ extension Collection {
     }
 }
 
-// only assign if different; useful for performance
-func assignIfDifferent<T: Equatable>(_ a: UnsafeMutablePointer<T>, _ b: T) {
-    if a.pointee != b {
-        a.pointee = b
+/// Skips the setter when the value is unchanged. Through a key path, not `inout`: an AppKit property such as
+/// `isHidden` or `frame` is computed, and passing one `inout` always writes it back.
+func assignIfDifferent<O: AnyObject, T: Equatable>(_ object: O, _ keyPath: ReferenceWritableKeyPath<O, T>, _ value: T) {
+    if object[keyPath: keyPath] != value {
+        object[keyPath: keyPath] = value
     }
 }
 
@@ -126,7 +122,6 @@ extension CVPixelBuffer {
 }
 
 extension String {
-    // convert a FourCharCode into a String
     init(_ fourCharCode: FourCharCode) { // or `OSType`, or `UInt32`
         self = NSFileTypeForHFSTypeCode(fourCharCode).trimmingCharacters(in: CharacterSet(charactersIn: "'"))
     }
@@ -142,8 +137,10 @@ enum SecondaryWindows {
 extension NSPanel {
     /// The chrome AltTab's two floating panels (the switcher and the per-app window panel) share.
     /// `.canJoinAllSpaces` matters because triggering AltTab before or during a Space transition
-    /// otherwise only brings the panel over once the transition ends. The `.unknown` accessibility
-    /// subrole is what keeps these panels out of AltTab's own thumbnails.
+    /// otherwise only brings the panel over once the transition ends. Keeping these panels out of AltTab's
+    /// own window list does not rest on the `.unknown` accessibility subrole alone: discovery skips the
+    /// switcher panel by wid (`TilesPanel.windowIdSnapshot`), and attention skips untitled own surfaces
+    /// (`Windows.isOwnUntitledSurface`).
     func applyFloatingPanelChrome() {
         isFloatingPanel = true
         animationBehavior = .none

@@ -10,18 +10,9 @@ enum AxTitleVerdict: Equatable {
     case ignoreNoTitle
 }
 
-/// **Whose name is in an `AXTitleChanged`.**
-///
-/// The subscription is taken on the APPLICATION element, so a delivery can name any element of the app, and
-/// `_AXUIElementGetWindow` answers with the CONTAINING window's id for a descendant. A wid therefore says
-/// which window the element sits in, never that the element IS the window. `BruteForceWindowMatch
-/// .isTargetWindowRoot` pays a role read against the same fact before a scan accepts a candidate, and
-/// `Applications.applyObservedElement` before it adopts one.
-///
-/// Recording a descendant's `kAXTitle` as its window's is what listed a Chromium window as "Chromium"
-/// (#6011): the node's own title is empty, and `Window.bestEffortTitle` resolves an empty title to the app
-/// name once the WindowServer has no title either, which is the case for every app that draws its own title
-/// bar.
+/// **Whose name is in an `AXTitleChanged`.** A delivery can name any element of the app, and its wid only
+/// says which window the element sits in, so the element's role decides whether the title is the window's.
+/// Why, and the bug it prevents (#6011): `AxTitleNotificationPolicySpecs.md`.
 enum AxTitleNotificationPolicy {
     /// The role decides before the string does: a descendant is refused even when its title looks perfectly
     /// usable, because a plausible string from the wrong element is the harder bug to see.

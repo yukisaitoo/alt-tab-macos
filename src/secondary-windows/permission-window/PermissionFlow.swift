@@ -47,7 +47,8 @@ enum PermissionFlow {
     static func state(of step: Step, accessibility: PermissionStatus, screenRecording: PermissionStatus) -> StepState {
         if step == liveStep(accessibility: accessibility, screenRecording: screenRecording) { return .live }
         switch step {
-            case .accessibility: return accessibility == .granted ? .done : .upcoming
+            // never upcoming: while it isn't granted, it is the live step
+            case .accessibility: return .done
             case .screenRecording: return screenRecording == .notGranted ? .upcoming : .done
         }
     }
@@ -63,16 +64,23 @@ enum PermissionFlow {
         return liveStep(accessibility: accessibility, screenRecording: screenRecording) == nil
     }
 
-    /// Whether a step's card offers to grant after all, next to its "Skipped" label. The window is
-    /// reopened later from Settings (Troubleshooting → Permissions), and that is where the user changes their mind. Not
-    /// while Accessibility is missing: that step comes first.
-    static func offersGrantAfterSkip(_ step: Step, accessibility: PermissionStatus, screenRecording: PermissionStatus) -> Bool {
-        return step == .screenRecording && screenRecording == .skipped && accessibility == .granted
+    /// Whether the Screen Recording card offers to grant after all, next to its "Skipped" label, for a user who
+    /// reopens the window having changed their mind. Accessibility can't be skipped, so its card never offers it.
+    /// Not while Accessibility is missing: that step comes first.
+    static func offersGrantAfterSkip(accessibility: PermissionStatus, screenRecording: PermissionStatus) -> Bool {
+        return screenRecording == .skipped && accessibility == .granted
     }
 
     enum PrimaryAction: Equatable {
         case grant
         case close
+    }
+
+    /// What the window shows for Screen Recording. Undoing a skip clears the preference at once, but the status stays
+    /// `.skipped` until the background check reports (up to 6s when SCShareableContent hangs), so the step is live
+    /// meanwhile and the main button grants instead of closing.
+    static func shownScreenRecording(_ status: PermissionStatus, skipPreference: Bool) -> PermissionStatus {
+        status == .skipped && !skipPreference ? .notGranted : status
     }
 
     /// The bottom bar's main button. At launch the window closes by itself once complete, so "Close"

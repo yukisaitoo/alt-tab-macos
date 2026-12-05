@@ -36,9 +36,9 @@ extension AXUIElement {
     /// per-notification `notificationUnsupported` must not mark the whole observer unhealthy). Both shapes
     /// go through here.
     ///
-    /// Worth knowing when reading its count: the cost is per FIRST call to a process (~25ms, the
-    /// accessibility handshake), and ~0.1ms for every further registration on the same observer and element.
-    /// So the total tracks how many apps are subscribed, not how many notifications each one takes.
+    /// Measured cost: ~25ms for the FIRST call to a process (the accessibility handshake), and ~0.1ms for
+    /// every further registration on the same observer and element. So the total time spent here tracks how
+    /// many apps are subscribed, not how many notifications each one takes.
     func addNotification(_ axObserver: AXObserver, _ notification: String,
                          _ refcon: UnsafeMutableRawPointer? = nil) -> AXError {
         AXObserverAddNotification(axObserver, self, notification as CFString, refcon)
@@ -54,8 +54,8 @@ extension AXUIElement {
             // subscription will never succeed
             return false
         }
-        // temporary issue; subscription may succeed if retried
-        throw AxError.appUnresponsive
+        // may succeed if retried; only a timeout says the app is busy
+        throw result == .cannotComplete ? AxError.appUnresponsive : AxError.retryLater
     }
 }
 
@@ -79,8 +79,13 @@ extension AXUIElement {
         return try body()
     }
 
-    /// This element's own AXUIElementID. Used to ANCHOR a brute-force sweep near an app's windows instead of
-    /// at id 0 (`InactiveTabScanPolicy.scanStart`).
+    /// This element's exact AXUIElementID: it anchors a brute-force sweep near an app's windows instead of at
+    /// id 0 (`AxTraversalPolicy.scanStart`), and is the tab-group token (`tabGroupObservation`).
+    ///
+    /// **Private layout.** Reads an undocumented field at offset 0x20 of the private `__AXUIElement` struct: a
+    /// CFData whose first 8 bytes are taken as the id. The type and length checks only filter a nil or foreign
+    /// CF value; they do not detect a moved layout, so a crash in `CFGetTypeID` or a retain after a macOS
+    /// update points here.
     func id() -> AXUIElementID? {
         let pointer = UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()).advanced(by: 0x20)
         guard let cfData = pointer.load(as: CFData?.self), CFGetTypeID(cfData) == CFDataGetTypeID(),
@@ -89,7 +94,8 @@ extension AXUIElement {
         return bytePtr?.withMemoryRebound(to: AXUIElementID.self, capacity: 1) { $0.pointee }
     }
 
-    func cgWindowId() throws -> CGWindowID {
+    /// Private so that only the brute-force loops below, which never run on our own pid, read it unrouted.
+    private func cgWindowId() throws -> CGWindowID {
         var id = CGWindowID(0)
         try throwIfNotSuccess(_AXUIElementGetWindow(self, &id))
         return id
@@ -126,8 +132,6 @@ extension AXUIElement {
             case kAXRoleAttribute: result.role = castSafely(value)
             case kAXSubroleAttribute: result.subrole = castSafely(value)
             case kAXStatusLabelAttribute: result.statusLabel = castSafely(value)
-            case kAXMinimizedAttribute: result.isMinimized = castSafely(value)
-            case kAXFullscreenAttribute: result.isFullscreen = castSafely(value)
             case kAXMainAttribute: result.isMain = castSafely(value)
             case kAXIsApplicationRunningAttribute: result.appIsRunning = castSafely(value)
             case kAXURLAttribute: result.url = castSafely(value)
@@ -177,7 +181,7 @@ extension AXUIElement {
         return elements.allSatisfy(isElement) ? elements : elements.filter(isElement)
     }
 
-    func castSafely<T>(_ value: CFTypeRef) -> T? {
+    private func castSafely<T>(_ value: CFTypeRef) -> T? {
         if T.self == AXUIElement.self, CFGetTypeID(value) != AXUIElementGetTypeID() { return nil }
         if T.self == [AXUIElement].self { return Self.onlyElements(value) as? T }
         switch CFGetTypeID(value) {
@@ -215,8 +219,8 @@ extension AXUIElement {
         }
     }
 
-    /// The window elements an app hands us for one batched read, per `PublishedWindows` — `kAXWindows` (the
-    /// CURRENT Space only) plus the two window attributes AppKit does NOT put behind that Space filter. Same
+    /// The window elements an app hands us for one batched read, per `PublishedWindows` — `kAXWindows`
+    /// (Space-filtered) plus the two window attributes AppKit does NOT put behind that Space filter. Same
     /// single round trip either way, so the other-Space reach costs no IPC. The specs hold the why.
     func windowsIncludingKeyAndMain() throws -> [AXUIElement] {
         let attributes = try attributes(PublishedWindows.attributes)
@@ -238,10 +242,10 @@ extension AXUIElement {
     @discardableResult
     private static func bruteForceElements(_ pid: pid_t, from startId: AXUIElementID = 0,
                                            _ inspect: (AXUIElement, () -> Bool) -> Bool) -> AXUIElementID {
-        // 20 bytes: pid (4) + 0 (4) + magic 0x636f636f "coco" (4) + AXUIElementID (8); byte order matters.
-        // ONE mutable CFData for the whole sweep, with only the id field rewritten in place: this loop runs
-        // thousands of iterations inside its 250ms budget, and a fresh `Data` + `CFData` bridge per candidate
-        // measured 7.5% of the process's entire malloc/free traffic on a 51s Instruments trace.
+        // The token layout is on `_AXUIElementCreateWithRemoteToken`. ONE mutable CFData for the whole sweep,
+        // with only the id field rewritten in place: this loop runs thousands of iterations inside its 250ms
+        // budget, and a fresh `Data` + `CFData` bridge per candidate measured 7.5% of the process's entire
+        // malloc/free traffic on a 51s Instruments trace.
         // Safe because the element does NOT alias the token: measured on TextEdit (two AXWindow roots captured
         // from one reused buffer, then 30k further mutations parked on another id) both kept their own wid and
         // role, so `_AXUIElementCreateWithRemoteToken` parses the bytes rather than retaining them.
@@ -264,32 +268,33 @@ extension AXUIElement {
     /// Resolve every requested other-Space wid in ONE AXUIElementID traversal. The inventory knows all of a
     /// process's missing wids at once, and a scan per wid would repeat the same id prefix and spend a separate
     /// 250ms budget on every non-window surface. This shares one budget and stops when every requested root is
-    /// found. It records no negative range: a later inventory starts a fresh traversal from id 0.
+    /// found. It starts at `from` (`SurfaceAcquisitionPolicy.traversalStart`) and returns the id it stopped at.
     ///
     /// `_AXUIElementGetWindow` on a descendant returns its CONTAINING window's wid too, so a wid match is not
     /// enough. Read the role only for descendants of a requested wid and keep scanning until the `AXWindow`
-    /// root. This is the same #5849 invariant as the single-wid route below.
-    static func windowsByBruteForce(_ pid: pid_t, _ wids: Set<CGWindowID>) -> [CGWindowID: AXUIElement] {
-        guard !wids.isEmpty else { return [:] }
+    /// root (#5849).
+    static func windowsByBruteForce(_ pid: pid_t, _ wids: Set<CGWindowID>, from startId: AXUIElementID)
+        -> (found: [CGWindowID: AXUIElement], nextId: AXUIElementID) {
+        guard !wids.isEmpty else { return ([:], startId) }
         var remaining = wids
         var found = [CGWindowID: AXUIElement]()
         found.reserveCapacity(wids.count)
-        bruteForceElements(pid) { candidate, mayStartIpc in
+        let nextId = bruteForceElements(pid, from: startId) { candidate, mayStartIpc in
             guard mayStartIpc(), let wid = try? candidate.cgWindowId(), remaining.contains(wid), mayStartIpc()
                 else { return false }
             let role = (try? candidate.attributes([kAXRoleAttribute]))?.role
+            // The wid gate is `remaining.contains(wid)` above; the kernel only adds the role check here.
             guard BruteForceWindowMatch.isTargetWindowRoot(candidateWid: wid, candidateRole: role, targetWid: wid) else { return false }
             found[wid] = candidate
             remaining.remove(wid)
             return remaining.isEmpty
         }
-        return found
+        return (found, nextId)
     }
 
-    /// The event-driven and stale-element repair paths ask for one wid. Keep their interface and semantics on
-    /// the same multi-target implementation used by the inventory.
+    /// Single-wid wrapper over `windowsByBruteForce`, for the event-driven and stale-element repair paths.
     static func windowByBruteForce(_ pid: pid_t, _ wid: CGWindowID) -> AXUIElement? {
-        windowsByBruteForce(pid, [wid])[wid]
+        windowsByBruteForce(pid, [wid], from: 0).found[wid]
     }
 
     /// Find untracked standard windows whose title is one of `titles` — the only way to reach an INACTIVE OS
@@ -399,8 +404,6 @@ struct AXAttributes {
     var title: String?
     var role: String?
     var subrole: String?
-    var isMinimized: Bool?
-    var isFullscreen: Bool?
     var isMain: Bool?
     var children: [AXUIElement]?
     var selectedChildren: [AXUIElement]?

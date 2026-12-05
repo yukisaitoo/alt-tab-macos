@@ -1,7 +1,8 @@
 import XCTest
 
-/// Pins `BruteForceWindowMatch.isTargetWindowRoot` — the decision extracted from
-/// `AXUIElement.windowsByBruteForce`. Pure data in, `Bool` out: no AX, no IPC, no globals.
+/// Pins both `BruteForceWindowMatch` decisions. Pure data in, `Bool` out: no AX, no IPC, no globals.
+/// `isPlausibleInactiveTab` is section F, explained at its MARK. `isTargetWindowRoot`, the decision
+/// extracted from `AXUIElement.windowsByBruteForce`, is sections A–E:
 ///
 /// The #5849 regression: `_AXUIElementGetWindow` returns the containing window's id for a window's
 /// DESCENDANTS too, so a brute-force scan that stopped at the first wid match returned a descendant
@@ -58,6 +59,8 @@ final class BruteForceWindowMatchTests: XCTestCase {
     }
 
     // MARK: - D. Scan-order invariant (descendant before root)
+    // D and E run the kernel over rows in scan order with a loop written here; they do not cover the
+    // adapter's own loop in `AXUIElement.windowsByBruteForce`.
 
     func testScanSelectsRootNotEarlierDescendant() {
         // hodeinavarro's exact rows: the AXOutline sits BEFORE the AXWindow in scan order.
@@ -148,8 +151,8 @@ final class BruteForceWindowMatchTests: XCTestCase {
             otherWindowsOfApp: [(Self.otherWid, Self.otherWindow)]))
     }
 
-    /// Nothing known about the requester's frame (not tracked, or no geometry yet) — the gate has no evidence
-    /// to reject on, and a missed adoption costs a retry while a wrong one hides a window.
+    /// Nothing known about the requester's frame (no surface row yet): the gate adopts, even a candidate parked
+    /// on another window. This is a known gap, not a goal: see "Known gap" in BruteForceWindowMatchSpecs.md.
     func testAdoptsWhenTheRequestersFrameIsUnknown() {
         XCTAssertTrue(BruteForceWindowMatch.isPlausibleInactiveTab(
             candidateWid: Self.candidateWid, candidate: Self.otherWindow, requester: nil,

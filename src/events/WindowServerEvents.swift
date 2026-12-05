@@ -15,10 +15,8 @@ class WindowServerEvents {
     /// REPLACES this list rather than adding to it, so the request must always carry the whole set and
     /// removing a wid from it is a real unsubscribe (see `requestNotifications` and `pruneSubscriptions`).
     ///
-    /// Grown by `subscribe`, from surfaces the admission resolver considers worth semantic acquisition.
-    /// Level is only a positive hint: substantial floating/presentation surfaces are subscribed too.
+    /// Grown by `subscribe`, which says who subscribes what.
     private static var wsWindows = Set<CGWindowID>()
-    private static var started = false
     private static let ingressLock = NSLock()
     private static var ingress = WsEventIngress()
     private static var ingressDrainScheduled = false
@@ -27,8 +25,9 @@ class WindowServerEvents {
     /// attempt CAPS (`WindowEventReducer.holdReleaseMaxAttempts` / `dragOutMaxAttempts`); the wall-clock
     /// backstop is `cap × this`, so changing this silently rescales those caps — keep the two in view together.
     static let recheckInterval: TimeInterval = 0.4
-    /// Space switches emit storms of transient animation/snapshot windows; ignore create/destroy briefly
-    /// around a Space transition so they aren't mistaken for real windows.
+    /// Space switches emit storms of transient animation/snapshot windows. While this holds, the create, order
+    /// in/out, move/resize and Space-membership inputs carry `inSpaceTransition` for the reducer to discount;
+    /// destroy is never muted.
     private static var spaceTransitionUntil: TimeInterval = 0
     /// Also read by the switcher's show path, which re-reads the topology while this holds — see
     /// `Windows.updatesBeforeShowing`.
@@ -37,8 +36,6 @@ class WindowServerEvents {
     private static var spaceChangeWorkItem: DispatchWorkItem?
 
     static func observe() {
-        guard !started else { return }
-        started = true
         // Register our notify procs on the (AppKit-shared) main connection. The per-window opt-in is NOT seeded
         // here: `SLSGetOnScreenWindowList` sees only the current Space's on-screen windows, which is a subset
         // of what the inventory sweep enumerates a beat later and misses exactly the windows this opt-in is
@@ -76,10 +73,9 @@ class WindowServerEvents {
         }
     }
 
-    /// Non-capturing C callback. The WindowServer calls it on whichever thread snarfs the datagram (often the
-    /// `_NSEventThread`, since we don't route this connection's notifications to the main queue — that broke
-    /// AppKit's own coordinated handlers). The payload pointer is only valid for this call, so extract the
-    /// integers synchronously, then hop to main ourselves before touching the model.
+    /// Non-capturing C callback, run on whichever thread snarfs the datagram (`observe` says why not main).
+    /// The payload pointer is only valid for this call, so extract the integers synchronously, then hop to main
+    /// before touching the model.
     private static let notifyProc: CGSConnectionNotifyProc = { event, data, len, _, _ in
         // Stamp the ARRIVAL, not the processing: the hop to main can queue behind our own work (a show, a
         // capture), which stretches the apparent gap between two events the WindowServer emitted in the same
@@ -146,25 +142,22 @@ class WindowServerEvents {
             missionControlSurfaceChanged(w0)
             unsubscribe(w0)
             WindowSurfaceInventory.remove(w0)
-        case .windowOrderedIn:
-            missionControlSurfaceChanged(w0)
-        case .windowOrderedOut:
+        case .windowOrderedIn, .windowOrderedOut:
             missionControlSurfaceChanged(w0)
         default:
             break
         }
         // The raw notification is NOT logged here: the reducer logs the input plus everything it decided as
-        // one line (`TrackedWindowStateBridge.dispatch`). The Space transition reaches no reducer input, so it
-        // logs in `route`.
+        // one line (`TrackedWindowStateBridge.dispatch`). A raw 1329/1401 is not itself a reducer input (its
+        // inputs are `.spaceTransitionStarted` and `.spaceChangeSettled`), so `route` logs it.
         route(n, w0, space, widInSpace, at)
     }
 
-    /// Our panels cannot be gesture overlays. Invalidating their own show/hide forces the release path
+    /// Our windows cannot be gesture overlays. Invalidating on their own show/hide forces the release path
     /// to synchronously query the window list before handing back the keyboard.
-    /// The panel IDs cover creation before inventory admission; unknown owners remain conservative.
+    /// `NSApp.windows` covers creation before inventory admission; unknown owners remain conservative.
     private static func missionControlSurfaceChanged(_ wid: CGWindowID) {
-        guard wid != TilesPanel.windowIdSnapshot,
-              WindowSurfaceInventory.raw(wid)?.pid != getpid() else { return }
+        guard !isOwnWindow(wid), WindowSurfaceInventory.raw(wid)?.pid != getpid() else { return }
         MissionControl.surfacesChanged()
     }
 
@@ -179,17 +172,17 @@ class WindowServerEvents {
             TrackedWindowStateBridge.dispatch(.windowFocused(wid: w0, now: now))
         case .remove:
             TrackedWindowStateBridge.dispatch(.windowDestroyed(wid: w0))
-        case .updateGeometry, .refreshVisibility:
+        case .updateGeometry:
+            TrackedWindowStateBridge.dispatch(.windowMovedOrResized(wid: w0, resized: n == .windowResized,
+                inSpaceTransition: inSpaceTransition))
+        case .refreshVisibility:
             if n == .windowOrderedOut {
                 TrackedWindowStateBridge.dispatch(.windowOrderedOut(wid: w0, inSpaceTransition: inSpaceTransition))
-            } else if n == .windowOrderedIn {
-                TrackedWindowStateBridge.dispatch(.windowOrderedIn(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
             } else {
-                TrackedWindowStateBridge.dispatch(.windowMovedOrResized(wid: w0, resized: n == .windowResized,
-                    inSpaceTransition: inSpaceTransition))
+                TrackedWindowStateBridge.dispatch(.windowOrderedIn(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
             }
         case .updateSpaceMembership:
-            guard !isOwnWindow(widInSpace) else { return }
+            guard !isOwnWindow(widInSpace) || Windows.byWindowId[widInSpace] != nil else { return }
             TrackedWindowStateBridge.dispatch(.spaceMembershipChanged(wid: widInSpace, spaceId: space,
                 added: n == .windowAddedToSpace, now: now, inSpaceTransition: inSpaceTransition))
         case .acquireAndDiscriminate:
@@ -203,9 +196,10 @@ class WindowServerEvents {
         }
     }
 
-    /// Our own windows are never tracked, and must not pass for one arriving: a window being created or joining
-    /// the visible Space is what the reducer reads as a new tab on its way (`shouldHoldVisibleThroughDiscovery`),
-    /// and the switcher panel joins every Space the instant it shows.
+    /// An untracked window of ours (the switcher panel is never acquired) must not pass for one arriving:
+    /// a window being created or joining the visible Space is what the reducer reads as a new tab on its way
+    /// (`shouldHoldVisibleThroughDiscovery`), and the switcher panel joins every Space the instant it shows.
+    /// The ones AltTab tracks (Settings) still get their Space-membership changes.
     private static func isOwnWindow(_ wid: CGWindowID) -> Bool {
         NSApp.windows.contains { $0.windowNumber == Int(wid) }
     }
@@ -260,9 +254,17 @@ class WindowServerEvents {
     /// A dedicated element carries the measured 250ms cap, so a wedged app can occupy one bounded worker but
     /// never the main thread or the observer runloop. A read the cap cut short is asked again rather than
     /// answered empty (`FocusIntentPolicy.focusedWindowAnswer`).
+    ///
+    /// **An activation read reports on every exit**, including a refused process and a read that gives up
+    /// after the retry budget: `AttentionDriver` issues no further activation read for a process while one is
+    /// outstanding.
     private static func readFocusedWindow(_ pid: pid_t, key: String, viaActivationRead: Bool, attempt: Int = 0) {
-        guard Applications.findOrCreate(pid) != nil else { return }
-        AXCallScheduler.shared.schedule(key: key, pid: pid) {
+        let unanswered = { DispatchQueue.main.async { focusedWindowAnswered(pid, nil, viaActivationRead, attempt) } }
+        guard Applications.findOrCreate(pid) != nil else {
+            if viaActivationRead { unanswered() }
+            return
+        }
+        AXCallScheduler.shared.schedule(key: key, pid: pid, onGiveUp: viaActivationRead ? unanswered : nil) {
             let appAx = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(appAx, 0.25)
             // Our own windows (e.g. Preferences) are tracked like any app's; both reads use the pid-aware
@@ -287,8 +289,8 @@ class WindowServerEvents {
             return TrackedWindowStateBridge.dispatch(.axFocusedWindowRead(pid: pid, wid: wid,
                 viaActivationRead: viaActivationRead))
         }
-        // A windowless app, or one refusing the read. The activation read reports it: the model asked for that
-        // read and would otherwise keep waiting on it forever.
+        // A windowless app, one refusing the read, or one that never answered. The activation read reports it:
+        // the model asked for that read and would otherwise keep waiting on it forever.
         guard viaActivationRead else { return }
         TrackedWindowStateBridge.dispatch(.axFocusedWindowReadFailed(pid: pid))
     }
@@ -335,19 +337,18 @@ class WindowServerEvents {
         Logger.debug { "opted in to \(list.count) windows" }
     }
 
-    /// Opt the WindowServer into per-window notifications for a wid. Called for EVERY app-level wid the
-    /// inventory sweep enumerates, not only the ones we end up tracking: an app that hides its window instead
-    /// of closing it (Electron: QQ, WeChat, Notion, Slack) also tears down its a11y tree, so the sweep can
-    /// acquire no element and rejects the window — and if rejection also meant "unsubscribed", the re-show
-    /// would be silent (it emits no `windowCreated`; the per-window events are the ONLY signal it is back) and
-    /// the window would stay invisible until the next switcher-show sweep (#5785). Subscribing is a
-    /// WindowServer fact (CGS lists this wid at an app window level); being tracked is an AX one. Coalesced so
-    /// a sweep sends one request.
+    /// Opt the WindowServer into per-window notifications for a wid. Coalesced so a sweep sends one request.
     ///
-    /// "App-level" is a precondition, not a formality: both callers gate on it (the sweep filters its
-    /// enumeration, `Applications.discoverWindow` runs `WindowAdmissionResolver.shouldAcquireSemantics`
-    /// first). Subscribing before that verdict puts every menu, tooltip and Dock indicator on this
-    /// connection's per-window stream.
+    /// The discovery paths (the inventory sweep, `Applications.discoverWindow`) subscribe every wid that passes
+    /// `WindowAdmissionResolver.shouldAcquireSemantics` (or is already tracked on attention evidence) before AX
+    /// has accepted it, not only the ones we end up tracking: an app that hides its window instead of closing
+    /// it (Electron: QQ, WeChat, Notion, Slack) also tears down its a11y tree, so discovery can acquire no
+    /// element and rejects the window — and if rejection also meant "unsubscribed", the re-show would be silent
+    /// (it emits no `windowCreated`; the per-window events are the ONLY signal it is back) and the window would
+    /// stay invisible until the next switcher-show sweep (#5785). Subscribing is a WindowServer fact; being
+    /// tracked is an AX one. The verdict gate is not a formality: subscribing ahead of it puts every menu,
+    /// tooltip and Dock indicator on this connection's per-window stream. The parents in a discovered chain and
+    /// every tracked window (`Windows.appendWindow`) are subscribed without it.
     static func subscribe(_ wid: CGWindowID) {
         guard wsWindows.insert(wid).inserted else { return }
         scheduleRequestNotifications()
@@ -355,8 +356,8 @@ class WindowServerEvents {
 
     /// Drop a wid from the opt-in set. Only for a wid the OS confirmed gone: the destroy event (804), or the
     /// phantom sweep's CGS existence check. Our own model removals never unsubscribe — see `subscribe`.
-    /// Dropping the wid is the unsubscribe (see `SLSRequestNotificationsForWindows`). No request is sent from here: a dead window has nothing left to tell us, and the next real
-    /// subscribe carries the shortened set anyway.
+    /// Dropping the wid is the unsubscribe (see `SLSRequestNotificationsForWindows`). No request is sent from
+    /// here: a dead window has nothing left to tell us, and the next real subscribe carries the shortened set.
     static func unsubscribe(_ wid: CGWindowID) {
         wsWindows.remove(wid)
     }
@@ -369,12 +370,13 @@ class WindowServerEvents {
     /// Dropping a wid here is a real unsubscribe, not just bookkeeping: the next request carries the set as
     /// it stands, and the call replaces the watch list. So the enumeration alone must NOT decide — a window
     /// it happens to miss (an inactive tab, an other-Space window CGS omits, #1324) would go silently deaf.
-    /// Anything still in the model is kept whatever the
-    /// enumeration says; what's left to drop is a wid that is neither listed by the OS nor tracked by us.
+    /// Anything still in the model is kept whatever the enumeration says, and so is anything the inventory holds:
+    /// called right after `WindowSurfaceInventory.replace`, whose fence keeps a wid upserted while this sweep was
+    /// in flight, before AX accepted it. What's left to drop is a wid neither listed, inventoried nor tracked.
     static func pruneSubscriptions(_ alive: Set<CGWindowID>) {
         let before = wsWindows.count
         let tracked = Set(Windows.list.compactMap { $0.cgWindowId })
-        wsWindows.formIntersection(alive.union(tracked))
+        wsWindows.formIntersection(alive.union(tracked).union(WindowSurfaceInventory.byWindowId.keys))
         let dropped = before - wsWindows.count
         if dropped > 0 { Logger.debug { "pruned \(dropped) dead subscriptions (\(wsWindows.count) left)" } }
     }

@@ -1,7 +1,6 @@
 import ShortcutRecorder
-import Carbon.HIToolbox.Events
 
-class KeyboardEventsTestable {
+enum KeyboardEventsTestable {
     static let globalShortcutsIds = ["nextWindowShortcut": 0, "holdShortcut": 1]
 }
 
@@ -27,7 +26,7 @@ enum DismissalInput {
 
 @discardableResult
 func handleKeyboardEvent(_ globalId: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?,
-                         _ modifiers: NSEvent.ModifierFlags?, _ isARepeat: Bool, _ event: NSEvent? = nil,
+                         _ modifiers: NSEvent.ModifierFlags?, _ isARepeat: Bool,
                          _ recordedHoldRelease: Bool = false) -> Bool {
     logKeyboardEvent(globalId, shortcutState, keyCode, modifiers, isARepeat)
     let someShortcutTriggered = triggerMatchingShortcuts(globalId, shortcutState, keyCode, modifiers,

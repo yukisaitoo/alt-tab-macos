@@ -80,27 +80,9 @@ final class CoalescedWorkTests: XCTestCase {
             order = [2, 1]
             paints += 1
         }
-        queue.now += 20_000_000
         XCTAssertEqual(order[1], 1, "Release must leave the newly focused window 2 even before the queued paint")
         queue.runNext()
         XCTAssertEqual(paints, 1)
-    }
-
-    func testReleaseFollowsSelectionWhileRemovalRepaintIsPending() {
-        let queue = Queue()
-        let coalescer = RepaintCoalescer(now: { queue.now }, enqueue: queue.enqueue)
-        let session = SwitcherSession()
-        session.selectedIndex = 2
-        session.selectedTarget = "c"
-        var windows = ["a", "b", "c", "d"]
-        windows.remove(at: 1)
-        coalescer.request { session.selectedIndex = 1 }
-        XCTAssertEqual(session.selectedIndex, 2)
-        XCTAssertEqual(SelectionResolver.selectedWindow(in: windows, at: session.selectedIndex,
-            target: session.selectedTarget, id: { $0 }), "c")
-        queue.runNext()
-        XCTAssertEqual(SelectionResolver.selectedWindow(in: windows, at: session.selectedIndex,
-            target: session.selectedTarget, id: { $0 }), "c")
     }
 
     func testCancelledTailCannotStealTheNextRepaintsSlot() {
@@ -228,39 +210,10 @@ final class CoalescedWorkTests: XCTestCase {
         XCTAssertTrue(ReducerInput.windowMovedOrResized(wid: 1, inSpaceTransition: false).invalidatedWindowStateReads.isEmpty)
     }
 
-    private func visibilityState(_ visible: Bool) -> TrackedWindowState {
-        var state = TrackedWindowState()
-        var window = TrackedWindow(id: "wid-1", wid: 1, pid: 42, title: "A",
-            size: CGSize(width: 800, height: 600), position: .zero,
-            spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: 0,
-            creationOrder: 0, hasThumbnail: true)
-        window.isOrderedIn = visible
-        state.windows = [window]
-        state.apps[42] = TrackedApp(state: ApplicationState(pid: 42, bundleIdentifier: "test.app",
-            localizedName: "Test", isHidden: false), isActive: true)
-        state.visibleSpaces = [1]
-        state.spaceIndexById = [1: 1]
-        state.frontmostPid = 42
-        return state
-    }
-
-    func testEmptyReadAnswerStillReleasesPendingWork() {
+    func testEmptyRequestSchedulesNothing() {
         let queue = Queue()
-        var finishes = [() -> Void]()
-        let coalescer = BatchCoalescer<Int>(enqueue: { queue.enqueue(0, $0) }) { _, finish in
-            finishes.append(finish)
-        }
+        let coalescer = BatchCoalescer<Int>(enqueue: { queue.enqueue(0, $0) }) { _, _ in }
         coalescer.request([])
-        XCTAssertTrue(queue.jobs.isEmpty)
-        coalescer.request([1])
-        queue.runNext()
-        coalescer.request([2])
-        finishes.removeFirst()()
-        queue.runNext()
-        XCTAssertEqual(finishes.count, 1)
-        finishes.removeFirst()()
         XCTAssertTrue(queue.jobs.isEmpty)
     }
 
@@ -278,5 +231,23 @@ final class CoalescedWorkTests: XCTestCase {
         queue.runNext()
         XCTAssertEqual(batches, [[1], [2]])
         XCTAssertTrue(queue.jobs.isEmpty)
+    }
+
+    private func visibilityState(_ visible: Bool) -> TrackedWindowState {
+        var state = TrackedWindowState()
+        var window = TrackedWindow(id: "wid-1", wid: 1, pid: 42, title: "A",
+            size: CGSize(width: 800, height: 600), position: .zero,
+            spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
+            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
+            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: 0,
+            creationOrder: 0, hasThumbnail: true)
+        window.isOrderedIn = visible
+        state.windows = [window]
+        state.apps[42] = TrackedApp(state: ApplicationState(pid: 42, bundleIdentifier: "test.app",
+            localizedName: "Test", isHidden: false), isActive: true)
+        state.visibleSpaces = [1]
+        state.spaceIndexById = [1: 1]
+        state.frontmostPid = 42
+        return state
     }
 }

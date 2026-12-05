@@ -1,6 +1,6 @@
 import Cocoa
 
-class Appearance {
+enum Appearance {
     // size
     static var windowPadding = CGFloat(1000)
     static var windowCornerRadius = CGFloat(1000)
@@ -9,13 +9,13 @@ class Appearance {
     static var maxWidthOnScreen = CGFloat(1000)
     static var rowsCount = CGFloat(1000)
     static var iconSize = CGFloat(1000)
-    static var fontHeight = CGFloat(3)
+    private static var fontHeight = CGFloat(3)
     static var font = NSFont.systemFont(ofSize: fontHeight)
     static var windowMinWidthInRow = CGFloat(1000)
     static var windowMaxWidthInRow = CGFloat(1000)
 
     // size: constants
-    static let maxHeightOnScreen = CGFloat(0.8)
+    static let maxHeightOnScreen = AppearanceTestable.maxHeightOnScreen
     static let interCellPadding = CGFloat(1)
     static let intraCellPadding = CGFloat(5)
     static let appIconLabelSpacing = CGFloat(6)
@@ -25,8 +25,6 @@ class Appearance {
     static var fontColor = NSColor.red
     static let imagesShadowColor = NSColor.gray.withAlphaComponent(0.8) // for the app icon and the badge
 
-    private static var currentSize: AppearanceSizePreference { Preferences.appearanceSize }
-
     static func update() {
         updateSize()
         updateTheme()
@@ -34,7 +32,7 @@ class Appearance {
 
     private static func updateSize() {
         maxWidthOnScreen = AppearanceTestable.comfortableWidth(NSScreen.preferred.physicalSize().map { $0.width })
-        thumbnailsSize(NSScreen.preferred.isHorizontal(), currentSize)
+        updateSizes()
         updateFont()
     }
 
@@ -43,7 +41,8 @@ class Appearance {
         fontColor = isDark ? .white.withAlphaComponent(0.85) : .black.withAlphaComponent(0.8)
     }
 
-    private static func thumbnailsSize(_ isHorizontalScreen: Bool, _ size: AppearanceSizePreference) {
+    private static func updateSizes() {
+        let isHorizontalScreen = NSScreen.preferred.isHorizontal()
         windowPadding = 14
         windowCornerRadius = 20
         edgeInsetsSize = 12
@@ -53,7 +52,7 @@ class Appearance {
         }
         // concentric with the panel's corners
         cellCornerRadius = windowCornerRadius - windowPadding
-        switch size {
+        switch Preferences.appearanceSize {
             case .small:
                 rowsCount = isHorizontalScreen ? 4 : 7
                 iconSize = 16
@@ -67,7 +66,8 @@ class Appearance {
                 iconSize = 22
                 fontHeight = 16
         }
-        let tilesPanelRatio = (NSScreen.preferred.frame.width * maxWidthOnScreen) / (NSScreen.preferred.frame.height * maxHeightOnScreen)
+        let tilesPanelRatio = AppearanceTestable.panelAspectRatio(screenWidth: NSScreen.preferred.frame.width,
+            screenHeight: NSScreen.preferred.frame.height, widthOnScreen: maxWidthOnScreen)
         (windowMinWidthInRow, windowMaxWidthInRow) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(tilesPanelRatio, rowsCount)
     }
 

@@ -1,19 +1,16 @@
 import Cocoa
 
-/// One step of the first-run permissions window, drawn as a rounded card. The live step shows its
-/// justification; a finished or not-yet-reached step collapses to its title row, so the window always has
-/// exactly one thing to act on.
-/// `PermissionFlow` decides which is which.
+/// One step of the first-run permissions window, drawn as a rounded card. `PermissionFlow.state` decides how it
+/// renders.
 class PermissionView: NSView {
     private static let horizontalInset = CGFloat(15)
-    private static let liveVerticalInset = CGFloat(13)
-    private static let collapsedVerticalInset = CGFloat(11)
-    private static let badgeSize = CGFloat(20)
+    private static let verticalInset = CGFloat(13)
+    fileprivate static let badgeSize = CGFloat(20)
     /// Indent that lines the detail rows up with the title rather than with the badge.
     private static let detailIndent = badgeSize + 9
 
     private let badge: PermissionStepBadge
-    private let title = BoldLabel("")
+    private let title = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let justification = NSTextField(wrappingLabelWithString: "")
     /// "Grant permission" next to "Skipped", for a user who changes their mind. Hidden otherwise.
@@ -62,11 +59,11 @@ class PermissionView: NSView {
             addSubview($0)
         }
         let inset = Self.horizontalInset
-        collapsedHeightConstraint = bottomAnchor.constraint(equalTo: badge.bottomAnchor, constant: Self.collapsedVerticalInset)
-        expandedHeightConstraint = bottomAnchor.constraint(equalTo: justification.bottomAnchor, constant: Self.liveVerticalInset)
+        collapsedHeightConstraint = bottomAnchor.constraint(equalTo: badge.bottomAnchor, constant: Self.verticalInset)
+        expandedHeightConstraint = bottomAnchor.constraint(equalTo: justification.bottomAnchor, constant: Self.verticalInset)
         NSLayoutConstraint.activate([
             badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
-            badge.topAnchor.constraint(equalTo: topAnchor, constant: Self.liveVerticalInset),
+            badge.topAnchor.constraint(equalTo: topAnchor, constant: Self.verticalInset),
             title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset + Self.detailIndent),
             title.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
             trailingRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
@@ -118,12 +115,11 @@ class PermissionView: NSView {
     }
 
     override func updateLayer() {
-        withDrawingAppearance {
-            let isLive = state == .live
-            layer!.backgroundColor = (isLive ? NSColor.controlBackgroundColor : NSColor.underPageBackgroundColor).cgColor
-            layer!.borderWidth = isLive ? 1.5 : 1
-            layer!.borderColor = (isLive ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
-        }
+        // AppKit installs this view's appearance around `updateLayer`, so `cgColor` resolves against it
+        let isLive = state == .live
+        layer!.backgroundColor = (isLive ? NSColor.controlBackgroundColor : NSColor.underPageBackgroundColor).cgColor
+        layer!.borderWidth = isLive ? 1.5 : 1
+        layer!.borderColor = (isLive ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
     }
 }
 
@@ -138,8 +134,8 @@ private class PermissionStepBadge: NSImageView {
         translatesAutoresizingMaskIntoConstraints = false
         imageScaling = .scaleProportionallyUpOrDown
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 20),
-            heightAnchor.constraint(equalToConstant: 20),
+            widthAnchor.constraint(equalToConstant: PermissionView.badgeSize),
+            heightAnchor.constraint(equalToConstant: PermissionView.badgeSize),
         ])
     }
 

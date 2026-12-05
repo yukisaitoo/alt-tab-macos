@@ -4,7 +4,6 @@ import Cocoa
 /// list for `DockPreviews`.
 class DockEvents {
     private static var axObserver: AXObserver?
-    private static var axUiElement: AXUIElement?
     /// Set only for a process that passes `isDock`.
     private(set) static var dockPid: pid_t?
     /// The Dock's icon list, once subscribed for hovers. The Dock can rebuild it; `checkHoverSubscription`
@@ -20,7 +19,10 @@ class DockEvents {
     static func observe(_ pid: pid_t) {
         dockPid = pid
         list = nil
-        axUiElement = AXUIElementCreateApplication(pid)
+        // A relaunched Dock gets a new observer; the dead one's source would otherwise stay on the run loop.
+        if let old = axObserver {
+            CFRunLoopRemoveSource(BackgroundWork.missionControlThread.runLoop, AXObserverGetRunLoopSource(old), .commonModes)
+        }
         axObserver = nil
         var created: AXObserver?
         // Fails for a process that is already gone, e.g. a Dock that quit again right after launching.
@@ -29,12 +31,12 @@ class DockEvents {
             return
         }
         axObserver = observer
+        // Captured, not shared: a block still queued from before a Dock relaunch pairs its observer with its own Dock.
+        let dock = AXUIElementCreateApplication(pid)
         for notification in MissionControlState.allCases {
             AXCallScheduler.shared.schedule(key: "sub-dock-\(notification.rawValue)", context: "dock", pid: pid) {
-                if try axUiElement!.subscribeToNotification(observer, notification.rawValue, nil) {
-                    if notification == MissionControlState.showDesktop {
-                        Logger.debug { "Subscribed to Dock" }
-                    }
+                if try dock.subscribeToNotification(observer, notification.rawValue, nil) {
+                    Logger.debug { "Subscribed to Dock \(notification.rawValue)" }
                 }
             }
         }
@@ -64,7 +66,7 @@ class DockEvents {
         guard let dockPid else { return }
         let subscribed = list
         AXCallScheduler.shared.schedule(key: "dock-hover-check", context: "dock", pid: dockPid) {
-            let current = (try? currentList(dockPid)) ?? nil
+            let current = try? currentList(dockPid)
             if let current, let subscribed, CFEqual(current, subscribed) { return }
             DispatchQueue.main.async { subscribeHover() }
         }
@@ -82,7 +84,7 @@ class DockEvents {
             DispatchQueue.main.async { DockPreviews.dockHoverChanged() }
             return
         }
-        Logger.debug { notificationName }
+        Logger.debug { "Dock notification \(name)" }
         guard let state = MissionControlState(rawValue: name) else { return }
         MissionControl.setState(state)
     }

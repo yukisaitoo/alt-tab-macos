@@ -2,11 +2,11 @@ import Cocoa
 import notify
 import ScreenCaptureKit.SCShareableContent
 
-// macOS has some privacy restrictions. The user needs to grant certain permissions, app by app, in System Preferences > Security & Privacy
+// macOS has some privacy restrictions. The user needs to grant certain permissions, app by app, in System Settings > Privacy & Security
 // There is no public API to observe permission changes. tccd posts the Darwin notification `com.apple.tcc.access.changed` right
 // after each write to its database, for any app and service, in both directions (measured on macOS 27: ~30ms after the toggle;
 // zero spontaneous posts while idle). `sandboxd` subscribes to it in its launchd plist, in copies from 2020 already. We re-read both
-// permissions on each post, coalesced while a check waits to start. A timed-out read gets three bounded retries; resolved checks do no background work.
+// permissions on each post, coalesced while a check waits to start. A timed-out read is retried (`PermissionCheckRetrySpecs.md`); resolved checks do no background work.
 // We don't listen to the distributed `com.apple.accessibility.api`: System Settings posts it before tccd writes, see `AccessibilityPermission`.
 class SystemPermissions {
     static var preStartupPermissionsPassed = false
@@ -83,7 +83,9 @@ class SystemPermissions {
                 PermissionsWindow.shared?.close()
                 App.continueAppLaunchAfterPermissionsAreGranted()
             },
-            showWindow: { App.showPermissionsWindow() },
+            // Only when it isn't open: this runs on every tccd post, so mostly while the user is in System Settings
+            // granting a permission, and raising the window there would take focus from the pane.
+            showWindow: { if PermissionsWindow.shared?.isVisible != true { App.showPermissionsWindow() } },
             checkAgain: { checkPermissionsSoon() }
         ).check()
     }
@@ -115,17 +117,25 @@ class SystemPermissions {
         return tccAccessPreflight.map { $0(service as CFString, nil) == 2 }
     }
 
+    static let tccFramework = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY)
+
     private typealias TCCAccessPreflight = @convention(c) (CFString, CFDictionary?) -> Int32
 
     private static let tccAccessPreflight: TCCAccessPreflight? = {
-        guard let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY),
-              let symbol = dlsym(tcc, "TCCAccessPreflight") else { return nil }
+        guard let tcc = tccFramework, let symbol = dlsym(tcc, "TCCAccessPreflight") else { return nil }
         return unsafeBitCast(symbol, to: TCCAccessPreflight.self)
     }()
 }
 
 class AccessibilityPermission {
-    static var status = PermissionStatus.notGranted
+    private static let statusLock = NSLock()
+    private static var storedStatus = PermissionStatus.notGranted
+    /// Written on `permissionsCheckQueue`, read on main. The two permissions are separate reads, so a reader can
+    /// see one check's Accessibility with the previous check's Screen Recording; a later check corrects it.
+    private(set) static var status: PermissionStatus {
+        get { statusLock.lock(); defer { statusLock.unlock() }; return storedStatus }
+        set { statusLock.lock(); storedStatus = newValue; statusLock.unlock() }
+    }
 
     @discardableResult
     static func update() -> PermissionStatus {
@@ -156,8 +166,7 @@ class AccessibilityPermission {
     private typealias TCCAccessCheckAuditToken = @convention(c) (CFString, audit_token_t, CFDictionary?) -> Bool
 
     private static let tccAccessCheckAuditToken: TCCAccessCheckAuditToken? = {
-        guard let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY),
-              let symbol = dlsym(tcc, "TCCAccessCheckAuditToken") else { return nil }
+        guard let tcc = SystemPermissions.tccFramework, let symbol = dlsym(tcc, "TCCAccessCheckAuditToken") else { return nil }
         return unsafeBitCast(symbol, to: TCCAccessCheckAuditToken.self)
     }()
 
@@ -172,7 +181,13 @@ class AccessibilityPermission {
 }
 
 class ScreenRecordingPermission {
-    static var status = PermissionStatus.notGranted
+    private static let statusLock = NSLock()
+    private static var storedStatus = PermissionStatus.notGranted
+    /// Locked like `AccessibilityPermission.status`.
+    private(set) static var status: PermissionStatus {
+        get { statusLock.lock(); defer { statusLock.unlock() }; return storedStatus }
+        set { statusLock.lock(); storedStatus = newValue; statusLock.unlock() }
+    }
 
     @discardableResult
     static func update() -> PermissionStatus? {
@@ -267,13 +282,9 @@ class ScreenRecordingPermission {
     @available(macOS 12.3, *)
     private static func checkWithSCShareableContent() -> Bool? {
         return runWithTimeout { completion in
+            // Its windows don't go into `WindowCaptureScreenshots.cachedSCWindows`: this call isn't cancelled at
+            // the timeout, and a late answer would replace a newer cache outside the discovery generations.
             SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { shareableContent, error in
-                // this callback runs on a GCD queue, not on the thread that called getWithCompletionHandler
-                if #available(macOS 14.0, *), let shareableContent, error == nil {
-                    BackgroundWork.screenshotsQueue.addOperation {
-                        WindowCaptureScreenshots.cachedSCWindows.withLock { $0 = shareableContent.windows }
-                    }
-                }
                 completion(error != nil ? false : (shareableContent != nil))
             }
         }

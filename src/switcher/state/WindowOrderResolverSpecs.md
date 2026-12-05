@@ -2,12 +2,9 @@
 
 ## Summary
 
-`WindowOrderResolver.isOrderedBefore` decides the order windows appear in the switcher. It's the
-comparator behind `Windows.sort`, extracted as a pure kernel: the caller precomputes each window's
-ordering facts once (`OrderWindow` — a window's `WindowState` + its `ApplicationState`) and the kernel
-compares two of them; the sort-mode knobs (`windowlessAtEnd`, `hiddenAtEnd`, `minimizedAtEnd`,
-`sortType`) are labeled parameters with defaults, hoisted once per sort by the caller and captured by the
-comparator closure.
+`WindowOrderResolver.isOrderedBefore` decides the order windows appear in the switcher. It takes two
+`OrderWindow` snapshots (a window's `WindowState` + its `ApplicationState`) plus the sort-mode parameters,
+and returns a strict weak ordering; `Windows.sort` uses it as its comparator.
 
 Decision order:
 1. **Show-at-the-end buckets** → windows whose type is set to "show at the end" (windowless / hidden /
@@ -26,6 +23,7 @@ Decision order:
   tiebreak applies to the alphabetical/space paths.
 - `space`: windows on all spaces sort ahead of space-bound ones; windows with no space index sort after
   indexed ones whatever their names (comparing them alphabetically against indexed windows is not
-  transitive); ties within a space fall back to alphabetical, then `lastFocusOrder`. The all-spaces rule
+  transitive); a held tab with no Space yet (`isSpacelessHold`) sorts as on the current Space, where the
+  filter shows it; ties within a space fall back to alphabetical, then `lastFocusOrder`. The all-spaces rule
   must hold in both argument orders, or the comparator stops being a strict weak ordering.
 - Equal facts → not ordered before each other (strict weak ordering, required by `Array.sort`).

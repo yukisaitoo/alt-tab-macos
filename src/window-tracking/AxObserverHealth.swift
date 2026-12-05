@@ -4,7 +4,7 @@ import CoreGraphics
 /// Correlates an AX destroy with the WindowServer order-out for that same surface. Delivery for one window
 /// says nothing about whether the app will announce its next close, so the exemption is single-use and
 /// scoped by wid rather than becoming a permanent per-process capability.
-struct AxDestroyCorrelation: Equatable {
+struct AxDestroyCorrelation {
     static let horizon: TimeInterval = 2
     private var deliveredAt = [CGWindowID: TimeInterval]()
 
@@ -15,8 +15,7 @@ struct AxDestroyCorrelation: Equatable {
 
     mutating func shouldProbe(_ wid: CGWindowID, at: TimeInterval) -> Bool {
         discardExpired(at)
-        guard deliveredAt.removeValue(forKey: wid) != nil else { return true }
-        return false
+        return deliveredAt.removeValue(forKey: wid) == nil
     }
 
     private mutating func discardExpired(_ at: TimeInterval) {
@@ -32,8 +31,8 @@ enum AxNotificationCapability: CaseIterable, Hashable {
     /// title that changes between two shows is simply stale (`matchSiblings` compares fresh AX tab titles
     /// against model window titles).
     ///
-    /// It is in the core set rather than optional because it REPLACES per-app polling rather than adding to
-    /// it, and because it was measured to register on every app that owns user-facing windows.
+    /// It REPLACES per-app polling rather than adding to it, and was measured to register on every app that
+    /// owns user-facing windows.
     case titleChanged
     /// **The app naming its own new window.** The WindowServer's 811 is always first (measured 11/11 on real
     /// apps, by 36-597ms), so 811 remains the primary discovery trigger. AX creation carries what 811 cannot:
@@ -100,6 +99,11 @@ struct AxProcessObserverHealth: Equatable {
     /// consecutive `cannotComplete` per capability: one capability's success never resets another's tier
     var cannotCompleteTier = [AxNotificationCapability: Int]()
     var observerCreationFailures = 0
+    /// Rebuilds since a notification last subscribed. Past the first, a rebuild waits on the sparse schedule.
+    var rebuildsWithoutAnswer = 0
+    /// Some notification has been subscribed for this process, under any observer generation. A rebuild keeps
+    /// it, so only the process's first answer owes the registry's rescan.
+    var hasAnswered = false
 
     init(process: ProcessGeneration) {
         self.process = process
@@ -111,7 +115,7 @@ struct AxProcessObserverHealth: Equatable {
     }
 }
 
-struct AxObserverHealthState: Equatable {
+struct AxObserverHealthState {
     var entries = [Int32: AxProcessObserverHealth]()
 
     func entry(for process: ProcessGeneration) -> AxProcessObserverHealth? {
@@ -128,7 +132,7 @@ struct AxObserverHealthState: Equatable {
     }
 }
 
-struct AxObserverRetryPolicy: Equatable {
+struct AxObserverRetryPolicy {
     let shortRetryLimit: Int
     let initialRetryDelay: UInt64
     let maximumRetryDelay: UInt64
@@ -143,7 +147,7 @@ struct AxObserverRetryPolicy: Equatable {
                                 sparseCooldown: 30_000_000_000)
 }
 
-enum AxObserverHealthInput: Equatable {
+enum AxObserverHealthInput {
     case processStarted(ProcessGeneration)
     case beginObserverCreation(ProcessGeneration, at: MonotonicTimestamp)
     case observerCreationResult(ProcessGeneration, observerGeneration: UInt64, succeeded: Bool,
@@ -170,6 +174,8 @@ enum AxObserverHealthDecision: Equatable {
     case capabilityUnsupported
     case retryScheduled(at: MonotonicTimestamp)
     case observerRebuildRequired(observerGeneration: UInt64)
+    /// the observer is released now and created again once the cooldown ends (`beginObserverCreation`)
+    case observerRebuildDeferred(until: MonotonicTimestamp)
     case callbackAccepted
     case recoveryStarted
     case tornDown
@@ -251,6 +257,8 @@ enum AxObserverHealth {
         switch error {
         case nil:
             entry.notifications[capability] = .subscribed
+            entry.hasAnswered = true
+            entry.rebuildsWithoutAnswer = 0
             entry.cannotCompleteTier[capability] = nil
             state.entries[process.pid] = entry
             return .capabilitySubscribed
@@ -263,12 +271,12 @@ enum AxObserverHealth {
             entry.cannotCompleteTier[capability] = tier
             let delay = tier > policy.shortRetryLimit
                 ? sparseDelay(tier - policy.shortRetryLimit, policy)
-                : exponentialDelay(tier, policy)
+                : doubling(tier, from: policy.initialRetryDelay, cap: policy.maximumRetryDelay)
             return cooldown(&state, entry, capability, adding(delay, to: time))
         case .failure:
             return cooldown(&state, entry, capability, adding(policy.sparseCooldown, to: time))
         case .invalidObserver:
-            return rebuild(&state, entry)
+            return rebuild(&state, entry, time, policy)
         }
     }
 
@@ -282,25 +290,40 @@ enum AxObserverHealth {
     }
 
     /// Advancing the generation is what makes callbacks and results from the old observer recognisably stale.
-    /// Known-unsupported capabilities stay unsupported.
-    private static func rebuild(_ state: inout AxObserverHealthState,
-                                _ entry: AxProcessObserverHealth) -> AxObserverHealthDecision {
+    /// Known-unsupported capabilities stay unsupported, and each capability keeps its `cannotComplete` tier: the
+    /// app is as busy as it was, so a wedged notification doesn't restart at the shortest backoff.
+    ///
+    /// Only the first rebuild since a notification last subscribed is immediate. An app that answers every
+    /// new observer with an invalid element while `AXObserverCreate` keeps succeeding would otherwise be
+    /// rebuilt and re-subscribed as fast as its answers return, so later rebuilds wait on the sparse schedule.
+    private static func rebuild(_ state: inout AxObserverHealthState, _ entry: AxProcessObserverHealth,
+                                _ time: MonotonicTimestamp,
+                                _ policy: AxObserverRetryPolicy) -> AxObserverHealthDecision {
         var entry = entry
         entry.observerGeneration &+= 1
-        entry.observer = .creating
-        entry.cannotCompleteTier.removeAll()
+        entry.rebuildsWithoutAnswer += 1
         for capability in AxNotificationCapability.allCases where entry.notifications[capability] != .unsupported {
             entry.notifications[capability] = .unattempted
         }
+        guard entry.rebuildsWithoutAnswer > 1 else {
+            entry.observer = .creating
+            state.entries[entry.process.pid] = entry
+            return .observerRebuildRequired(observerGeneration: entry.observerGeneration)
+        }
+        let retry = adding(sparseDelay(entry.rebuildsWithoutAnswer - 1, policy), to: time)
+        entry.observer = .cooldown(until: retry)
         state.entries[entry.process.pid] = entry
-        return .observerRebuildRequired(observerGeneration: entry.observerGeneration)
+        return .observerRebuildDeferred(until: retry)
     }
 
     private static func callback(_ state: inout AxObserverHealthState, _ process: ProcessGeneration,
                                  _ generation: UInt64,
                                  _ capability: AxNotificationCapability) -> AxObserverHealthDecision {
+        // `.subscribing` too: a delivery carrying this generation proves its registration already succeeded,
+        // and it can reach the observer thread before the result does.
         guard let entry = state.entry(for: process), entry.observerGeneration == generation,
-              entry.notifications[capability] == .subscribed else { return .ignored }
+              entry.notifications[capability] == .subscribed || entry.notifications[capability] == .subscribing
+        else { return .ignored }
         return .callbackAccepted
     }
 
@@ -325,16 +348,20 @@ enum AxObserverHealth {
         return .tornDown
     }
 
-    /// `tier` counts from 1 at the first sparse failure: 1s, 2s, 4s … up to the cooldown, and there forever.
+    /// `tier` counts from 1 at the first sparse failure.
     private static func sparseDelay(_ tier: Int, _ policy: AxObserverRetryPolicy) -> UInt64 {
-        var delay = min(policy.initialSparseDelay, policy.sparseCooldown)
-        for _ in 1 ..< max(tier, 1) { delay = min(policy.sparseCooldown, adding(delay, to: delay)) }
-        return delay
+        doubling(tier, from: policy.initialSparseDelay, cap: policy.sparseCooldown)
     }
 
-    private static func exponentialDelay(_ attempt: Int, _ policy: AxObserverRetryPolicy) -> UInt64 {
-        var delay = min(policy.initialRetryDelay, policy.maximumRetryDelay)
-        for _ in 1 ..< max(attempt, 1) { delay = min(policy.maximumRetryDelay, adding(delay, to: delay)) }
+    /// `step` counts from 1: `initial`, doubling each step up to `cap`, and there forever. Stops doubling at
+    /// the cap, so a long-wedged app's growing tier costs nothing.
+    private static func doubling(_ step: Int, from initial: UInt64, cap: UInt64) -> UInt64 {
+        var delay = min(initial, cap)
+        var remaining = step - 1
+        while remaining > 0 && delay < cap {
+            delay = min(cap, adding(delay, to: delay))
+            remaining -= 1
+        }
         return delay
     }
 

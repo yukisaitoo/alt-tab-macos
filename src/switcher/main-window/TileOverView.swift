@@ -4,9 +4,7 @@ import Cocoa
 /// draws at rest (`TileView`), so hovering only adds the symbols.
 class TileOverView: FlippedView {
     static let buttonTypes: [TrafficLightButtonType] = [.close, .miniaturize, .fullscreen]
-    let windowControlButtons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
-                                TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
-                                TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))]
+    let windowControlButtons = TileOverView.buttonTypes.map { TrafficLightButton($0, TileOverView.tooltip($0)) }
     var isShowingWindowControls = false
     weak var scrollView: ScrollView?
     var previousTarget: TileView?
@@ -16,6 +14,14 @@ class TileOverView: FlippedView {
     @objc func _windowChangedKeyState() {}
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _layoutSubtreeWithOldSize(_ oldSize: NSSize) {}
+
+    private static func tooltip(_ type: TrafficLightButtonType) -> String {
+        switch type {
+            case .close: return NSLocalizedString("Close window", comment: "")
+            case .miniaturize: return NSLocalizedString("Minimize/Deminimize window", comment: "")
+            case .fullscreen: return NSLocalizedString("Fullscreen/Defullscreen window", comment: "")
+        }
+    }
 
     convenience init() {
         self.init(frame: .zero)
@@ -27,15 +33,10 @@ class TileOverView: FlippedView {
         }
     }
 
+    /// `point` is in the superview's coordinates, as AppKit passes it to `hitTest`.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        for button in windowControlButtons {
-            guard !button.isHidden else { continue }
-            let buttonPoint = button.convert(point, from: self)
-            if button.bounds.contains(buttonPoint) {
-                return button.hitTest(button.convert(point, from: self))
-            }
-        }
-        return nil
+        let location = convert(point, from: superview)
+        return windowControlButtons.first { !$0.isHidden && $0.bounds.contains($0.convert(location, from: self)) }
     }
 
     // MARK: - Mouse hover management
@@ -71,16 +72,7 @@ class TileOverView: FlippedView {
     }
 
     private func updateButtonHover(_ location: NSPoint) {
-        var newHoveredButton: TrafficLightButton?
-        if isShowingWindowControls {
-            for button in windowControlButtons where !button.isHidden {
-                let buttonPoint = button.convert(location, from: self)
-                if button.bounds.contains(buttonPoint) {
-                    newHoveredButton = button
-                    break
-                }
-            }
-        }
+        let newHoveredButton = findButton(location)
         guard newHoveredButton !== previousHoveredButton else { return }
         if let old = previousHoveredButton {
             old.isMouseOver = false
@@ -93,11 +85,14 @@ class TileOverView: FlippedView {
         previousHoveredButton = newHoveredButton
     }
 
+    /// Each tile is grown over the 1pt gap that follows it (`Appearance.interCellPadding`: right and below in LTR,
+    /// left and below in RTL), so a pointer in the gap still hovers a tile.
     func findTarget(_ location: NSPoint) -> TileView? {
         guard let documentView = superview else { return nil }
+        let leadingGrowth: CGFloat = App.shared.userInterfaceLayoutDirection == .leftToRight ? 0 : 1
         for case let view as TileView in documentView.subviews {
             let frame = view.frame
-            let expandedFrame = CGRect(x: frame.minX - (App.shared.userInterfaceLayoutDirection == .leftToRight ? 0 : 1), y: frame.minY, width: frame.width + 1, height: frame.height + 1)
+            let expandedFrame = CGRect(x: frame.minX - leadingGrowth, y: frame.minY, width: frame.width + 1, height: frame.height + 1)
             if expandedFrame.contains(location) {
                 return view
             }
@@ -127,7 +122,7 @@ class TileOverView: FlippedView {
                 button.isHidden = origin == nil
                 button.needsDisplay = true
             }
-            if let origin { assignIfDifferent(&button.frame.origin, origin) }
+            if let origin { assignIfDifferent(button, \.frame.origin, origin) }
         }
     }
 

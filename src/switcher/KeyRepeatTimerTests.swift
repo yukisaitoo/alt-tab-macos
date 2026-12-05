@@ -30,7 +30,7 @@ final class KeyRepeatTimerTests: XCTestCase {
         XCTAssertTrue(shouldApply(now: 100, armedAt: 99.6, panelShownAt: 100 - initialDelay))
     }
 
-    // MARK: B. Neither anchor known — arm-relative fallback
+    // MARK: B. panelShownAt unknown — arm-relative fallback
 
     /// never visible, armed 0.5s ago, initialDelay 0.4s → skips. The queued-burst case: repeats due at
     /// ~arm+initialDelay are suppressed while the panel still isn't up. Fallback opens at initialDelay + 1s.
@@ -72,6 +72,7 @@ final class KeyRepeatTimerTests: XCTestCase {
     }
 
     // MARK: D. When the repeat stops
+    // These pin `shouldStop`'s contract only; how `KeyRepeatTimer.handleEvent` gathers its inputs is not tested.
 
     /// **#6075.** Carbon's hotkey-released event never arrived, so the shortcut still read `.down` and one tap
     /// walked the selection to the last tile. The key read as physically up stops the repeat anyway.

@@ -13,31 +13,24 @@ class DockBadgeView: NSView {
         static let maxDigits = 4
     }
 
-    private struct BadgeMetrics {
-        let containerHeight: CGFloat
-        let textHeight: CGFloat
-    }
-
     static func badgeBaseSize(forIconSize iconSize: CGFloat) -> CGFloat {
         max((iconSize * BadgeSizing.containerFromIconRatio).rounded(), BadgeSizing.minContainerHeight)
     }
 
     let badgeSize: CGFloat
-    private let fillColor: NSColor
-    private let textColor: NSColor
+    private let fillColor = NSColor(srgbRed: 1, green: 0.25, blue: 0.2, alpha: 0.9)
+    private let textColor = NSColor.white
     private let badgeFont: NSFont
     private let containerHeight: CGFloat
     private let horizontalPadding: CGFloat
-    private(set) var text = ""
+    private var text = ""
     private var attributedText: NSAttributedString
     private var textSize: NSSize
+    /// "8888": every count up to `maxDigits` fits it, so a changing count never moves the badge.
+    private var widestDigitsWidth = CGFloat(0)
 
-    init(badgeSize: CGFloat,
-         fillColor: NSColor = NSColor(srgbRed: 1, green: 0.25, blue: 0.2, alpha: 0.9),
-         textColor: NSColor = .white) {
+    init(badgeSize: CGFloat) {
         self.badgeSize = badgeSize
-        self.fillColor = fillColor
-        self.textColor = textColor
         let metrics = Self.badgeMetrics(badgeSize)
         containerHeight = metrics.containerHeight
         horizontalPadding = Self.horizontalPadding(metrics.containerHeight)
@@ -47,23 +40,23 @@ class DockBadgeView: NSView {
         textSize = attributedText.size()
         super.init(frame: .zero)
         let widest = String(repeating: "8", count: BadgeSizing.maxDigits)
-        frame.size = frameSize(textWidth: NSAttributedString(string: widest, attributes: [.font: badgeFont]).size().width)
+        widestDigitsWidth = NSAttributedString(string: widest, attributes: [.font: badgeFont]).size().width
+        frame.size = frameSize(textWidth: widestDigitsWidth)
     }
 
     required init?(coder: NSCoder) {
         fatalError("Class only supports programmatic initialization")
     }
 
-    override var isOpaque: Bool { false }
-    override var intrinsicContentSize: NSSize { frame.size }
-
-    /// A label longer than `maxDigits` shows as an empty badge.
+    /// A label longer than `maxDigits` shows as an empty badge. One wider than "8888" ("WWWW", emoji) widens
+    /// the frame, which the caller re-anchors.
     func setText(_ newText: String) {
         let newText = newText.count <= BadgeSizing.maxDigits ? newText : ""
         guard newText != text else { return }
         text = newText
         attributedText = NSAttributedString(string: newText, attributes: [.font: badgeFont, .foregroundColor: textColor])
         textSize = attributedText.size()
+        frame.size = frameSize(textWidth: max(textSize.width, widestDigitsWidth))
         needsDisplay = true
     }
 
@@ -84,11 +77,11 @@ class DockBadgeView: NSView {
         max(BadgeSizing.minHorizontalPadding, (height * BadgeSizing.horizontalPaddingRatio).rounded())
     }
 
-    private static func badgeMetrics(_ size: CGFloat) -> BadgeMetrics {
+    /// `badgeBaseSize` already floors the size, but `init` takes any value, so the floor is applied here too.
+    private static func badgeMetrics(_ size: CGFloat) -> (containerHeight: CGFloat, textHeight: CGFloat) {
         let rawContainerHeight = max(BadgeSizing.minContainerHeight, size.rounded())
         let textHeight = min(max((rawContainerHeight * BadgeSizing.textFromContainerRatio).rounded(), BadgeSizing.minTextHeight), BadgeSizing.maxTextHeight)
         let compactContainerHeight = (textHeight / BadgeSizing.textFromContainerRatio).rounded(.up)
-        let containerHeight = max(BadgeSizing.minContainerHeight, min(rawContainerHeight, compactContainerHeight))
-        return BadgeMetrics(containerHeight: containerHeight, textHeight: textHeight)
+        return (min(rawContainerHeight, compactContainerHeight), textHeight)
     }
 }

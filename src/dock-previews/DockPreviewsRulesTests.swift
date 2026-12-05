@@ -1,13 +1,13 @@
 import XCTest
 
 /// Documents Dock hover previews' geometry and decisions by pinning `DockPreviewsRules`.
-/// Groups: A coordinates · B Dock edge · C pointer on an icon · D keeping the panel open · E read outcome · F dismissed app
+/// Groups: A coordinates · B Dock edge · C pointer on an icon · D keeping the panel open · E read outcome
 final class DockPreviewsRulesTests: XCTestCase {
     private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     private let leftIcon = CGRect(x: 4, y: 400, width: 40, height: 40)
     private let leftPanel = CGRect(x: 52, y: 300, width: 300, height: 240)
 
-    private func outcome(hovered: pid_t? = 1, onItem: Bool = true, mouseDownAge: Double = 10, waited: Double = 0.2,
+    private func outcome(hovered: pid_t = 1, onItem: Bool = true, mouseDownAge: Double = 10, waited: Double = 0.2,
                          buttonHeld: Bool = false, dismissed: pid_t? = nil, shown: pid_t? = nil) -> DockPreviewsRules.Outcome {
         DockPreviewsRules.outcome(hoveredPid: hovered, pointerOnItem: onItem, mouseDownAge: mouseDownAge, waited: waited,
             buttonHeld: buttonHeld, dismissedPid: dismissed, shownPid: shown)
@@ -85,10 +85,6 @@ final class DockPreviewsRulesTests: XCTestCase {
         XCTAssertEqual(outcome(), .show)
     }
 
-    func testNothingHoveredIsIgnored() {
-        XCTAssertEqual(outcome(hovered: nil), .ignore)
-    }
-
     func testStaleReadIsIgnored() {
         XCTAssertEqual(outcome(onItem: false), .ignore)
     }
@@ -111,13 +107,5 @@ final class DockPreviewsRulesTests: XCTestCase {
 
     func testHeldButtonDismisses() {
         XCTAssertEqual(outcome(buttonHeld: true), .dismiss)
-    }
-
-    // MARK: - F. Dismissed app
-
-    func testDismissedAppIsKeptWhileThePointerStaysOnItsIcon() {
-        let dismissed = DockPreviewsRules.Hover(pid: 1, icon: leftIcon)
-        XCTAssertTrue(DockPreviewsRules.keepsDismissed(dismissed, pointer: CGPoint(x: 20, y: 420)))
-        XCTAssertFalse(DockPreviewsRules.keepsDismissed(dismissed, pointer: CGPoint(x: 20, y: 300)))
     }
 }

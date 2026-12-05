@@ -3,10 +3,9 @@ import Cocoa
 class ExceptionEditorView: NSView {
     private var entry: ExceptionEntry = ExceptionEntry(bundleIdentifier: "", hide: .none, ignore: .none, windowTitleContains: nil)
     private var onChange: ((ExceptionEntry) -> Void)?
-    /// Last bundle ID for which the header (icon + name) has been fully resolved. Used to avoid
-    /// the placeholder-then-fetch flash when binding to a different entry that happens to share
-    /// the same bundle ID, or when refreshing for non-bundle-id edits.
-    private var resolvedHeaderBundleId: String?
+    /// The Bundle ID field's finished edit goes to the list, which checks it against the other entries and answers
+    /// with `revertBundleId`, `acceptBundleId` or a new selection.
+    private var onBundleIdEdit: ((String) -> Void)?
 
     private let outerStack = NSStackView()
     private let headerIconView = NSImageView()
@@ -14,8 +13,8 @@ class ExceptionEditorView: NSView {
     private let bundleIdField = NSTextField(string: "")
     private let hideDropdown = PopupButtonLikeSystemSettings()
     private let ignoreDropdown = PopupButtonLikeSystemSettings()
-    private var patternsRow: NSView?
-    private var patternsListStack = NSStackView()
+    private lazy var patternsRow = makePatternsRow()
+    private let patternsListStack = NSStackView()
 
     init() {
         super.init(frame: .zero)
@@ -27,9 +26,10 @@ class ExceptionEditorView: NSView {
         fatalError("Class only supports programmatic initialization")
     }
 
-    func bind(to entry: ExceptionEntry, onChange: @escaping (ExceptionEntry) -> Void) {
+    func bind(to entry: ExceptionEntry, onChange: @escaping (ExceptionEntry) -> Void, onBundleIdEdit: @escaping (String) -> Void) {
         self.entry = entry
         self.onChange = onChange
+        self.onBundleIdEdit = onBundleIdEdit
         outerStack.isHidden = false
         refreshFromEntry()
     }
@@ -43,13 +43,10 @@ class ExceptionEditorView: NSView {
         outerStack.alignment = .leading
         outerStack.spacing = 18
         outerStack.translatesAutoresizingMaskIntoConstraints = false
-
         let header = makeHeader()
         let group = makeBehaviorGroup()
-
         outerStack.addArrangedSubview(header)
         outerStack.addArrangedSubview(group)
-
         addSubview(outerStack)
         NSLayoutConstraint.activate([
             outerStack.topAnchor.constraint(equalTo: topAnchor),
@@ -67,10 +64,8 @@ class ExceptionEditorView: NSView {
         headerIconView.imageScaling = .scaleProportionallyUpOrDown
         headerIconView.widthAnchor.constraint(equalToConstant: 56).isActive = true
         headerIconView.heightAnchor.constraint(equalToConstant: 56).isActive = true
-
         headerNameLabel.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         headerNameLabel.lineBreakMode = .byTruncatingTail
-
         let row = NSStackView(views: [headerIconView, headerNameLabel])
         row.orientation = .horizontal
         row.alignment = .centerY
@@ -85,23 +80,18 @@ class ExceptionEditorView: NSView {
         rows.spacing = 0
         rows.distribution = .fill
         rows.translatesAutoresizingMaskIntoConstraints = false
-
         let bundleRow = makeBundleIdRow()
         let hideRow = makeHideRow()
-        let patternsRow = makePatternsRow()
+        let patternsRow = self.patternsRow
         let ignoreRow = makeIgnoreRow()
-        self.patternsRow = patternsRow
-
         addToGroup(rows, view: bundleRow, addSeparator: false)
         addToGroup(rows, view: hideRow, addSeparator: true)
         rows.addArrangedSubview(patternsRow)
         patternsRow.leadingAnchor.constraint(equalTo: rows.leadingAnchor).isActive = true
         patternsRow.trailingAnchor.constraint(equalTo: rows.trailingAnchor).isActive = true
         addToGroup(rows, view: ignoreRow, addSeparator: true)
-
         // The card is a background sibling (not the rows' container) so the stack drives its size.
         let card = TableGroupView.makeCard()
-
         let group = NSView()
         group.translatesAutoresizingMaskIntoConstraints = false
         group.addSubview(card)
@@ -131,11 +121,9 @@ class ExceptionEditorView: NSView {
         view.trailingAnchor.constraint(equalTo: group.trailingAnchor).isActive = true
     }
 
+    /// NSBox's native separator adapts to Dark/Light by itself.
     private func makeSeparator() -> NSView {
-        // NSBox's native separator adapts to Dark/Light by itself (same as `sidebarSeparatorView()`).
-        let sep = NSBox()
-        sep.boxType = .separator
-        sep.translatesAutoresizingMaskIntoConstraints = false
+        let sep = sidebarSeparatorView()
         sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
         return sep
     }
@@ -155,10 +143,7 @@ class ExceptionEditorView: NSView {
     private func makeHideRow() -> NSView {
         let label = makeRowLabel(NSLocalizedString("Hide windows", comment: ""))
         hideDropdown.translatesAutoresizingMaskIntoConstraints = false
-        hideDropdown.removeAllItems()
-        hideDropdown.addItems(withTitles: ExceptionHidePreference.allCases.map { c -> String in
-            c == .none ? NSLocalizedString("Don't hide", comment: "") : c.localizedString
-        })
+        hideDropdown.addItems(withTitles: ExceptionHidePreference.allCases.map { $0.localizedString })
         hideDropdown.target = self
         hideDropdown.action = #selector(hideChanged(_:))
         return makeRow(label: label, control: hideDropdown)
@@ -167,27 +152,22 @@ class ExceptionEditorView: NSView {
     private func makeIgnoreRow() -> NSView {
         let label = makeRowLabel(NSLocalizedString("Ignore shortcuts", comment: ""))
         ignoreDropdown.translatesAutoresizingMaskIntoConstraints = false
-        ignoreDropdown.removeAllItems()
-        ignoreDropdown.addItems(withTitles: ExceptionIgnorePreference.allCases.map { c -> String in
-            c == .none ? NSLocalizedString("Never", comment: "") : c.localizedString
-        })
+        ignoreDropdown.addItems(withTitles: ExceptionIgnorePreference.allCases.map { $0.localizedString })
         ignoreDropdown.target = self
         ignoreDropdown.action = #selector(ignoreChanged(_:))
         return makeRow(label: label, control: ignoreDropdown)
     }
 
-    private func makePatternsRow() -> NSView {
+    private func makePatternsRow() -> NSStackView {
         patternsListStack.orientation = .vertical
         patternsListStack.alignment = .leading
         patternsListStack.spacing = 4
         patternsListStack.translatesAutoresizingMaskIntoConstraints = false
-
         let addButton = NSButton(title: NSLocalizedString("Add a pattern", comment: ""), target: self, action: #selector(addPatternTapped))
         addButton.bezelStyle = .recessed
         addButton.translatesAutoresizingMaskIntoConstraints = false
         addButton.image = NSImage.fromSymbol(.plus, pointSize: 11)
         addButton.imagePosition = .imageLeading
-
         let column = NSStackView(views: [patternsListStack, addButton])
         column.orientation = .vertical
         column.alignment = .leading
@@ -210,14 +190,13 @@ class ExceptionEditorView: NSView {
         }
     }
 
-    private func makePatternFieldRow(initial: String) -> NSView {
+    private func makePatternFieldRow(initial: String) -> NSStackView {
         let field = NSTextField(string: initial)
         field.translatesAutoresizingMaskIntoConstraints = false
         field.placeholderString = NSLocalizedString("e.g. Debug", comment: "")
         field.delegate = self
         field.usesSingleLineMode = true
         field.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
-
         let removeButton = NSButton()
         removeButton.translatesAutoresizingMaskIntoConstraints = false
         removeButton.bezelStyle = .circular
@@ -229,7 +208,6 @@ class ExceptionEditorView: NSView {
         removeButton.action = #selector(removePatternTapped(_:))
         removeButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
         removeButton.heightAnchor.constraint(equalToConstant: 18).isActive = true
-
         let row = NSStackView(views: [field, removeButton])
         row.orientation = .horizontal
         row.alignment = .centerY
@@ -271,82 +249,59 @@ class ExceptionEditorView: NSView {
     private func refreshFromEntry() {
         let bundleId = entry.bundleIdentifier
         bundleIdField.stringValue = bundleId
-        let hideIndex = entry.hide.index
-        if hideIndex >= 0, hideIndex < hideDropdown.numberOfItems {
-            hideDropdown.selectItem(at: hideIndex)
-        }
-        let ignoreIndex = entry.ignore.index
-        if ignoreIndex >= 0, ignoreIndex < ignoreDropdown.numberOfItems {
-            ignoreDropdown.selectItem(at: ignoreIndex)
-        }
+        // the menus list every case in order (`makeHideRow`, `makeIgnoreRow`)
+        hideDropdown.selectItem(at: entry.hide.index)
+        ignoreDropdown.selectItem(at: entry.ignore.index)
         rebuildPatternsList()
         updatePatternsVisibility()
-        // Header icon/name only refresh if bundle ID actually changed since last resolution.
-        if resolvedHeaderBundleId != bundleId {
-            headerIconView.image = AppDisplayInfo.genericIcon
-            headerNameLabel.stringValue = bundleId
-            resolveHeaderAsync(for: bundleId)
-        }
+    }
+
+    /// The app's name and icon from `ExceptionsTab`'s cache, or the bundle ID and the generic icon until it resolves
+    /// them. A late answer for another entry is ignored.
+    func showHeader(_ bundleId: String, _ info: AppDisplayInfo?) {
+        guard bundleId == entry.bundleIdentifier else { return }
+        headerIconView.image = info?.icon ?? AppDisplayInfo.genericIcon
+        headerNameLabel.stringValue = info?.name ?? bundleId
     }
 
     @objc private func bundleIdChanged(_ sender: NSTextField) {
-        let newBundleId = sender.stringValue
-        entry.bundleIdentifier = newBundleId
-        emitChange()
-        if resolvedHeaderBundleId != newBundleId {
-            headerNameLabel.stringValue = newBundleId
-            headerIconView.image = AppDisplayInfo.genericIcon
-            resolveHeaderAsync(for: newBundleId)
-        }
+        onBundleIdEdit?(sender.stringValue)
     }
 
-    private func resolveHeaderAsync(for bundleId: String) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let info = AppDisplayInfo.resolve(bundleId: bundleId)
-            DispatchQueue.main.async {
-                guard let self, self.entry.bundleIdentifier == bundleId else { return }
-                self.headerIconView.image = info.icon
-                self.headerNameLabel.stringValue = info.name
-                self.resolvedHeaderBundleId = bundleId
-            }
-        }
+    func revertBundleId() {
+        bundleIdField.stringValue = entry.bundleIdentifier
+    }
+
+    func acceptBundleId(_ newBundleId: String) {
+        if bundleIdField.stringValue != newBundleId { bundleIdField.stringValue = newBundleId }
+        guard newBundleId != entry.bundleIdentifier else { return }
+        entry.bundleIdentifier = newBundleId
+        emitChange()
     }
 
     @objc private func hideChanged(_ sender: NSPopUpButton) {
-        let i = sender.indexOfSelectedItem
-        if i >= 0 && i < ExceptionHidePreference.allCases.count {
-            entry.hide = ExceptionHidePreference.allCases[i]
-            updatePatternsVisibility()
-            emitChange()
-        }
+        entry.hide = ExceptionHidePreference.allCases[sender.indexOfSelectedItem]
+        updatePatternsVisibility()
+        emitChange()
     }
 
     @objc private func ignoreChanged(_ sender: NSPopUpButton) {
-        let i = sender.indexOfSelectedItem
-        if i >= 0 && i < ExceptionIgnorePreference.allCases.count {
-            entry.ignore = ExceptionIgnorePreference.allCases[i]
-            emitChange()
-        }
+        entry.ignore = ExceptionIgnorePreference.allCases[sender.indexOfSelectedItem]
+        emitChange()
     }
 
     @objc private func addPatternTapped() {
         let row = makePatternFieldRow(initial: "")
         patternsListStack.addArrangedSubview(row)
-        if let stack = row as? NSStackView, let field = stack.arrangedSubviews.first as? NSTextField {
+        if let field = row.arrangedSubviews.first as? NSTextField {
             field.window?.makeFirstResponder(field)
         }
         commitPatterns()
     }
 
     @objc private func removePatternTapped(_ sender: NSButton) {
-        var view: NSView? = sender
-        while let v = view, !(v is NSStackView && v.superview === patternsListStack) {
-            view = v.superview
-        }
-        if let row = view {
-            patternsListStack.removeArrangedSubview(row)
-            row.removeFromSuperview()
-        }
+        // the button sits in its row (`makePatternFieldRow`), an arranged subview of `patternsListStack`
+        sender.superview?.removeFromSuperview()
         if patternsListStack.arrangedSubviews.isEmpty {
             patternsListStack.addArrangedSubview(makePatternFieldRow(initial: ""))
         }
@@ -359,13 +314,16 @@ class ExceptionEditorView: NSView {
             let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             return value.isEmpty ? nil : value
         }
-        entry.windowTitleContains = patterns.isEmpty ? nil : patterns
+        let newPatterns = patterns.isEmpty ? nil : patterns
+        // leaving a field, or adding an empty row, changes nothing worth saving
+        guard newPatterns != entry.windowTitleContains else { return }
+        entry.windowTitleContains = newPatterns
         emitChange()
     }
 
     private func updatePatternsVisibility() {
         let show = entry.hide == .windowTitleContains
-        patternsRow?.isHidden = !show
+        patternsRow.isHidden = !show
     }
 
     private func emitChange() {
@@ -376,8 +334,9 @@ class ExceptionEditorView: NSView {
 extension ExceptionEditorView: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
-        // Only pattern fields use this delegate; bundle ID field uses target/action.
-        if field !== bundleIdField, isPatternField(field) {
+        // Only pattern fields have this delegate. The walk up to `patternsListStack` skips one that
+        // `rebuildPatternsList` has already removed.
+        if isPatternField(field) {
             commitPatterns()
         }
     }

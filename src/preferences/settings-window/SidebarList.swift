@@ -1,5 +1,8 @@
 import Cocoa
 
+/// The separator between the Exceptions page's list and its editor.
+let sidebarSeparatorWidth = CGFloat(1)
+
 func sidebarSeparatorView() -> NSBox {
     let separator = NSBox()
     separator.boxType = .separator
@@ -8,22 +11,22 @@ func sidebarSeparatorView() -> NSBox {
 }
 
 /// Builds the [sidebar | 1px separator | editor] horizontal chassis of the Exceptions page. Callers are responsible for pinning a fixed width on `sidebar` and `editor`.
-/// Sidebar and editor heights are tied (`sidebar.height == editor.height`), and the content is
+/// Sidebar, separator and editor heights are tied, and the content is
 /// pinned to all four edges of the returned `SidebarListContainer`.
-func makeSidebarEditorContainer(sidebar: NSView, editor: NSView, minHeight: CGFloat? = nil) -> SidebarListContainer {
+func makeSidebarEditorContainer(sidebar: NSView, editor: NSView, minHeight: CGFloat) -> SidebarListContainer {
     let separator = sidebarSeparatorView()
-    separator.widthAnchor.constraint(equalToConstant: 1).isActive = true
+    separator.widthAnchor.constraint(equalToConstant: sidebarSeparatorWidth).isActive = true
     let content = NSStackView(views: [sidebar, separator, editor])
     content.orientation = .horizontal
     content.alignment = .top
     content.spacing = 0
     content.translatesAutoresizingMaskIntoConstraints = false
     sidebar.heightAnchor.constraint(equalTo: editor.heightAnchor).isActive = true
+    // a vertical separator box is otherwise only a few points tall under `.top` alignment
+    separator.heightAnchor.constraint(equalTo: sidebar.heightAnchor).isActive = true
     let container = SidebarListContainer()
     container.widthAnchor.constraint(equalToConstant: SettingsWindow.contentWidth).isActive = true
-    if let minHeight {
-        container.heightAnchor.constraint(greaterThanOrEqualToConstant: minHeight).isActive = true
-    }
+    container.heightAnchor.constraint(greaterThanOrEqualToConstant: minHeight).isActive = true
     container.addSubview(content)
     NSLayoutConstraint.activate([
         content.topAnchor.constraint(equalTo: container.topAnchor),

@@ -11,4 +11,11 @@
 # Wired up by .gitattributes (*.pdf diff=pdf) plus a one-time, per-clone:
 #   git config diff.pdf.textconv scripts/assets/pdf_textconv.sh
 # It is per-clone because git will not let a repo ship code that it then executes.
-exec qpdf --qdf --decode-level=all --object-streams=disable --no-original-object-ids "$1" - 2>/dev/null
+#
+# qpdf exits 3 when it repaired the file with warnings and still wrote all of it, which git would take as a
+# failed textconv and abort the diff. Its stderr is left alone: git shows it, so a warning or a real error
+# (exit 2) explains itself.
+qpdf --qdf --decode-level=all --object-streams=disable --no-original-object-ids "$1" -
+status=$?
+[ "$status" -eq 3 ] && exit 0
+exit "$status"

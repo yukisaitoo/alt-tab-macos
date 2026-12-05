@@ -97,7 +97,8 @@ enum DockPreviews {
     private static func hoverRead(_ item: DockItem?, _ generation: Int) {
         let waited = hoverStart.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
         if generation == hoverGeneration { hoverStart = nil }
-        guard let item, let application = application(for: item) else { return }
+        // previews can be turned off while the read is in flight
+        guard Preferences.dockPreviews, let item, let application = application(for: item) else { return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let hover = DockPreviewsRules.Hover(pid: application.pid,
             icon: DockPreviewsRules.cocoaRect(axFrame: item.axFrame, primaryScreenHeight: primaryHeight))
@@ -119,6 +120,8 @@ enum DockPreviews {
     private static func show(_ application: Application, _ hover: DockPreviewsRules.Hover, _ listFrame: CGRect) {
         guard let screen = NSScreen.withMouse() ?? NSScreen.main else { return }
         let edge = DockPreviewsRules.dockEdge(listFrame: listFrame, screen: screen.frame)
+        // a windowless app hides the panel through `panelDidHide`, which must not dismiss the app shown before it
+        if shown?.pid != hover.pid { shown = nil }
         AppWindowsPanel.show(application, anchor: .dockItem(item: hover.icon, edge: edge, gap: DockPreviewsRules.gap, screen: screen.visibleFrame))
         // `show` refuses while the switcher is open, and lists nothing for an app with no window
         guard AppWindowsPanel.visiblePid == hover.pid else { return }
@@ -129,17 +132,18 @@ enum DockPreviews {
     }
 
     private static func application(for item: DockItem) -> Application? {
-        if let bundleId = item.bundleId, let application = Applications.list.first(where: { $0.bundleIdentifier == bundleId }) {
+        let path = item.url.standardizedFileURL.path
+        if let application = Applications.list.first(where: { $0.bundleURL?.standardizedFileURL.path == path }) {
             return application
         }
-        let path = item.url.standardizedFileURL.path
-        return Applications.list.first { $0.bundleURL?.standardizedFileURL.path == path }
+        guard let bundleId = item.bundleId else { return nil }
+        return Applications.list.first { $0.bundleIdentifier == bundleId }
     }
 
     private static func mouseDownAge() -> Double {
         [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown]
             .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
-            .min() ?? .infinity
+            .reduce(.infinity, min)
     }
 
     // MARK: - Hiding
@@ -178,7 +182,7 @@ enum DockPreviews {
     }
 
     private static func check() {
-        if let dismissed, !DockPreviewsRules.keepsDismissed(dismissed, pointer: NSEvent.mouseLocation) { self.dismissed = nil }
+        if let dismissed, !DockPreviewsRules.isPointer(NSEvent.mouseLocation, onItem: dismissed.icon) { self.dismissed = nil }
         guard let shown, AppWindowsPanel.visiblePid == shown.pid else {
             if dismissed == nil { stopChecking() }
             return

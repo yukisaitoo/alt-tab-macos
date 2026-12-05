@@ -13,7 +13,7 @@ final class AppWindowTile: NSView {
     private var trackingArea: NSTrackingArea?
     private var isMouseInside = false
     private var showsCapture = false
-    private(set) var window_: Window?
+    private var window_: Window?
     var onFocus: (() -> Void)?
 
     init() {
@@ -47,18 +47,23 @@ final class AppWindowTile: NSView {
         // filled asynchronously and nobody is told, so it is re-read on every update
         if let icon = application.icon {
             appIcon.updateContents(.cgImage(icon), NSSize(width: AppWindowsPanelLayout.iconSize, height: AppWindowsPanelLayout.iconSize))
+        } else {
+            appIcon.releaseImage()
         }
         updateThumbnail(window, application, thumbnailSize)
         buttons.forEach { $0.window_ = window }
         thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? NativeLook.dimmedOpacity : 1
         thumbnailShadow.layer!.opacity = thumbnail.layer!.opacity
         layoutContent(width, thumbnailSize)
-        refreshButtons()
+        refreshButtons(window)
         refreshColors()
     }
 
+    /// Also lets go of the window: a hidden tile would otherwise keep a closed `Window` alive, and its capture with it.
     func releaseImage() {
         thumbnail.releaseImage()
+        window_ = nil
+        buttons.forEach { $0.window_ = nil }
     }
 
     /// No mouse-exit arrives once the panel is ordered out or ignores the mouse, and tiles are reused.
@@ -77,6 +82,8 @@ final class AppWindowTile: NSView {
             thumbnail.updateContents(image, size)
         } else if let icon = application.icon {
             thumbnail.updateContents(.cgImage(icon), size)
+        } else {
+            thumbnail.releaseImage()
         }
         thumbnailShadow.isHidden = !showsCapture
         thumbnail.layer!.borderWidth = showsCapture ? 0.5 : 0
@@ -101,15 +108,10 @@ final class AppWindowTile: NSView {
         NativeLook.applyThumbnailShadow(thumbnailShadow.layer!, size: thumbnailSize)
     }
 
-    private func refreshButtons() {
-        guard let window = window_ else {
-            buttons.forEach { $0.isHidden = true }
-            return
-        }
+    private func refreshButtons(_ window: Window) {
         buttons[0].isHidden = !window.canBeClosed()
         buttons[1].isHidden = !window.canBeMinDeminOrFullscreened()
         buttons[2].isHidden = !window.canBeMinDeminOrFullscreened()
-        buttons.forEach { $0.needsDisplay = true }
     }
 
     /// Layer colours don't follow a Dark/Light switch on their own, so they are resolved again on each update

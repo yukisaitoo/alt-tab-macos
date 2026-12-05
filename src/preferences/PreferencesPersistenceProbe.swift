@@ -1,25 +1,10 @@
 import Foundation
 
-/// Pure decision layer for "can AltTab actually persist its preferences to disk?".
-///
-/// AltTab stores prefs via `UserDefaults`/`CFPreferences`, which `cfprefsd` brokers. cfprefsd keeps values
-/// in memory and flushes them to `~/Library/Preferences/<suite>.plist` on its own schedule, so a setting can
-/// look applied in-process yet never reach disk and silently reset on the next launch (issue #5790). Two
-/// concrete, observable conditions guarantee non-persistence on every supported macOS:
-///   - the plist is a SYMLINK — dotfile-sync tools (Mackup, chezmoi, …) replace it with a link into a synced
-///     folder, and cfprefsd does not persist through a symlinked preferences file;
-///   - the plist EXISTS but isn't writable by us — typically owned by `root` after the app was once run via
-///     `sudo`, so cfprefsd (running as the user) can't rewrite it.
-///
-/// The shell (`PreferencesPersistenceCheck`) gathers the filesystem facts with `FileManager`; this kernel
-/// turns them into a verdict. It is deliberately FAIL-SAFE: it reports `.broken` only on the two unambiguous
-/// conditions above. Anything uncertain — file absent (normal on a fresh install), a writable regular file,
-/// or any stat error — is `.ok`, so a healthy or first-launch user is never nagged.
-///
-/// We intentionally do NOT detect persistence by writing a canary and reading it back: cfprefsd's in-memory
-/// cache masks same-launch failures, its disk flush is deferred (can be "seconds later"), and
-/// `CFPreferencesAppSynchronize`'s success return is documented-unreliable — none of which can meet the
-/// "only fire on 100% clear evidence" bar.
+/// Pure decision layer for "can AltTab persist its preferences to disk?" (#5790; rules in
+/// `PreferencesPersistenceProbeSpecs.md`). `cfprefsd` brokers `UserDefaults`: it keeps values in memory and flushes
+/// them to `~/Library/Preferences/<suite>.plist` on its own schedule, so a setting can look applied in-process yet
+/// never reach disk and reset on the next launch. The shell (`PreferencesPersistenceCheck`) gathers the filesystem
+/// facts with `FileManager`; this turns them into a verdict.
 enum PreferencesPersistenceProbe {
     /// Filesystem facts about one suite's backing plist. Primitives only, so this type compiles into the
     /// `unit-tests` target alongside the kernel (no AppKit, no `FileManager`).

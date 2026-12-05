@@ -4,11 +4,8 @@ import XCTest
 /// still copies by hand. The PER-WINDOW fields are not among them: a live `Window` stores its
 /// `TrackedWindow` (`Window.tracked`), so the bridge hands the whole record over and back.
 ///
-/// `TrackedWindowStateBridge.snapshot()` builds a FRESH `TrackedWindowState()` for every dispatch, so a field
-/// it does not repopulate is empty at the start of every input — anything written by one event and read by
-/// the next silently never fires. `TestReducerRunner` threads ONE state through a whole scenario and never
-/// round-trips it through the bridge, so every replay test stays green while the feature does nothing in the
-/// app.
+/// `TrackedWindowStateBridge.snapshot()` builds a FRESH `TrackedWindowState()` for every dispatch; why that
+/// makes an unparked field silently reset is on `TrackedWindowState.Carried`.
 ///
 /// So every stored property of `TrackedWindowState` must be CLASSIFIED here, and the class it is put in is a
 /// claim about how it survives between dispatches:
@@ -23,8 +20,9 @@ import XCTest
 /// the entire point: the decision is cheap, and getting it wrong by DEFAULT is silent.
 final class TrackedWindowStateFieldsTests: XCTestCase {
 
-    /// Rebuilt from the live model by `snapshot()`. If you add one here, add the matching line to BOTH
-    /// `snapshot()` and `apply()` — a projection is only as good as the two sides that copy it.
+    /// Rebuilt from the live model by `snapshot()`. If you add one here, rebuild it in `snapshot()`, and write
+    /// it back in `apply()` only if the reducer mutates it and the live model owns the result (`apps`,
+    /// `visibleSpaces` and `spaceIndexById` are snapshot-only).
     private static let projections: Set<String> = [
         "windows", "apps", "groups", "held", "recentlyCreated", "pendingSpaceRemoval", "pendingFocusPromotion",
         "visibleSpaces", "spaceIndexById", "frontmostPid",
@@ -42,7 +40,8 @@ final class TrackedWindowStateFieldsTests: XCTestCase {
             \(unclassified) is stored on TrackedWindowState but not classified. Decide how it survives \
             between dispatches: move it into `TrackedWindowState.Carried` (parked by the bridge — the right \
             answer for anything one event writes and another reads), or list it in `projections` here AND \
-            copy it in both `TrackedWindowStateBridge.snapshot()` and `apply()`. Leaving it unclassified \
+            rebuild it in `TrackedWindowStateBridge.snapshot()` (and write it back in `apply()` if the \
+            reducer mutates it for the live model). Leaving it unclassified \
             means it is silently reset before every input.
             """)
     }
@@ -55,9 +54,10 @@ final class TrackedWindowStateFieldsTests: XCTestCase {
         XCTAssertEqual(stale, [], "classified but no longer stored on TrackedWindowState")
     }
 
-    /// `Carried` is what the bridge parks, so it must actually be round-trippable as a value: `apply` reads
-    /// `state.carried` and `snapshot` writes it back verbatim, and any reference type smuggled in there would
-    /// alias the two sides instead of copying.
+    /// `Carried` is what the bridge parks, so it must be round-trippable as a value: `apply` reads
+    /// `state.carried` and `snapshot` writes it back verbatim, and a reference type in there would alias the
+    /// two sides instead of copying. This pins value semantics for the fields it touches only; it cannot
+    /// detect a reference-typed field added later.
     func testCarriedRoundTripsAsAValue() {
         var carried = TrackedWindowState.Carried()
         carried.offScreen = [1, 2, 3]

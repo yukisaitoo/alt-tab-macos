@@ -1,5 +1,6 @@
 #!/bin/bash
-
+set -e
+cd "$(dirname "$0")/.."
 profileFile="/tmp/profile_$(date +%Y%m%d_%H%M%S)"
 
 xcrun xctrace record \
@@ -14,3 +15,5 @@ xcrun xctrace export \
   --input "$profileFile".trace \
   --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
   --output "$profileFile".xml
+echo "$profileFile.trace"
+echo "$profileFile.xml"

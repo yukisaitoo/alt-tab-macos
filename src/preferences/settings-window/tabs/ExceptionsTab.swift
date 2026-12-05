@@ -6,23 +6,20 @@ import UniformTypeIdentifiers
 class ExceptionsTab {
     private static let sidebarWidth = CGFloat(220)
     private static let rowHeight = CGFloat(38)
-    private static let iconSize = CGFloat(24)
+    fileprivate static let iconSize = CGFloat(24)
     private static let minContainerHeight = CGFloat(470)
-    private static let sidebarHorizontalPadding = TableGroupView.padding
-    private static let editorTopBottomPadding = TableGroupView.padding
-    private static let editorHorizontalPadding = TableGroupView.padding
-    private static var editorWidth: CGFloat { SettingsWindow.contentWidth - sidebarWidth - 1 }
+    private static var editorWidth: CGFloat { SettingsWindow.contentWidth - sidebarWidth - sidebarSeparatorWidth }
 
     private static var items: [ExceptionEntry] = []
     private static var selectedIndex = -1
     private static var tableView: NSTableView?
     private static let tableController = ExceptionsTableController()
-    /// Names and icons by bundle ID, resolved off the main thread once each, so redrawing a row never flashes
-    /// the placeholder again.
+    /// Names and icons by bundle ID, resolved off the main thread once each, so redrawing a row or the editor's
+    /// header never flashes the placeholder again.
     private static var displayInfo = [String: AppDisplayInfo]()
     private static var resolving = Set<String>()
     private static var editorView: ExceptionEditorView!
-    private static var countButtons: NSSegmentedControl?
+    private static var addRemoveButtons: NSSegmentedControl?
 
     static func initTab() -> NSView {
         items = Preferences.exceptions
@@ -31,18 +28,19 @@ class ExceptionsTab {
         let view = makeContainer()
         refreshSidebarRows()
         refreshSelection()
-        refreshCountButtons()
+        refreshRemoveEnabled()
         return view
     }
 
     static func cleanup() {
-        // re-resolved on the next open, so an app installed meanwhile gets its name and icon
+        // re-resolved on the next open, so an app installed meanwhile gets its name and icon (the installed-app list
+        // behind a prefix entry's icon is read once per launch)
         displayInfo.removeAll()
         items.removeAll()
         selectedIndex = -1
         tableView = nil
         editorView = nil
-        countButtons = nil
+        addRemoveButtons = nil
     }
 
     private static func makeContainer() -> NSView {
@@ -61,15 +59,15 @@ class ExceptionsTab {
         sidebar.addSubviews([section, buttons])
         NSLayoutConstraint.activate([
             section.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: TableGroupView.padding),
-            section.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: sidebarHorizontalPadding),
-            section.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -sidebarHorizontalPadding),
+            section.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: TableGroupView.padding),
+            section.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -TableGroupView.padding),
             section.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -TableGroupView.padding),
             scrollView.topAnchor.constraint(equalTo: section.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: section.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: section.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: section.bottomAnchor),
-            buttons.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: sidebarHorizontalPadding),
-            buttons.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -sidebarHorizontalPadding),
+            buttons.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: TableGroupView.padding),
+            buttons.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -TableGroupView.padding),
             buttons.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -TableGroupView.padding),
         ])
         return sidebar
@@ -103,12 +101,12 @@ class ExceptionsTab {
         pane.widthAnchor.constraint(equalToConstant: editorWidth).isActive = true
         pane.addSubview(editorView)
         NSLayoutConstraint.activate([
-            editorView.topAnchor.constraint(equalTo: pane.topAnchor, constant: editorTopBottomPadding),
+            editorView.topAnchor.constraint(equalTo: pane.topAnchor, constant: TableGroupView.padding),
             // No leading padding: the card sits right after the separator. Visual gap from the
             // sidebar section comes from the sidebar's own trailing margin (TableGroupView.padding).
             editorView.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
-            editorView.trailingAnchor.constraint(equalTo: pane.trailingAnchor, constant: -editorHorizontalPadding),
-            editorView.bottomAnchor.constraint(lessThanOrEqualTo: pane.bottomAnchor, constant: -editorTopBottomPadding),
+            editorView.trailingAnchor.constraint(equalTo: pane.trailingAnchor, constant: -TableGroupView.padding),
+            editorView.bottomAnchor.constraint(lessThanOrEqualTo: pane.bottomAnchor, constant: -TableGroupView.padding),
         ])
         return pane
     }
@@ -116,12 +114,12 @@ class ExceptionsTab {
     private static func makeAddRemoveButtons() -> NSView {
         let plus = NSImage.fromSymbol(.plus, pointSize: 11)
         let minus = NSImage.fromSymbol(.minus, pointSize: 11)
-        let segments = NSSegmentedControl(images: [plus, minus], trackingMode: .momentary, target: self, action: #selector(countButtonClicked(_:)))
+        let segments = NSSegmentedControl(images: [plus, minus], trackingMode: .momentary, target: self, action: #selector(addRemoveClicked(_:)))
         segments.translatesAutoresizingMaskIntoConstraints = false
         segments.segmentStyle = .rounded
         segments.setWidth(28, forSegment: 0)
         segments.setWidth(28, forSegment: 1)
-        countButtons = segments
+        addRemoveButtons = segments
         let row = NSStackView(views: [segments])
         row.orientation = .horizontal
         row.alignment = .leading
@@ -129,7 +127,7 @@ class ExceptionsTab {
         return row
     }
 
-    @objc private static func countButtonClicked(_ sender: NSSegmentedControl) {
+    @objc private static func addRemoveClicked(_ sender: NSSegmentedControl) {
         // the segmented control doesn't take focus, so end a field edit here or rebinding the editor drops it
         sender.window?.makeFirstResponder(nil)
         let segment = sender.selectedSegment
@@ -159,10 +157,20 @@ class ExceptionsTab {
         dialog.allowedContentTypes = [.application]
         dialog.canChooseDirectories = false
         dialog.beginSheetModal(for: SettingsWindow.shared) {
-            if $0 == .OK, let url = dialog.url, let bundleId = Bundle(url: url)?.bundleIdentifier {
-                addException(bundleId)
-            }
+            guard $0 == .OK, let url = dialog.url else { return }
+            guard let bundleId = Bundle(url: url)?.bundleIdentifier else { return alertNoBundleId() }
+            addException(bundleId)
         }
+    }
+
+    /// Exceptions match apps by bundle ID, so an app without one can't be added.
+    private static func alertNoBundleId() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = NSLocalizedString("This app has no bundle identifier, so AltTab can’t match it.", comment: "Exceptions: an app picked from disk has no CFBundleIdentifier")
+        alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
+        // the open panel's sheet is still ending when its handler runs
+        DispatchQueue.main.async { alert.present(attachedTo: SettingsWindow.shared) { _ in } }
     }
 
     private static func buildRunningAppsSubmenu() -> NSMenu {
@@ -174,15 +182,12 @@ class ExceptionsTab {
     private static func runningAppsForMenu() -> [(app: NSRunningApplication, bundleId: String)] {
         let existingIds = Set(items.map { $0.bundleIdentifier })
         var appsByBundleId = [String: NSRunningApplication]()
-        runningAppCandidates().forEach {
+        let candidates = Windows.list.map { $0.application.runningApplication } + NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        candidates.forEach {
             guard let bundleId = $0.bundleIdentifier, !existingIds.contains(bundleId), appsByBundleId[bundleId] == nil else { return }
             appsByBundleId[bundleId] = $0
         }
         return appsByBundleId.map { ($0.value, $0.key) }.sorted { appMenuTitle($0.app).localizedStandardCompare(appMenuTitle($1.app)) == .orderedAscending }
-    }
-
-    private static func runningAppCandidates() -> [NSRunningApplication] {
-        Windows.list.map { $0.application.runningApplication } + NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
     }
 
     private static func makeRunningAppItem(_ app: NSRunningApplication, _ bundleId: String) -> NSMenuItem {
@@ -211,7 +216,7 @@ class ExceptionsTab {
             selectIndex(existing)
             return
         }
-        items.append(ExceptionEntry(bundleIdentifier: bundleId, hide: .always, ignore: .none, windowTitleContains: nil))
+        items.append(ExceptionEntry(bundleIdentifier: bundleId, hide: .always, ignore: .none))
         savePreferences()
         refreshSidebarRows()
         selectIndex(items.count - 1)
@@ -224,11 +229,11 @@ class ExceptionsTab {
         selectedIndex = items.isEmpty ? -1 : min(selectedIndex, items.count - 1)
         refreshSidebarRows()
         refreshSelection()
-        refreshCountButtons()
+        refreshRemoveEnabled()
     }
 
     private static func savePreferences() {
-        Preferences.set("exceptions", items)
+        Preferences.setExceptions(items)
     }
 
     private static func refreshSidebarRows() {
@@ -240,7 +245,7 @@ class ExceptionsTab {
         guard index >= 0, index < items.count else { return }
         selectedIndex = index
         refreshSelection()
-        refreshCountButtons()
+        refreshRemoveEnabled()
         tableView?.scrollRowToVisible(index)
     }
 
@@ -259,28 +264,42 @@ class ExceptionsTab {
             editorView.clear()
             return
         }
-        editorView.bind(to: items[selectedIndex]) { updated in
+        editorView.bind(to: items[selectedIndex], onChange: { updated in
             guard selectedIndex >= 0, selectedIndex < items.count else { return }
             items[selectedIndex] = updated
             savePreferences()
             tableView?.reloadData(forRowIndexes: IndexSet(integer: selectedIndex), columnIndexes: IndexSet(integer: 0))
+        }, onBundleIdEdit: bundleIdEdited)
+        showEditorHeader(items[selectedIndex].bundleIdentifier)
+    }
+
+    private static func showEditorHeader(_ bundleId: String) {
+        let info = displayInfo[bundleId]
+        if info == nil { resolveDisplayInfo(bundleId) }
+        editorView.showHeader(bundleId, info)
+    }
+
+    private static func bundleIdEdited(_ typed: String) {
+        guard selectedIndex >= 0, selectedIndex < items.count else { return }
+        switch ExceptionBundleIdEdit.resolve(typed, editing: selectedIndex, ids: items.map { $0.bundleIdentifier }) {
+            case .revert:
+                editorView.revertBundleId()
+                NSSound.beep()
+            case .selectExisting(let index): selectIndex(index)
+            case .accept(let id):
+                editorView.acceptBundleId(id)
+                showEditorHeader(id)
         }
     }
 
-    private static func refreshCountButtons() {
-        countButtons?.setEnabled(true, forSegment: 0)
-        countButtons?.setEnabled(selectedIndex >= 0 && selectedIndex < items.count, forSegment: 1)
+    private static func refreshRemoveEnabled() {
+        addRemoveButtons?.setEnabled(selectedIndex >= 0 && selectedIndex < items.count, forSegment: 1)
     }
 
     private static func summaryString(for entry: ExceptionEntry) -> String {
-        var parts: [String] = []
-        if entry.hide != .none {
-            parts.append(NSLocalizedString("Hide", comment: ""))
-        }
-        if entry.ignore != .none {
-            parts.append(NSLocalizedString("Ignore shortcuts", comment: ""))
-        }
-        return parts.joined(separator: " • ")
+        let format = NSLocalizedString("%@: %@", comment: "Exceptions list: a rule, then its condition, e.g. \"Hide: Always\"")
+        return ExceptionRowSummary.text(entry, hide: { String(format: format, NSLocalizedString("Hide", comment: ""), $0.localizedString) },
+                                        ignore: { String(format: format, NSLocalizedString("Ignore shortcuts", comment: ""), $0.localizedString) })
     }
 
     // MARK: - Table
@@ -302,6 +321,7 @@ class ExceptionsTab {
             DispatchQueue.main.async {
                 resolving.remove(bundleId)
                 displayInfo[bundleId] = info
+                editorView?.showHeader(bundleId, info)
                 let rows = IndexSet(items.indices.filter { items[$0].bundleIdentifier == bundleId })
                 guard !rows.isEmpty else { return }
                 tableView?.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0))
@@ -318,8 +338,6 @@ class ExceptionsTab {
         guard row != selectedIndex else { return }
         selectIndex(row)
     }
-
-    fileprivate static let cellIconSize = iconSize
 }
 
 /// A list short enough not to scroll hands the scroll wheel to the Settings page around it.
@@ -371,7 +389,7 @@ private final class ExceptionCellView: NSTableCellView {
         }
         imageView = icon
         textField = title
-        let size = ExceptionsTab.cellIconSize
+        let size = ExceptionsTab.iconSize
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -415,15 +433,14 @@ struct AppDisplayInfo {
            let path = running.bundleURL?.path {
             return AppDisplayInfo(name: running.localizedName ?? bundleId, icon: NSWorkspace.shared.icon(forFile: path))
         }
-        if let running = NSWorkspace.shared.runningApplications.first(where: {
-            ($0.bundleIdentifier ?? "").hasPrefix(bundleId)
-        }), let path = running.bundleURL?.path {
-            return AppDisplayInfo(name: bundleId, icon: NSWorkspace.shared.icon(forFile: path))
-        }
-        if let match = installedApps.first(where: { $0.bundleId.hasPrefix(bundleId) }) {
-            return AppDisplayInfo(name: bundleId, icon: NSWorkspace.shared.icon(forFile: match.url.path))
-        }
-        return AppDisplayInfo(name: bundleId, icon: genericIcon)
+        return AppDisplayInfo(name: bundleId, icon: soleCoveredAppURL(bundleId).map { NSWorkspace.shared.icon(forFile: $0.path) } ?? genericIcon)
+    }
+
+    /// See "Icon in Settings" in ExceptionMatcherSpecs.md.
+    private static func soleCoveredAppURL(_ entry: String) -> URL? {
+        let running = NSWorkspace.shared.runningApplications.compactMap { app in app.bundleIdentifier.map { (bundleId: $0, url: app.bundleURL) } }
+        guard let sole = ExceptionMatcher.soleCoveredBundleId(entry, among: running.map { $0.bundleId } + installedApps.map { $0.bundleId }) else { return nil }
+        return running.first { $0.bundleId == sole && $0.url != nil }?.url ?? installedApps.first { $0.bundleId == sole }?.url
     }
 
     private static func fromBundle(at url: URL, fallbackName: String) -> AppDisplayInfo {
@@ -446,7 +463,9 @@ struct AppDisplayInfo {
         for dir in dirs {
             guard let enumerator = fm.enumerator(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             while let item = enumerator.nextObject() as? URL {
-                guard item.pathExtension == "app", let bundleId = Bundle(url: item)?.bundleIdentifier else { continue }
+                // the plist itself, not `Bundle(url:)`: Foundation keeps every bundle it creates for the process's life
+                guard item.pathExtension == "app",
+                      let bundleId = NSDictionary(contentsOf: item.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String else { continue }
                 apps.append((bundleId, item))
             }
         }

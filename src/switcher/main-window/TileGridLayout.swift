@@ -14,15 +14,7 @@ enum TileGridLayout {
         var tileHeight: CGFloat
         var widthMax: CGFloat
         var padding: CGFloat
-        var isLeftToRight: Bool
-
-        init(widths: [CGFloat], tileHeight: CGFloat, widthMax: CGFloat, padding: CGFloat, isLeftToRight: Bool = true) {
-            self.widths = widths
-            self.tileHeight = tileHeight
-            self.widthMax = widthMax
-            self.padding = padding
-            self.isLeftToRight = isLeftToRight
-        }
+        var isLeftToRight = true
     }
 
     struct Result: Equatable {
@@ -57,13 +49,9 @@ enum TileGridLayout {
             } else {
                 origins.append(CGPoint(x: originX(currentX, width, input), y: currentY))
                 currentX = nextX
-                // Deliberately not updated on the branch above: a tile that OPENS a row does not widen the
-                // grid. Row 1 always fills to within one tile of `widthMax` before it wraps, so no later row
-                // can be wider than what row 1 already recorded — except when the very first tile is wider
-                // than `widthMax` on its own, which wraps immediately and leaves `maxX` at 0.
-                // `TileGridLayoutTests.testSingleTileWiderThanTheGrid` pins that case.
-                maxX = max(input.isLeftToRight ? currentX : input.widthMax - currentX, maxX)
             }
+            // After every tile, a row's opener included: a lone tile on a later row can be wider than row 1.
+            maxX = max(input.isLeftToRight ? currentX : input.widthMax - currentX, maxX)
             rows[rows.count - 1].append(index)
         }
         return Result(origins: origins, rows: rows, maxX: maxX, maxY: maxY)

@@ -9,20 +9,20 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
     // MARK: - A. Thumbnail size
 
     func testLandscapeWindowFillsTheBoxHeight() {
-        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 1200, height: 900), maxBox: box), CGSize(width: 240, height: 180))
+        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 1200, height: 900)), CGSize(width: 240, height: 180))
     }
 
     func testVeryWideWindowIsLimitedByTheBoxWidth() {
-        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 2800, height: 900), maxBox: box), CGSize(width: 280, height: 90))
+        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 2800, height: 900)), CGSize(width: 280, height: 90))
     }
 
     func testPortraitWindowKeepsItsAspectRatio() {
-        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 600, height: 1200), maxBox: box), CGSize(width: 90, height: 180))
+        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 600, height: 1200)), CGSize(width: 90, height: 180))
     }
 
     func testUnknownOrEmptySizeGetsTheWholeBox() {
-        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: nil, maxBox: box), box)
-        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 0, height: 500), maxBox: box), box)
+        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: nil), box)
+        XCTAssertEqual(AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 0, height: 500)), box)
     }
 
     // MARK: - B. Tile width
@@ -132,10 +132,39 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
         XCTAssertEqual(grid.hiddenCount, 3)
     }
 
+    /// With room for one row, the one window kept (292pt) and the label (172pt) share it only in 8 + 292 + 8 + 172 + 8
+    /// = 488pt of grid: 80% of a 610pt screen. Below that the label takes a second row.
+    func testNarrowScreenWithRoomForOneRowPutsTheLabelOnASecondRow() {
+        let narrow = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 487, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(narrow.layout.rows, [[0], [1]])
+        XCTAssertEqual(narrow.shownCount, 1)
+        XCTAssertEqual(narrow.hiddenCount, 1)
+        XCTAssertEqual(narrow.layout.maxY, heightFor(rows: 2))
+        let wide = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 610 * AppWindowsPanelLayout.maxWidthRatio, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(wide.layout.rows, [[0, 1]])
+    }
+
+    /// The two-row panel above is taller than its 426pt room above a bottom Dock, so it is moved down over the icon.
+    func testNarrowScreenTwoRowPanelOverlapsABottomDockIcon() {
+        let item = CGRect(x: 220, y: 4, width: 60, height: 66)
+        let visible = CGRect(x: 0, y: 4, width: 500, height: 500)
+        let anchor = AppWindowsPanelAnchor.dockItem(item: item, edge: .bottom, gap: 8, screen: visible)
+        let grid = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: visible.width * AppWindowsPanelLayout.maxWidthRatio, heightMax: AppWindowsPanelLayout.heightMax(anchor: anchor))
+        XCTAssertEqual(grid.layout.maxY, heightFor(rows: 2))
+        let origin = AppWindowsPanelLayout.panelOrigin(panelSize: CGSize(width: grid.layout.maxX, height: grid.layout.maxY), anchor: anchor)
+        XCTAssertEqual(origin.y, visible.maxY - grid.layout.maxY)
+        XCTAssertLessThan(origin.y, item.maxY)
+    }
+
     func testBottomDockRoomStartsAboveTheIcon() {
         let item = CGRect(x: 700, y: 4, width: 60, height: 66)
         let anchor = AppWindowsPanelAnchor.dockItem(item: item, edge: .bottom, gap: 8, screen: CGRect(x: 0, y: 4, width: 1440, height: 871))
         XCTAssertEqual(AppWindowsPanelLayout.heightMax(anchor: anchor), 875 - 78)
+    }
+
+    func testWidthLimitIsAShareOfTheScreenWidth() {
+        XCTAssertEqual(AppWindowsPanelLayout.widthMax(anchor: .centered(screen: screen)), 1152)
+        XCTAssertEqual(AppWindowsPanelLayout.widthMax(anchor: .dockItem(item: .zero, edge: .left, gap: 8, screen: screen)), 1152)
     }
 
     func testBottomDockPanelNeverReachesTheIcon() {
@@ -146,6 +175,18 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
         let origin = AppWindowsPanelLayout.panelOrigin(panelSize: CGSize(width: grid.layout.maxX, height: grid.layout.maxY), anchor: anchor)
         XCTAssertEqual(origin.y, item.maxY + 8)
         XCTAssertLessThanOrEqual(origin.y + grid.layout.maxY, visible.maxY)
+    }
+
+    /// One portrait window: its 172pt tile ends at 188pt, so the 240pt panel puts it 26pt in from each side.
+    func testAGridNarrowerThanThePanelIsCentered() {
+        let grid = AppWindowsPanelLayout.grid(widths: [172], widthMax: gridWidth, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(grid.layout.maxX, AppWindowsPanelLayout.minPanelWidth)
+        XCTAssertEqual(grid.layout.origins, [CGPoint(x: 34, y: 8)])
+    }
+
+    func testAGridAtLeastAsWideAsThePanelIsNotMoved() {
+        let grid = AppWindowsPanelLayout.grid(widths: [tile, 172], widthMax: gridWidth, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(grid.layout.origins, [CGPoint(x: 8, y: 8), CGPoint(x: 8 + tile + 8, y: 8)])
     }
 
     func testSideDocksAndCenteredUseTheWholeHeight() {

@@ -16,9 +16,10 @@ CGS reports a window on **two orthogonal axes**:
 - **On-screen membership** (`CGSCopyWindowsWithOptionsAndTags` with vs. without the invisible tags) — the
   `inVisibleList` vs `inAllList` pair.
 
-A WID missing from *both* CGS lists is evicted entirely (its `spaceIds` come back `[]`). A WID in `inAllList`
-but not `inVisibleList` is still tracked (so `spaceIds` is **non-empty**) but tagged invisible. **Non-empty
-`spaceIds` therefore does not imply visibility.**
+The two axes are independent. A WID missing from *both* CGS lists is evicted entirely (its `spaceIds` come
+back `[]`). A WID in `inAllList` but not `inVisibleList` is still tracked but tagged invisible, and being in
+`inAllList` says nothing about its `spaceIds`: they can be empty (#5849, and every inactive tab). **Non-empty
+`spaceIds` does not imply visibility either.**
 
 ## The two exact facts
 
@@ -33,8 +34,9 @@ of them outright rather than by inference:
 The split is real (measured on macOS 26): accessibility does NOT see the alpha-0 phantom (it lists it as an
 ordinary `AXStandardWindow`), and only the ordered-out one is absent from `kAXWindows`.
 
-Neither family is inferred. "Absent from every Space" is also what a live window looks like when our Space
-data is wrong (#5791, #5954). "CGS tagged it invisible" is also what CGS says about a freshly reopened
+These two facts are the primary signals. The Space-based inference ("absent from every Space") remains only as
+a fallback for windows that are ordered out, and the ordered-in bit overrides it, because "absent from every
+Space" is also what a live window looks like when our Space data is wrong (#5791, #5954). "CGS tagged it invisible" is also what CGS says about a freshly reopened
 Electron window for seconds after it is on screen and focused (#5849); such a window is ordered in, so the
 exact fact needs no focus exemption.
 
@@ -47,15 +49,17 @@ window's own tile is hidden on the summon right after switching back to its Spac
 ## Two entry points
 
 - **`syncVerdict`** — synchronous and cheap, evaluated on every read of the derived `Window.isPhantom`
-  (through `TrackedWindow.isPhantom`). In order: a tabbed window is never a phantom; alpha 0 is one; an
-  ordered-in window is not; otherwise it is the latched CGS verdict (`s.isPhantom`, from
-  `TrackedWindow.cgsPhantomLatch`) OR the strong signal (no Space, not minimized, app not hidden).
+  (through `TrackedWindow.isPhantom`). In order: alpha 0 is a phantom; an ordered-in window is not;
+  otherwise it is the latched CGS verdict (`s.isPhantom`, from `TrackedWindow.cgsPhantomLatch`) OR the
+  strong signal (no Space, not minimized, app not hidden).
   **Never clears the latch on a non-empty Space**: a weak-signal phantom keeps its Space, which this path
-  can't see, and clearing there would undo `cgsVerdict` on every show (the #5714 bug). **`isTabbed` clears**:
-  AX tab detection lands after a window is first seen, so an inactive tab is briefly Space-less and
-  not-yet-known tabbed; once AX confirms the tab this path un-flags it (a real phantom is never part of an
-  AXTabGroup). Without it the monotonic OR leaves inactive tabs stuck phantom and "separate window per tab"
-  shows one per app.
+  can't see, and clearing there would undo `cgsVerdict` on every show (the #5714 bug).
+  **Tab exemption is decided before `syncVerdict`**, in `TrackedWindow.isPhantom`: a held tab is never a
+  phantom; a group member is not a phantom while its group has a screen claim
+  (`TabGroupsTable.hasScreenClaim`); otherwise the member is judged on its own facts, so a group whose
+  members are all Space-less (dead Finder tab remains) can be phantom. `syncVerdict` keeps an
+  `isTabbed → not a phantom` first line, but production never reaches it: `TrackedWindow.isPhantom` passes
+  the stored record, whose `isTabbed` is always false.
 - **`cgsVerdict`** — authoritative; the reducer's `.cgsWindowListsRead` runs it with the two CGS lists from
   `Applications.refreshWindowsViaWindowServer`, and its answer is latched. Owns the full verdict, including
   clearing. First match wins:

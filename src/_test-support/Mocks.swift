@@ -1,33 +1,15 @@
 import Cocoa
 import ShortcutRecorder
 
-class TilesPanelMock {
-    var isKeyWindow = false
-}
-
-class App {
-    class AppMock {
-        var tilesPanel = TilesPanelMock()
-    }
-    static let app = AppMock()
-    static let bundleIdentifier = "com.lwouis.alt-tab-macos"
-}
-
 class TilesPanel {
     static let shared = TilesPanel()
-    var isKeyWindow: Bool {
-        get { App.app.tilesPanel.isKeyWindow }
-        set { App.app.tilesPanel.isKeyWindow = newValue }
-    }
 }
 
 class ControlsTab {
-    // Fidelity gaps vs production — tests relying on this registry inherit them, so override entries
-    // explicitly when they matter: the hold is ⌥ (production defaults to ⌘), and nextWindowShortcut is
-    // stored RAW (⇥) while production stores it COMBINED with the hold (⌘⇥).
+    // The hold is ⌥ (production defaults to ⌘). As in production, nextWindowShortcut is stored combined with the hold.
     static let defaultShortcuts = [
         "holdShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut", .global, .up),
-        "nextWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "⇥")!, "nextWindowShortcut", .global, .down),
+        "nextWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥⇥")!, "nextWindowShortcut", .global, .down),
         "→": ATShortcut(Shortcut(keyEquivalent: "→")!, "→", .local, .down),
         "←": ATShortcut(Shortcut(keyEquivalent: "←")!, "←", .local, .down),
         "↑": ATShortcut(Shortcut(keyEquivalent: "↑")!, "↑", .local, .down),

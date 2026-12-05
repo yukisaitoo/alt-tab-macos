@@ -4,16 +4,16 @@ import Cocoa
 /// should offer: sheets, children, panels and menus are surfaces too.
 struct PhysicalSurface: Equatable {
     let wid: CGWindowID
-    // periphery:ignore - read by the synthesized Equatable
+    // periphery:ignore - no decision reads it; only the synthesized Equatable does
     let pid: pid_t
     let bounds: CGRect
     let level: CGWindowLevel
     let parentWid: CGWindowID
     let isVisible: Bool
-    // periphery:ignore - read by the synthesized Equatable
+    // periphery:ignore - no decision reads it; only the synthesized Equatable does
     let isMinimized: Bool
     let isFullscreen: Bool
-    // periphery:ignore - read by the synthesized Equatable
+    // periphery:ignore - no decision reads it; only the synthesized Equatable does
     let alpha: Float
 
     init(wid: CGWindowID, pid: pid_t, bounds: CGRect, level: CGWindowLevel, parentWid: CGWindowID = 0,
@@ -40,6 +40,10 @@ struct PhysicalSurface: Equatable {
         bounds.width >= WindowAdmissionResolver.minimumWidth &&
             bounds.height >= WindowAdmissionResolver.minimumHeight
     }
+
+    /// Below the ordinary window level: the desktop's layer, where placement admits nothing
+    /// (`WindowAdmissionResolver.admissiblePlacement`).
+    var isInDesktopLayer: Bool { level < WindowAdmissionResolver.normalLevel }
 }
 
 /// Accessibility-owned meaning for a physical surface. Nil fields are evidence too: broken/custom toolkits
@@ -76,7 +80,9 @@ enum WindowAdmissionReason: String, Equatable {
 }
 
 /// The user-facing result is deliberately richer than a Boolean. A painted surface may itself be a switch
-/// destination, represent another destination, need more evidence, or be known not to be one.
+/// destination, represent another destination, need more evidence, or be known not to be one. The app acts
+/// only on `isDestination` and `reason`: the other three cases all mean "not admitted" (and are re-decided on
+/// the next semantic refresh), and `represent`'s `parentWid` is not consumed. They label the outcome for tests.
 enum SwitchDestinationDecision: Equatable {
     case destination(WindowAdmissionReason)
     case represent(parentWid: CGWindowID, WindowAdmissionReason)
@@ -96,19 +102,20 @@ enum SwitchDestinationDecision: Equatable {
     }
 }
 
-/// Resolves physical, semantic and behavioral evidence into a switch destination. Rules are ordered by
-/// authority rather than scored: exact relationships beat behavioral evidence, which beats conventions,
-/// which beat coarse size/level priors.
+/// Resolves physical, semantic and behavioral evidence into a switch destination. Rules run in a fixed order
+/// rather than being scored: WindowServer parentage, then the vetoes (an auxiliary subrole, placement), then
+/// exact attention, then AX conventions and size. Attention runs before discovery's placement check but
+/// applies the same placement gate itself.
 enum WindowAdmissionResolver {
     static let minimumWidth: CGFloat = 100
     static let minimumHeight: CGFloat = 50
     static let normalLevel: CGWindowLevel = 0
 
     /// Whether ordinary discovery should pay the AX acquisition cost. Level zero is a cheap positive hint,
-    /// never a rejection: a substantial non-zero-level surface is inspected too, and exact attention bypasses
-    /// this optimization entirely.
+    /// never a rejection: a substantial surface above it is inspected too, and exact attention bypasses this
+    /// optimization entirely. The desktop's layer is skipped, since placement rejects it whatever AX says.
     static func shouldAcquireSemantics(_ physical: PhysicalSurface) -> Bool {
-        physical.wid != 0 && physical.parentWid == 0 &&
+        physical.wid != 0 && physical.parentWid == 0 && !physical.isInDesktopLayer &&
             (physical.level == normalLevel || physical.isSubstantial)
     }
 
@@ -135,7 +142,7 @@ enum WindowAdmissionResolver {
     }
 
     private static func isAuxiliary(_ subrole: String?) -> Bool {
-        subrole == kAXFloatingWindowSubrole || subrole == "AXSystemDialog"
+        subrole == kAXFloatingWindowSubrole || subrole == kAXSystemDialogSubrole
     }
 
     /// **Above the ordinary window level, a subrole is not authority; `kAXMain` is.** A surface an app places
@@ -160,14 +167,15 @@ enum WindowAdmissionResolver {
     /// QSpace window is open, AppKit makes it the app's main window: `AXMain` true (measured on macOS 27,
     /// #6125). A replacement desktop is not somewhere to switch to.
     private static func admissiblePlacement(_ physical: PhysicalSurface, _ semantic: SemanticSurface?) -> Bool {
-        guard physical.level >= normalLevel else { return false }
+        guard !physical.isInDesktopLayer else { return false }
         return physical.level == normalLevel || physical.isFullscreen || semantic?.isMain == true
     }
 
-    /// **Exact attention fills a silence; it does not overrule an answer.** Both channels that reach here read
-    /// `kAXFocusedWindow`, the app's own focus notification and the activation read, and that attribute names
-    /// floating panels and borderless HUDs where `kAXMain` names neither, measured across ~100 installed apps
-    /// in #5983. So attention is evidence about where focus went, never about what the surface IS.
+    /// **Exact attention fills a silence; it does not overrule an answer.** Every attention channel names a
+    /// wid, which says where the user's attention went, never what the surface IS. The focus-based channels
+    /// (the app's own focus notification and the activation read) read `kAXFocusedWindow`, and that attribute
+    /// names floating panels and borderless HUDs where `kAXMain` names neither, measured across ~100 installed
+    /// apps in #5983.
     ///
     /// Which is why `admissiblePlacement` binds here too, and it is the whole reason the gate holds. An app
     /// that key-focuses its own HUD reaches attention exactly as a real window does — ChatGPT's dictation
@@ -199,21 +207,26 @@ enum WindowAdmissionResolver {
     /// screen, overlapping the content window, absent from `kAXWindows` (measured on Terminal and TextEdit).
     /// Chrome's fullscreen toolbar has the same shape: a level-0, parentless 2560x158 strip at y=0 over its
     /// 2560x1318 content window at y=122, which accessibility could not describe, and which attention named
-    /// (#6094). Admitted on attention, it showed as a second Chrome tile until the acquisition sweep gave up
-    /// on it.
+    /// (#6094); `testExactAttentionTakesAnUndescribedFullscreenToolbarForItsWindow` pins it.
     ///
     /// It is recognized by where it sits: ordered in, overlapping a described fullscreen window of the same
-    /// app that is on a Space a display is showing. Its own Space type is not asked for: a surface ordered in
-    /// over a shown fullscreen window can only be on that Space, and a window AppKit lets onto a fullscreen
-    /// Space reads mask 0x40 there, not the 0x20 its fullscreen window does (measured on the QA rig's strip,
-    /// macOS 27). A native tab of that window shares its frame exactly, and a window beside it in Split View
-    /// does not overlap it, so neither is taken for its toolbar.
+    /// app that is on a Space a display is showing, as a strip across that window's full width whose top
+    /// edge is within its own height of the window's top (Chrome's strip at y=0 over content at y=122; the QA
+    /// rig's 1280x150 strip at y=30 over a window at y=0). Its own Space type is not asked for: a surface
+    /// ordered in over a shown fullscreen window can only be on that Space, and a window AppKit lets onto a
+    /// fullscreen Space reads mask 0x40 there, not the 0x20 its fullscreen window does (measured on the QA
+    /// rig's strip, macOS 27). That is also why the shape matters: a Settings or About window opened over the
+    /// fullscreen window overlaps it too, and is named on attention before accessibility describes it. A
+    /// native tab shares the window's frame exactly, and a window beside it in Split View does not overlap
+    /// it, so neither is taken for its toolbar.
     private static func fullscreenChromeOwner(_ physical: PhysicalSurface,
                                               _ describedSiblings: [PhysicalSurface]) -> CGWindowID? {
         guard physical.isVisible else { return nil }
+        let strip = physical.bounds
         return describedSiblings.first {
-            $0.wid != physical.wid && $0.isFullscreen && $0.isVisible && $0.bounds != physical.bounds &&
-                !$0.bounds.intersection(physical.bounds).isEmpty
+            $0.wid != physical.wid && $0.isFullscreen && $0.isVisible && $0.bounds != strip &&
+                !$0.bounds.intersection(strip).isEmpty && $0.bounds.minX == strip.minX &&
+                $0.bounds.width == strip.width && strip.minY < $0.bounds.minY + strip.height
         }?.wid
     }
 }

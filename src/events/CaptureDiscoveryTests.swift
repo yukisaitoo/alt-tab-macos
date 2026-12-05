@@ -127,4 +127,32 @@ final class CaptureDiscoveryTests: XCTestCase {
         XCTAssertNil(buffer.finish(generation: successful) { _ in false })
         XCTAssertEqual(buffer.finish(generation: next) { _ in true }, [late: 1])
     }
+
+    func testAWindowDiscoveryDidNotListIsNotAskedAboutAgainUntilItsRetryTime() {
+        var unlisted = UnlistedWindows(retryNs: 10)
+        unlisted.note([1], nowNs: 100)
+        XCTAssertTrue(unlisted.contains(1, nowNs: 109))
+        XCTAssertFalse(unlisted.contains(2, nowNs: 109))
+        XCTAssertFalse(unlisted.contains(1, nowNs: 110), "a miss is remembered for a while, never for good")
+    }
+
+    /// The review's probe: one capture lost for good must not make every later quit wait out the drain, while a
+    /// recently abandoned one is still waited for.
+    func testAnAbandonedCaptureCountsForTheQuitDrainOnlyForAWhile() {
+        var outstanding = OutstandingCaptures(abandonedCountsForNs: 30)
+        let lost = outstanding.sent()
+        let slow = outstanding.sent()
+        XCTAssertEqual(outstanding.count(nowNs: 0), 2)
+        outstanding.abandon(lost, nowNs: 5)
+        outstanding.abandon(slow, nowNs: 5)
+        XCTAssertEqual(outstanding.count(nowNs: 20), 2, "a late answer can still come")
+        outstanding.answered(slow)
+        XCTAssertEqual(outstanding.count(nowNs: 20), 1)
+        XCTAssertEqual(outstanding.count(nowNs: 35), 0)
+        let running = outstanding.sent()
+        XCTAssertEqual(outstanding.count(nowNs: 1_000), 1, "a request still in its slot counts however old")
+        outstanding.answered(running)
+        outstanding.answered(running)
+        XCTAssertEqual(outstanding.count(nowNs: 1_000), 0)
+    }
 }

@@ -1,12 +1,8 @@
 import AppKit
 
-/// Launch-time guard that warns when macOS isn't persisting AltTab's preferences to disk (issue #5790).
-///
-/// It gathers, off the main thread, the filesystem state of every `UserDefaults` suite AltTab writes, asks
-/// the pure `PreferencesPersistenceProbe` for a verdict, and — only on unambiguous evidence — shows a dialog
-/// on the main thread explaining the cause and the fix. It re-checks on every launch, so the dialog keeps
-/// appearing until the user resolves the underlying problem; there is no "don't show again" (a suppression
-/// flag couldn't persist anyway, since persistence is exactly what's broken).
+/// Launch-time guard that warns when macOS isn't persisting AltTab's preferences to disk (#5790; rules in
+/// `PreferencesPersistenceProbeSpecs.md`). It gathers each suite's filesystem state off the main thread, asks
+/// `PreferencesPersistenceProbe` for a verdict, and on `.broken` shows a dialog on the main thread.
 enum PreferencesPersistenceCheck {
     /// Every suite AltTab persists to: `UserDefaults.standard`, keyed by the bundle id. System suites we only
     /// read (e.g. `com.apple.Finder`) are out of scope.
@@ -78,17 +74,11 @@ enum PreferencesPersistenceCheck {
     /// A selectable, non-wrapping label (one line per path) used as the alert's accessory, so a long path
     /// doesn't wrap. `sizeToFit` makes it as wide as the longest path, and NSAlert grows to match.
     private static func pathLabel(_ paths: [String]) -> NSTextField {
-        let label = NSTextField(labelWithString: paths.map(abbreviateHome).joined(separator: "\n"))
+        let label = NSTextField(labelWithString: paths.map { ($0 as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n"))
         label.lineBreakMode = .byClipping
         label.maximumNumberOfLines = 0
         label.isSelectable = true
         label.sizeToFit()
         return label
-    }
-
-    /// Collapse the home directory to `~` for a shorter, cleaner path in the dialog.
-    private static func abbreviateHome(_ path: String) -> String {
-        let home = NSHomeDirectory()
-        return path.hasPrefix(home) ? "~" + String(path.dropFirst(home.count)) : path
     }
 }

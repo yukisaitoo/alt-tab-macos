@@ -11,25 +11,24 @@ class Windows {
     /// **Wids the WindowServer said were newly created, rather than existing surfaces shown again.** A create
     /// event (811) is the only thing that tells the two apart, and the difference decides whether an arrival
     /// may take the front: a wid that joins the visible Space with no create is a tab switch minting nothing,
-    /// so the user went there, while a wid that was born joins that same Space just by existing. Reading the
-    /// join as attention fronted every
-    /// new window whatever the user was doing (twenty background windows at once; a launch finishing
-    /// after the user had moved on), so `discoveryLanded` keeps the promotion for a created wid only when it
-    /// took another window's place. A window that really did take keys is fronted by its app's own answer, not
-    /// from here. Also gates tab-grouping's `activeIsNewlyDiscovered`. Cleared on focus, destroy and removal.
+    /// so the user went there, while a wid that was born joins that same Space just by existing. Read as
+    /// attention, that join would front every new window whatever the user was doing, so `discoveryLanded`
+    /// keeps the promotion for a created wid only when it took another window's place. A window that really
+    /// did take keys is fronted by its app's own answer, not from here. Also gates tab-grouping's `activeIsNewlyDiscovered`. Cleared on focus, destroy and removal.
     static var recentlyCreatedWindows = Set<CGWindowID>()
     /// wids that got a `windowRemovedFromSpace` (1326) while still UNtracked — the delta was dropped because
     /// there was no `Window` to apply it to. During a rapid tab burst a new tab backgrounds (loses its Space)
     /// before its async discovery lands, so discovery would otherwise keep the wrong current-Space default and
     /// the background tab would show as a separate window until the next show (#5830). The reducer's
-    /// `.discoveryLanded` consumes this to record the tab Space-less at discovery. Cleared if the wid is re-added to a Space, or
-    /// on destroy/removal.
+    /// `.discoveryLanded` consumes this to record the tab Space-less at discovery. Cleared if the wid is
+    /// re-added to a Space, or on destroy/removal.
     static var windowsPendingSpaceRemoval = [CGWindowID: UInt64]()
     /// wids of tabs that just backgrounded (Space-less) as a new tab took over, kept visible through the
     /// ~250ms until the new tab is discovered and groups them — so the group never drops to zero tiles (the
     /// "window vanishes → app icon → window" gap). The derived `Window.isPhantom` reports a held wid
-    /// non-phantom; `WindowServerEvents` inserts on the backgrounding 1326 (only right after a create) and
-    /// clears on a timeout, on removal, or once the wid becomes a real background tab (`isTabbed`, hidden anyway).
+    /// non-phantom. The reducer inserts on a backgrounding 1326 right after a create or a recent untracked
+    /// visible-Space join (`TabGroupResolver.shouldHoldVisibleThroughDiscovery`); cleared on a timeout, on
+    /// removal, or once the wid becomes a real background tab (`isTabbed`, hidden anyway).
     static var windowsHeldVisibleForTab = Set<CGWindowID>()
     private struct SurfaceRetirement {
         let oldWid: CGWindowID
@@ -79,9 +78,9 @@ class Windows {
         if WindowServerEvents.inSpaceTransition {
             Spaces.refresh()
         }
-        // Filter prefs and `exceptions` don't change for the duration of one show, but each
-        // computed-property access rebuilds the underlying array via N×`CachedUserDefaults.macroPref`
-        // calls. Snapshot them once and pass into the per-window helper.
+        // Filter prefs and `exceptions` don't change for the duration of one show, but each access goes
+        // through `CachedUserDefaults` (`macroPref` / `jsonArray`). Snapshot them once and pass into the
+        // per-window helper.
         let filters = WindowFilters.snapshot()
         // Tab grouping (incl. fullscreen siblings) and active→inactive state mirroring are reconciled
         // reactively on WindowServer events (`WindowEventReducer`), so the model is already grouped here —
@@ -96,8 +95,8 @@ class Windows {
     static func shouldShowTheUser(_ window: Window, _ f: WindowFilters) -> Bool {
         guard !window.tracked.isClosingOffScreen(appHidden: window.application.isHidden) else { return false }
         // `isOnPreferredScreen` is the one irreducibly OS-coupled fact (touches `Spaces.screenSpacesMap` +
-        // multi-screen quartz math); passed as `@autoclosure` so it's only evaluated if the cheaper
-        // filters above don't already exclude the window.
+        // multi-screen quartz math); passed as `@autoclosure` so it's only evaluated if the resolver's
+        // earlier filters don't already exclude the window.
         return WindowFilterResolver.shouldShow(
             window.state, window.application.state,
             onlyFrontmostApp: f.appsToShow == .active,
@@ -122,8 +121,8 @@ class Windows {
     /// One-line dump of the switcher's tiles in list order + the selected index — the single most
     /// useful signal for the tab-detection race (a stray 2nd tile, a tile that appears/vanishes across two
     /// dumps, a selected index on the wrong tile). Debug level. `*` marks the selected tile;
-    /// `+` shown / `-` hidden; per tile: app, wid, `t`abbed / `p`hantom / `h`eld / `w`indowless-placeholder /
-    /// `F`ocused flags, size, and spaceIds.
+    /// `+` shown / `-` hidden; per tile: app, wid, `t`abbed / `p`hantom / `f`ullscreen / `h`eld /
+    /// `w`indowless-placeholder / `F`ocused flags, size, and spaceIds.
     /// Size is logged because tab grouping keys on it — without it a capture can't be replayed into the
     /// `RealWorldScenariosTests` corpus without inventing frames.
     ///
@@ -142,11 +141,8 @@ class Windows {
             let flags = "\(w.isTabbed ? "t" : "")\(w.isPhantom ? "p" : "")\(w.isFullscreen ? "f" : "")\(held ? "h" : "")\(w.isWindowlessApp ? "w" : "")\(focused ? "F" : "")"
             let app = w.application.runningApplication.localizedName ?? "?"
             let frame = w.size.map { "\(Int($0.width))x\(Int($0.height))@\(Int(w.position?.x ?? 0)),\(Int(w.position?.y ?? 0))" } ?? "-"
-            // ax=<hash of the AXUIElement>: is the accessibility element STABLE when Finder mints a new wid
-            // for a tab switch? In AX terms a tabbed window is ONE AXWindow containing an AXTabGroup, while
-            // AltTab's "one tab, one window" model comes from CGS wids — so the element may well outlive the
-            // wid. If it does, it is a real identity to re-link a minted tab to its group, which geometry
-            // cannot do once every window in the cluster is screen-sized. Diagnostic only.
+            // ax=<hash of the AXUIElement, mod 100000>: a diagnostic hash for spotting the same element across
+            // wids (e.g. when Finder mints a new wid for a tab switch), not an identity; it may collide.
             let ax = w.axUiElement.map { String(CFHash($0) % 100000) } ?? "-"
             return "\(i == selected ? "*" : "")\(w.shouldShowTheUser ? "+" : "-")\(i):\(app)#\(w.cgWindowId ?? 0)ax\(ax)\(flags.isEmpty ? "" : "(\(flags))")\(frame)sp\(w.spaceIds)"
         }
@@ -181,7 +177,7 @@ class Windows {
         let decision = SelectionResolver.decide(inputs)
         Logger.debug { "select decide=\(decision) fromTarget=\(session.selectedTarget ?? "nil") sel=\(session.selectedIndex)" }
         applySelectionDecision(decision, session: session)
-        reanchorHover(session)
+        reanchorHover(session, inputs.list)
     }
 
     /// `closesOneTab`: closing a native tab leaves its window open, drawn by another tab. Minimize, hide,
@@ -257,10 +253,10 @@ class Windows {
     /// Re-derive the hover highlight from the window it meant, after every refresh that may have reordered
     /// the list. Repaints both the tile that is losing it and the one taking it, so no stale highlight is left
     /// drawn on a tile that is no longer hovered.
-    private static func reanchorHover(_ session: SwitcherSession) {
+    private static func reanchorHover(_ session: SwitcherSession, _ snapshot: [SelectionWindow]) {
         guard let target = session.hoveredTarget else { return }
         let previous = session.hoveredIndex
-        let current = SelectionResolver.reanchorHover(target: target, in: list.map { $0.id })
+        let current = SelectionResolver.reanchorHover(target: target, in: snapshot)
         guard current != previous else { return }
         // The pointer is still over the tile it was on, which now draws another window. Forget that tile so
         // the next pointer move hovers whatever is under it.
@@ -350,12 +346,9 @@ class Windows {
     static func cycleSelectedWindowIndex(_ step: Int, allowWrap: Bool = true) {
         guard let session = SwitcherSession.current else { return }
         guard list.contains(where: \.shouldShowTheUser) else { return }
-        // `list` can shrink while the panel is open (a window closed), and the selection fix-up runs behind
-        // `switcherUiRepaintCoalescer`, so a dispatched trackpad/key-repeat step can land here with
-        // `selectedIndex` past the end. Clamp like `SelectionResolver` will, instead of trapping.
         let selectedIndex = min(session.selectedIndex, list.count - 1)
         session.userPickedSelection = true  // from here the selection is the USER's pick, not the default
-        let nextIndex = selectedWindowIndexAfterCycling(step)
+        let nextIndex = SelectionResolver.indexAfterCycling(list.map(\.shouldShowTheUser), from: selectedIndex, step: step)
         // don't wrap-around at the end, if key-repeat
         if (((step > 0 && nextIndex < selectedIndex) || (step < 0 && nextIndex > selectedIndex)) &&
             (!allowWrap || ATShortcut.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended))
@@ -364,19 +357,6 @@ class Windows {
             return
         }
         updateSelectedAndHoveredWindowIndex(nextIndex)
-    }
-
-    static func selectedWindowIndexAfterCycling(_ step: Int) -> Int {
-        let currentIndex = SwitcherSession.current?.selectedIndex ?? 0
-        if list.count == 0 || !list.contains(where: \.shouldShowTheUser) { return currentIndex }
-        var iterations = 0
-        var targetIndex = currentIndex
-        repeat {
-            let next = (targetIndex + step) % list.count
-            targetIndex = next < 0 ? list.count + next : next
-            iterations += 1
-        } while !list[targetIndex].shouldShowTheUser && iterations <= list.count
-        return targetIndex
     }
 
     /// lastFocusOrder methods
@@ -399,7 +379,7 @@ class Windows {
     /// after that summon's first render, and the user watches the list re-order under them.
     static func reseedZOrderDuringStartup() {
         guard startupOrderIsAGuess else { return }
-        startupZOrderThrottler.throttleOrProceed { sortByLevel() }
+        startupZOrderThrottler.throttleOrProceed { seedOrderFromZOrder() }
     }
 
     /// The user has summoned: from here the order is theirs, not a guess about a past we did not watch.
@@ -411,7 +391,7 @@ class Windows {
     /// reducer's `.zOrderRead` branch writes it into the `focusedAt` tiebreak only — a real focus is
     /// knowledge, stacking is a guess. The query BLOCKS, hence the off-main scheduler (#5721); an answer
     /// landing after the first summon is discarded by the `startupOrderIsAGuess` re-check.
-    static func sortByLevel() {
+    static func seedOrderFromZOrder() {
         CGSCallScheduler.windowsInSpaces(Spaces.visibleSpaces) { wids in   // `thenMain`: already on main
             guard startupOrderIsAGuess else { return }
             TrackedWindowStateBridge.dispatch(.zOrderRead(widsTopFirst: wids))
@@ -433,7 +413,8 @@ class Windows {
                 windowlessAtEnd: windowlessAtEnd,
                 hiddenAtEnd: hiddenAtEnd,
                 minimizedAtEnd: minimizedAtEnd,
-                sortType: sortType)
+                sortType: sortType,
+                currentSpaceIndex: Spaces.currentSpaceIndex)
         }
     }
 
@@ -447,11 +428,15 @@ class Windows {
     }
 
     static func findOrCreate(_ windowAxUiElement: AXUIElement, _ raw: WsRawWindow, _ app: Application,
-                             _ semantic: SemanticSurface, _ isFullscreen: Bool?,
-                             _ isMinimized: Bool?) -> (Window?, Bool) {
+                             _ semantic: SemanticSurface, _ isFullscreen: Bool,
+                             _ isMinimized: Bool) -> (Window?, Bool) {
         let wid = raw.wid
-        let existing = byWindowId[wid] ?? (list.first { $0.isEqualRobust(windowAxUiElement, wid) })
-        let evidence = existing?.admissionEvidence ?? .discovery
+        let existing = byWindowId[wid]
+        // The app moved its one AX window onto a new WindowServer surface, and this discovery beat the old wid's
+        // destroy. It is the replacement `.windowDestroyed` handles in the other order, so it ends the same way:
+        // the old record retires and the new Window inherits it (`restoreSurfaceContinuity`).
+        let replaced = existing == nil ? list.first { $0.axUiElement == windowAxUiElement } : nil
+        let evidence = (existing ?? replaced)?.admissionEvidence ?? .discovery
         let decision = WindowAdmissionResolver.resolve(PhysicalSurface(raw), semantic, evidence: evidence)
         guard decision.isDestination else {
             logAdmission(decision, raw, app)
@@ -472,9 +457,13 @@ class Windows {
             window.semanticSurface = semantic
             window.axTitleIsEmpty = !semantic.hasTitle
             // on any window event, we take the opportunity to refresh all window attributes
-            window.updateFromAxAttributes(semantic.title, raw.bounds.size, raw.bounds.origin, isFullscreen, isMinimized)
+            window.refreshFromSnapshot(semantic.title, raw.bounds.size, raw.bounds.origin, isFullscreen, isMinimized)
             logAdmission(decision, raw, app)
             return (window, false)
+        }
+        if let replaced {
+            if let oldWid = replaced.cgWindowId { retireSurfaceForReplacement(oldWid) }
+            removeWindows([replaced], false)
         }
         let window = Window(windowAxUiElement, app, wid, semantic.title, isFullscreen, isMinimized,
             raw.bounds.origin, raw.bounds.size, .axVerified, evidence)
@@ -507,7 +496,7 @@ class Windows {
         WindowSurfaceInventory.upsert(raws)
         for raw in raws {
             guard let window = byWindowId[raw.wid], let semantic = window.semanticSurface else { continue }
-            _ = reevaluateAdmission(window, semantic)
+            reevaluateAdmission(window, semantic)
         }
     }
 
@@ -687,6 +676,8 @@ class Windows {
         window.creationOrder = retirement.creationOrder
         window.thumbnail = retirement.thumbnail
         window.capturedArea = retirement.capturedArea
+        // Any app's newer focus blocks the restore, so a surface replaced while the user is in another app
+        // leaves this app's `focusedWindow` nil until its next focused-window read (on activation).
         let newerFocusExists = list.contains { $0 !== window && $0.focusedAt > retirement.focusedAt }
         let restoreFocus = retirement.wasFocusedWindow && !newerFocusExists
             && window.application.focusedWindow == nil
@@ -732,6 +723,8 @@ class Windows {
                 recentlyCreatedWindows.remove(wid)
                 windowsPendingSpaceRemoval.removeValue(forKey: wid)
                 windowsHeldVisibleForTab.remove(wid)
+                TrackedWindowStateBridge.carried.pendingHandoverEdge.removeValue(forKey: wid)
+                TrackedWindowStateBridge.carried.pendingGroupInheritance.removeValue(forKey: wid)
                 // deliberately no `WindowServerEvents.unsubscribe`: leaving the model doesn't mean the wid is
                 // gone from the WindowServer, and a wid that comes back only announces itself through the
                 // per-window events that opt-in carries.
@@ -764,23 +757,19 @@ class Windows {
                 Applications.screenshotThrottler.removeEntry(withKey: "capture-wid-\(wid)")
                 Applications.forgetTabRead(wid)
                 Applications.forgetAcquisitionFailure(wid)
-            }
-            // when a tabbed window is removed, its group shrinks (or dissolves) in the registry
-            if let wid = w.cgWindowId {
+                WindowThumbnails.forgetWindow(wid)
                 TabGroups.remove(wid, reason: "windowRemoved")
             }
         }
         if addWindowlessWindowIfNeeded {
             windows.forEach { $0.application.addWindowlessWindowIfNeeded(replacing: removed) }
         }
-        App.refreshOpenUiAfterExternalEvent([], windowRemoved: true)
+        App.refreshOpenUiAfterExternalEvent([])
     }
 }
 
-enum WindowActivityType: Int {
-    case none = 0
-    case hover = 1
-    case focus = 2
+enum WindowActivityType {
+    case none, hover, focus
 }
 
 /// The filter preferences, read once per pass of `Windows.shouldShowTheUser` instead of once per window.

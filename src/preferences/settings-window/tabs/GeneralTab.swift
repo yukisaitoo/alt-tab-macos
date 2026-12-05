@@ -39,9 +39,9 @@ class GeneralTab {
         resetButton.hasDestructiveAction = true
         resetButton.onAction = { _ in resetPreferences() }
         let table = TableGroupView(title: NSLocalizedString("Troubleshooting", comment: ""), width: SettingsWindow.contentWidth)
-        table.addRow(leftText: NSLocalizedString("Permissions", comment: ""), rightViews: [permissionsButton])
-        table.addRow(leftText: NSLocalizedString("Debug logs", comment: ""), rightViews: [logsButton])
-        table.addRow(leftText: NSLocalizedString("All settings", comment: ""), rightViews: [resetButton])
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Permissions", comment: ""), rightViews: [permissionsButton]))
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Debug logs", comment: ""), rightViews: [logsButton]))
+        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("All settings", comment: ""), rightViews: [resetButton]))
         return table
     }
 
@@ -49,13 +49,12 @@ class GeneralTab {
         menuIconShownToggle = nil
     }
 
-    @objc static func resetPreferences() {
+    static func resetPreferences() {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = NSLocalizedString("Reset all settings?", comment: "")
         alert.informativeText = NSLocalizedString("AltTab will restart with its default settings. You can’t undo this.", comment: "")
-        let cancelButton = alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-        cancelButton.keyEquivalent = "\u{1b}" // Escape
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
         let resetButton = alert.addButton(withTitle: NSLocalizedString("Reset", comment: ""))
         resetButton.hasDestructiveAction = true
         alert.present(attachedTo: SettingsWindow.shared) {

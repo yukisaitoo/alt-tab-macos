@@ -44,6 +44,27 @@ final class WindowSurfaceInventoryTests: XCTestCase {
         XCTAssertFalse(WindowSurfaceInventory.isDiscoveryPending)
     }
 
+    func testASnapshotDropsTheFencesItOutdates() {
+        replace([raw(1, pid: 10), raw(2, pid: 20)])
+        WindowSurfaceInventory.remove(1)
+        WindowSurfaceInventory.remove(pid: 20)
+        let stale = WindowSurfaceInventory.beginSnapshot()
+        WindowSurfaceInventory.upsert([raw(3, pid: 30)])
+        WindowSurfaceInventory.replace([], issuedAt: stale)
+        XCTAssertNotNil(WindowSurfaceInventory.raw(3), "a change made after the snapshot was issued still survives it")
+        replace([])
+        XCTAssertTrue(WindowSurfaceInventory.lastMutation.isEmpty)
+        XCTAssertTrue(WindowSurfaceInventory.lastProcessRemoval.isEmpty)
+    }
+
+    func testASupersededBatchThatNeverRanDoesNotKeepDiscoveryPending() {
+        replace([raw(1), raw(2)])
+        WindowSurfaceInventory.beginAcquisitions([1, 2])
+        WindowSurfaceInventory.beginAcquisitions([2])
+        WindowSurfaceInventory.finishAcquisition(2)
+        XCTAssertFalse(WindowSurfaceInventory.isDiscoveryPending)
+    }
+
     func testChildAndSheetResolveToDocumentRoot() {
         replace([raw(1), raw(2, parent: 1), raw(3, parent: 2)])
         XCTAssertEqual(WindowSurfaceInventory.representativeWid(3), 1)

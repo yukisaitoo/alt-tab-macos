@@ -4,7 +4,7 @@ import Foundation
 /// advance the selection? Extracted from `KeyRepeatTimer` so the timing rule is unit-tested in isolation
 /// (no timer, no DispatchSource, no AppKit). See `KeyRepeatTimerSpecs.md`.
 enum KeyRepeatTimerTestable {
-    /// If NEITHER anchor is known, fall back to arm-relative timing after this extra budget so hold-to-cycle
+    /// If `panelShownAt` is unknown, fall back to arm-relative timing after this extra budget so hold-to-cycle
     /// can't get permanently wedged.
     static let missedVisibleSignalBudget: TimeInterval = 1
 
@@ -34,11 +34,12 @@ enum KeyRepeatTimerTestable {
     /// switcher, else repeats queued during the invisible gap fire the instant it appears and jump the
     /// selection several tiles.
     ///
-    /// The anchor is `panelShownAt` (`TilesPanel.show()` sets it as it orders the panel front). It is slightly
-    /// early, since the WindowServer paints after the order-front call returns. The panel's WindowServer order-in
+    /// The anchor is `panelShownAt` (`TilesPanel.reveal()` sets it as it makes the panel visible). It is slightly
+    /// early, since the WindowServer paints after that runloop turn ends. The panel's WindowServer order-in
     /// would be exact, but it is only delivered for wids in the per-window opt-in set
     /// (`WindowServerEvents.wsWindows`), and adding the panel there would feed its own events into the reducer.
-    /// Without an anchor every hold starts a second late (`testAppliesFromTheShowAnchor`).
+    /// Without an anchor every hold starts a second late (`testSkipsBeforeFallbackBudgetWhenNeverVisible`,
+    /// `testAppliesAfterFallbackBudgetWhenNeverVisible`).
     ///
     /// **`firedAt` is when the timer fired; `now` is when the main thread got to it.** The two differ whenever
     /// the main thread is busy, and a tick that waited is not evidence that the key is still held: the key-up

@@ -9,6 +9,7 @@ struct WindowQueryGuard {
         self.requested = Set(requested)
     }
 
+    var requestedCount: Int { requested.count }
     var canReadAnotherRow: Bool { rowsRead < requested.count }
 
     mutating func beginRow() -> Bool {
@@ -87,15 +88,16 @@ enum CaptureArea {
 enum WindowSurfaceInventory {
     private(set) static var byWindowId = [CGWindowID: WsRawWindow]()
     private static var mutationSequence: UInt64 = 0
-    private static var lastMutation = [CGWindowID: UInt64]()
-    private static var lastProcessRemoval = [pid_t: UInt64]()
+    /// Fences against an older snapshot landing over a newer targeted change. `replace` drops every entry at
+    /// or below the snapshot it applied: no later snapshot can be older than that one, so they fence nothing.
+    private(set) static var lastMutation = [CGWindowID: UInt64]()
+    private(set) static var lastProcessRemoval = [pid_t: UInt64]()
     private static var latestAppliedSnapshot: UInt64 = 0
 
     /// Whether a whole-machine sweep has ever landed here. Until it has, this holds only the handful of rows
     /// single-window discoveries happened to upsert, so it cannot answer "what else does this app have on
-    /// screen?" — a question `Applications.discoverInactiveTabs` must not get a partial answer to (an empty
-    /// `others` waves every candidate through). After the first `replace` it is a SUPERSET of the on-screen
-    /// list: every app-level surface on every Space, not just the current one.
+    /// screen?". After the first `replace` it is a SUPERSET of the on-screen list: every app-level surface on
+    /// every Space, not just the current one.
     private(set) static var hasFullSnapshot = false
     private static var pendingAcquisitions = Set<CGWindowID>()
 
@@ -103,8 +105,11 @@ enum WindowSurfaceInventory {
     /// Keep the launch grace until the requested descriptions land or fail, not until the list is nonempty.
     static var isDiscoveryPending: Bool { !hasFullSnapshot || !pendingAcquisitions.isEmpty }
 
+    /// Each full sweep's batch REPLACES the pending set rather than adding to it. The scheduler keeps only a
+    /// key's latest pending call, so a batch that a newer sweep supersedes before it starts never runs and
+    /// never finishes its wids; a wid still owed is in the newer batch anyway.
     static func beginAcquisitions(_ wids: [CGWindowID]) {
-        pendingAcquisitions.formUnion(wids)
+        pendingAcquisitions = Set(wids)
     }
 
     static func finishAcquisition(_ wid: CGWindowID) {
@@ -118,11 +123,8 @@ enum WindowSurfaceInventory {
         return mutationSequence
     }
 
-    /// `issuedAt` defaults to a token taken right now, which is only right when the rows were fetched
-    /// synchronously. The asynchronous caller must stamp its own with `beginSnapshot()` BEFORE its query
-    /// leaves main, or a targeted mutation made while that query was in flight loses to the stale answer.
-    static func replace(_ rows: [WsRawWindow], issuedAt: UInt64? = nil) {
-        let issuedAt = issuedAt ?? beginSnapshot()
+    /// `issuedAt` comes from `beginSnapshot()`, taken BEFORE the query left main.
+    static func replace(_ rows: [WsRawWindow], issuedAt: UInt64) {
         guard issuedAt >= latestAppliedSnapshot else { return }
         latestAppliedSnapshot = issuedAt
         let answer = Dictionary(uniqueKeysWithValues: rows.map { ($0.wid, $0) })
@@ -137,6 +139,8 @@ enum WindowSurfaceInventory {
         }
         pendingAcquisitions.formIntersection(byWindowId.keys)
         hasFullSnapshot = true
+        lastMutation = lastMutation.filter { $0.value > issuedAt }
+        lastProcessRemoval = lastProcessRemoval.filter { $0.value > issuedAt }
     }
 
     /// The visible surfaces of one process, for the callers that need to reason about an app's own window

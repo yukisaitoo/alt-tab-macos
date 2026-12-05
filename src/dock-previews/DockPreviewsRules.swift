@@ -15,7 +15,7 @@ enum DockPreviewsRules {
     static let pointerSlop = CGFloat(8)
 
     /// The app under the pointer in the Dock, with its icon in Cocoa coordinates.
-    struct Hover: Equatable {
+    struct Hover {
         let pid: pid_t
         let icon: CGRect
     }
@@ -61,9 +61,9 @@ enum DockPreviewsRules {
     /// What a Dock read, done `waited` seconds after the latest hover notification, leads to. A read that no
     /// longer matches the pointer is stale; the shown app is a duplicate notification; the dismissed app needs
     /// the pointer to leave its icon first.
-    static func outcome(hoveredPid: pid_t?, pointerOnItem: Bool, mouseDownAge: Double, waited: Double,
+    static func outcome(hoveredPid: pid_t, pointerOnItem: Bool, mouseDownAge: Double, waited: Double,
                         buttonHeld: Bool, dismissedPid: pid_t?, shownPid: pid_t?) -> Outcome {
-        guard let hoveredPid, pointerOnItem, hoveredPid != shownPid, hoveredPid != dismissedPid else { return .ignore }
+        guard pointerOnItem, hoveredPid != shownPid, hoveredPid != dismissedPid else { return .ignore }
         if buttonHeld || mouseDownAge < waited + clickMargin { return .dismiss }
         return .show
     }
@@ -72,10 +72,5 @@ enum DockPreviewsRules {
     /// (moving along the Dock leaves the shown icon before the next panel is ready).
     static func keepsOpen(pointer: CGPoint, icon: CGRect, panel: CGRect, edge: DockEdge, hoverPending: Bool) -> Bool {
         hoverPending || keepOpenRegions(icon: icon, panel: panel, edge: edge).contains { $0.contains(pointer) }
-    }
-
-    /// The dismissed app is forgotten once the pointer is off its icon.
-    static func keepsDismissed(_ dismissed: Hover, pointer: CGPoint) -> Bool {
-        isPointer(pointer, onItem: dismissed.icon)
     }
 }

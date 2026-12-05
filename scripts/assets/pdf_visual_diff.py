@@ -54,6 +54,16 @@ def git(*args, binary=False):
     return r.stdout if binary else r.stdout.decode()
 
 
+def verify_revision(rev):
+    """Exit with git's own message for a revision it doesn't know, which would otherwise read as 'absent'."""
+    if rev == WORKTREE:
+        return
+    r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}"],
+                       capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"{rev}: {r.stderr.decode().strip() or 'not a revision'}")
+
+
 def read_version(rev, path):
     """Bytes of `path` at `rev`, or None if absent there."""
     if rev == WORKTREE:
@@ -132,14 +142,22 @@ def main():
     ap.add_argument("--open", action="store_true", help="open the result when done")
     args = ap.parse_args()
 
-    # File mode: both sides are paths that exist. This is how IntelliJ calls us,
-    # since it materialises each revision into a temp file first.
-    file_mode = Path(args.old).is_file() and Path(args.new).is_file()
+    # File mode: either side is an existing file or a name ending in .pdf, so a mistyped path is reported.
+    # This is how IntelliJ calls us, since it materialises each revision into a temp file first.
+    sides = (args.old, args.new)
+    file_mode = any(Path(s).is_file() or s.lower().endswith(".pdf") for s in sides)
     if file_mode:
+        missing = [s for s in sides if not Path(s).is_file()]
+        if missing:
+            sys.exit(f"{missing[0]}: no such file (comparing files needs two that exist)")
+        if args.paths:
+            sys.exit(f"paths are for revision mode, not after two files: {' '.join(args.paths)}")
         jobs = [(Path(args.new).name,
                  Path(args.old).read_bytes(), Path(args.new).read_bytes())]
         left_title, right_title = "BEFORE", "AFTER"
     else:
+        verify_revision(args.old)
+        verify_revision(args.new)
         paths = args.paths
         if not paths:
             rng = args.old if args.new == WORKTREE else f"{args.old}..{args.new}"
@@ -150,7 +168,7 @@ def main():
         jobs = [(p, read_version(args.old, p), read_version(args.new, p)) for p in paths]
         left_title, right_title = f"BEFORE  {args.old}", f"AFTER  {args.new}"
 
-    rows, table = [], []
+    rows = []
     for name, ob, nb in jobs:
         oi, ni = render(ob, args.scale), render(nb, args.scale)
         if oi is None and ni is None:
@@ -158,7 +176,6 @@ def main():
             continue
         dm, changed = diff_map(oi, ni)
         rows.append((name, oi, ni, dm, len(ob or b""), len(nb or b""), changed))
-        table.append((name, len(ob or b""), len(nb or b""), changed))
     if not rows:
         sys.exit("nothing to show")
 
@@ -191,7 +208,7 @@ def main():
     sheet.convert("RGB").save(args.out)
 
     print(f"{'file':46s} {'before':>10s} {'after':>10s} {'delta':>10s}  changed px")
-    for name, ob, nb, changed in table:
+    for name, _, _, _, ob, nb, changed in rows:
         delta = f"{nb - ob:+d}" if ob and nb else "-"
         print(f"{name:46s} {ob:10d} {nb:10d} {delta:>10s}  "
               f"{changed if changed is not None else '-'}")

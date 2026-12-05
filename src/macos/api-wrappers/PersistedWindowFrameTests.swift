@@ -2,8 +2,8 @@ import XCTest
 import Cocoa
 
 /// Pins `NSWindow.isValidPersistedFrame`, the guard that stops a corrupt autosaved window frame from
-/// aborting the app on restore. The predicate mirrors AppKit's own rule: every edge
-/// finite and within Int32 bounds. See `PersistedWindowFrameSpecs.md`.
+/// aborting the app on restore. The predicate rejects everything AppKit's own rule rejects (every edge
+/// finite and within Int32 bounds), and a little more. See `PersistedWindowFrameSpecs.md`.
 final class PersistedWindowFrameTests: XCTestCase {
 
     // MARK: - A. Valid frames

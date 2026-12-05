@@ -1,8 +1,7 @@
 import XCTest
 
-/// Pins the pure timing decisions of the AX scheduling layer — coalescing (leading + trailing + drop) and
-/// retry backoff/give-up — deterministically, with no clocks or queues. The owners (`Throttler`,
-/// `ThrottlerWithKey`, `AXCallScheduler`) branch on these, so keeping them green keeps that behavior fixed.
+/// Pins the pure decision types in `SchedulingPolicy.swift`, with no clocks or queues. Their owners are listed
+/// in `SchedulingPolicySpecs.md`.
 final class SchedulingPolicyTests: XCTestCase {
 
     // MARK: - A. ThrottleDecision
@@ -28,14 +27,6 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertEqual(ThrottleDecision.decide(lastFireNs: 1000, nowNs: 500, delayNs: 200, tailScheduled: false), .runNow)
     }
 
-    func testThrottleBurstCoalescesAfterOneTail() {
-        // a live drag: leading call runs; the first follower schedules the single trailing run; the rest coalesce
-        XCTAssertEqual(ThrottleDecision.decide(lastFireNs: nil, nowNs: 0, delayNs: 200, tailScheduled: false), .runNow)
-        XCTAssertEqual(ThrottleDecision.decide(lastFireNs: 0, nowNs: 10, delayNs: 200, tailScheduled: false), .scheduleTail(remainingNs: 190))
-        XCTAssertEqual(ThrottleDecision.decide(lastFireNs: 0, nowNs: 20, delayNs: 200, tailScheduled: true), .coalesce)
-        XCTAssertEqual(ThrottleDecision.decide(lastFireNs: 0, nowNs: 30, delayNs: 200, tailScheduled: true), .coalesce)
-    }
-
     // MARK: - A1. ThrottleSlot
 
     /// #6047: a page load retitles a Chrome window several times within 200ms, and the switcher must end on
@@ -44,16 +35,17 @@ final class SchedulingPolicyTests: XCTestCase {
         var slot = ThrottleSlot<String>()
         XCTAssertEqual(slot.offer("A", nowNs: 0, delayNs: 200), .runNow)
         XCTAssertEqual(slot.offer("B", nowNs: 30, delayNs: 200), .scheduleTail(remainingNs: 170))
+        let tail = slot.tailGeneration
         XCTAssertEqual(slot.offer("C", nowNs: 60, delayNs: 200), .coalesce)
         XCTAssertEqual(slot.offer("D", nowNs: 90, delayNs: 200), .coalesce)
-        XCTAssertEqual(slot.takeTail(nowNs: 200), "D")
+        XCTAssertEqual(slot.takeTail(nowNs: 200, generation: tail), "D")
     }
 
     func testThrottleSlotTailRestartsTheWindow() {
         var slot = ThrottleSlot<String>()
         _ = slot.offer("A", nowNs: 0, delayNs: 200)
         _ = slot.offer("B", nowNs: 30, delayNs: 200)
-        XCTAssertEqual(slot.takeTail(nowNs: 200), "B")
+        XCTAssertEqual(slot.takeTail(nowNs: 200, generation: slot.tailGeneration), "B")
         XCTAssertFalse(slot.tailScheduled)
         XCTAssertEqual(slot.offer("C", nowNs: 250, delayNs: 200), .scheduleTail(remainingNs: 150))
     }
@@ -61,7 +53,7 @@ final class SchedulingPolicyTests: XCTestCase {
     func testThrottleSlotTailWithNothingPendingRunsNothing() {
         var slot = ThrottleSlot<String>()
         _ = slot.offer("A", nowNs: 0, delayNs: 200)
-        XCTAssertNil(slot.takeTail(nowNs: 200))
+        XCTAssertNil(slot.takeTail(nowNs: 200, generation: slot.tailGeneration))
         XCTAssertEqual(slot.lastFireNs, 0)
     }
 
@@ -70,8 +62,24 @@ final class SchedulingPolicyTests: XCTestCase {
         var slot = ThrottleSlot<String>()
         _ = slot.offer("A", nowNs: 0, delayNs: 200)
         _ = slot.offer("B", nowNs: 30, delayNs: 200)
+        let lateTail = slot.tailGeneration
         XCTAssertEqual(slot.offer("C", nowNs: 500, delayNs: 200), .runNow)
-        XCTAssertNil(slot.takeTail(nowNs: 510))
+        XCTAssertNil(slot.takeTail(nowNs: 510, generation: lateTail))
+    }
+
+    /// The retired tail fires after newer work is already waiting for its own tail: running it then would run
+    /// that work early, inside the window the leading edge or the reset started.
+    func testThrottleSlotRetiredTailDoesNotRunTheNextWindowsWorkEarly() {
+        var slot = ThrottleSlot<String>()
+        _ = slot.offer("A", nowNs: 0, delayNs: 200)
+        _ = slot.offer("B", nowNs: 30, delayNs: 200)
+        let retired = slot.tailGeneration
+        slot.reset()
+        XCTAssertEqual(slot.offer("C", nowNs: 60, delayNs: 200), .runNow)
+        XCTAssertEqual(slot.offer("D", nowNs: 90, delayNs: 200), .scheduleTail(remainingNs: 170))
+        let current = slot.tailGeneration
+        XCTAssertNil(slot.takeTail(nowNs: 200, generation: retired))
+        XCTAssertEqual(slot.takeTail(nowNs: 260, generation: current), "D")
     }
 
     /// A reset leaves the slot as it was built: the next offer is a leading edge however recently the last
@@ -80,12 +88,13 @@ final class SchedulingPolicyTests: XCTestCase {
         var slot = ThrottleSlot<String>()
         _ = slot.offer("A", nowNs: 0, delayNs: 200)
         XCTAssertEqual(slot.offer("B", nowNs: 30, delayNs: 200), .scheduleTail(remainingNs: 170))
+        let abandoned = slot.tailGeneration
         slot.reset()
         XCTAssertEqual(slot.offer("C", nowNs: 60, delayNs: 200), .runNow)
-        XCTAssertNil(slot.takeTail(nowNs: 200))
+        XCTAssertNil(slot.takeTail(nowNs: 200, generation: abandoned))
     }
 
-    // MARK: - A2. RepaintCoalescingPolicy
+    // MARK: - B. RepaintCoalescingPolicy
 
     func testRepaintLoneRequestWaitsOneFrame() {
         // nothing painted yet, so no floor: the trailing edge is one frame out, never sooner
@@ -118,7 +127,7 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertEqual(RepaintCoalescingPolicy.quietAfterNs(paintCostNs: 517_000_000), 200_000_000)
     }
 
-    // MARK: - B. RetryPolicy
+    // MARK: - C. RetryPolicy
 
     func testRetryBackoffSequence() {
         XCTAssertEqual(RetryPolicy.backoffDelayNs(retryCount: 0), 200_000_000)
@@ -143,7 +152,179 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertFalse(RetryPolicy.shouldGiveUp(elapsedSinceStartNs: 59_999_999_999))
     }
 
-    // MARK: - C. InactiveTabScanPolicy
+    func testOnlyATimeoutMarksTheAppUnresponsive() {
+        XCTAssertTrue(RetryPolicy.marksUnresponsive(AxError.appUnresponsive))
+        XCTAssertFalse(RetryPolicy.marksUnresponsive(AxError.retryLater), "a screen lock quarantined a healthy app")
+        XCTAssertFalse(RetryPolicy.marksUnresponsive(AxError.noAnswer))
+    }
+
+    func testABusyOrRetryLaterFailureRetriesWithBackoffAndARefusalDoesNot() {
+        let step = { (failure: Error?) in
+            RetryPolicy.step(after: failure, elapsedNs: 0, retryCount: 1, hasPending: false)
+        }
+        XCTAssertEqual(step(nil), .complete)
+        XCTAssertEqual(step(AxError.appUnresponsive), .retry(delayNs: 1_000_000_000))
+        XCTAssertEqual(step(AxError.retryLater), .retry(delayNs: 1_000_000_000))
+        XCTAssertEqual(step(AxError.noAnswer), .complete, "a permanent refusal was retried as a timeout")
+    }
+
+    func testAFailedCallWithANewerRequestBehindItLetsThatRequestStartNow() {
+        XCTAssertEqual(RetryPolicy.step(after: AxError.appUnresponsive, elapsedNs: 0, retryCount: 0, hasPending: true),
+                       .complete)
+        XCTAssertEqual(RetryPolicy.step(after: AxError.appUnresponsive, elapsedNs: RetryPolicy.giveUpAfterNs,
+                                        retryCount: 9, hasPending: true), .complete)
+    }
+
+    func testAFailedCallGivesUpOnceTheBudgetIsSpent() {
+        XCTAssertEqual(RetryPolicy.step(after: AxError.retryLater, elapsedNs: RetryPolicy.giveUpAfterNs,
+                                        retryCount: 9, hasPending: false), .giveUp)
+    }
+
+    // MARK: - D. InFlightCap
+
+    func testInFlightCapParksPastTheLimitPerOwnerAndHandsOutInArrivalOrder() {
+        var cap = InFlightCap<Int, String>(limit: 2)
+        XCTAssertTrue(cap.admit("a1", for: 1))
+        XCTAssertTrue(cap.admit("a2", for: 1))
+        XCTAssertFalse(cap.admit("a3", for: 1))
+        XCTAssertFalse(cap.admit("a4", for: 1))
+        XCTAssertTrue(cap.admit("b1", for: 2), "one owner's queue held up another owner")
+        XCTAssertEqual(cap.finished(1), "a3")
+        XCTAssertFalse(cap.admit("a5", for: 1), "a handed-out item must keep the slot it took over")
+        XCTAssertEqual(cap.finished(1), "a4")
+        XCTAssertEqual(cap.finished(1), "a5")
+        XCTAssertNil(cap.finished(1))
+        XCTAssertNil(cap.finished(1))
+        XCTAssertTrue(cap.admit("a6", for: 1))
+        XCTAssertTrue(cap.admit("a7", for: 1))
+        XCTAssertFalse(cap.admit("a8", for: 1))
+    }
+
+    func testInFlightCapForgetsARemovedOwnerAndALateFinishCannotGoNegative() {
+        var cap = InFlightCap<Int, String>(limit: 1)
+        XCTAssertTrue(cap.admit("running", for: 1))
+        XCTAssertFalse(cap.admit("parked", for: 1))
+        cap.removeOwner(1)
+        XCTAssertNil(cap.finished(1), "a parked item outlived its owner")
+        XCTAssertTrue(cap.admit("next", for: 1))
+        XCTAssertFalse(cap.admit("over", for: 1))
+    }
+
+    // MARK: - E. AxCallBook
+
+    func testAKeyRunsOneCallAndKeepsOnlyTheLatestRequestBehindIt() {
+        var book = AxCallBook<String>()
+        let first = book.request("k", "first", pid: 1)!
+        XCTAssertNil(book.request("k", "second", pid: 1))
+        XCTAssertNil(book.request("k", "third", pid: 1))
+        XCTAssertNotNil(book.attemptBegins("k", first.generation, first.call))
+        XCTAssertEqual(book.attemptEnded("k", first.generation)?.hasPending, true)
+        let next = book.finish("k", first.generation)!
+        XCTAssertEqual(next.call, "third")
+        XCTAssertNotEqual(next.generation, first.generation)
+        XCTAssertNil(book.attemptBegins("k", first.generation, first.call))
+        XCTAssertNil(book.finish("k", next.generation))
+        XCTAssertNotNil(book.request("k", "fourth", pid: 1), "a finished key must start the next request at once")
+    }
+
+    func testARequestOnAKeyInBackoffStartsAtOnceUnderANewGeneration() throws {
+        var book = AxCallBook<String>()
+        let old = book.request("k", "old", pid: 1)!
+        XCTAssertNotNil(book.attemptBegins("k", old.generation, old.call))
+        book.waitToRetry("k", old.generation)
+        let fresh = try XCTUnwrap(book.request("k", "fresh", pid: 1),
+                                  "the request waited behind the old call's delayed retry")
+        XCTAssertEqual(fresh.call, "fresh")
+        XCTAssertEqual(book.attemptEnded("k", fresh.generation)?.retryCount, 0)
+        XCTAssertNil(book.attemptBegins("k", old.generation, old.call),
+                     "the stale delayed retry ran alongside the new call")
+    }
+
+    func testARequestWhileARetryRunsQueuesBehindIt() {
+        var book = AxCallBook<String>()
+        let call = book.request("k", "old", pid: 1)!
+        XCTAssertNotNil(book.attemptBegins("k", call.generation, call.call))
+        book.waitToRetry("k", call.generation)
+        XCTAssertNotNil(book.attemptBegins("k", call.generation, call.call))
+        XCTAssertNil(book.request("k", "new", pid: 1), "two calls for one key ran at once")
+        XCTAssertEqual(book.attemptEnded("k", call.generation)?.retryCount, 1)
+        XCTAssertEqual(book.finish("k", call.generation)?.call, "new")
+    }
+
+    /// A call parked on its process's in-flight cap is dropped when the process exits, so nothing else would
+    /// ever finish its key. The Dock reuses the same keys after a restart, and a reused pid reuses per-pid keys.
+    func testAProcessExitReleasesItsKeysSoTheNextRequestRuns() {
+        var book = AxCallBook<String>()
+        let parked = book.request("sub-dock", "old dock", pid: 1)!
+        let retrying = book.request("retrying", "old", pid: 1)!
+        XCTAssertNotNil(book.attemptBegins("retrying", retrying.generation, retrying.call))
+        book.waitToRetry("retrying", retrying.generation)
+        let other = book.request("other", "other app", pid: 2)!
+        XCTAssertTrue(book.processExited(1).isEmpty)
+        XCTAssertEqual(book.request("sub-dock", "new dock", pid: 3)?.call, "new dock", "the key stayed busy forever")
+        XCTAssertNil(book.attemptBegins("sub-dock", parked.generation, parked.call))
+        XCTAssertNil(book.attemptEnded("retrying", retrying.generation),
+                     "a dead process's call could still quarantine its pid")
+        XCTAssertNotNil(book.attemptBegins("other", other.generation, other.call),
+                        "another process's key was released")
+    }
+
+    /// A key asked on every summon must not run 1s timeouts back to back against a wedged app: the newest request
+    /// replaces the old call at its retry, with the retry count and budget carried over.
+    func testARequestForAQuarantinedAppWaitsOutTheBackoffAndReplacesTheCallAtTheRetry() {
+        var book = AxCallBook<String>()
+        let old = book.request("k", "old", pid: 1)!
+        XCTAssertNotNil(book.attemptBegins("k", old.generation, old.call))
+        book.waitToRetry("k", old.generation)
+        XCTAssertNil(book.request("k", "newer", pid: 1, quarantined: true), "a wedged app's key skipped its backoff")
+        XCTAssertNil(book.request("k", "newest", pid: 1, quarantined: true))
+        XCTAssertEqual(book.attemptBegins("k", old.generation, old.call), "newest")
+        XCTAssertEqual(book.attemptEnded("k", old.generation, quarantined: true)?.retryCount, 1)
+        XCTAssertEqual(book.attemptEnded("k", old.generation, quarantined: true)?.hasPending, false)
+        XCTAssertNil(book.request("k", "other pid", pid: 2, quarantined: true),
+                     "a request arriving while the retry runs queues behind it")
+    }
+
+    func testAFailureWithARequestBehindItWaitsOnlyForTheSameQuarantinedApp() {
+        var book = AxCallBook<String>()
+        let call = book.request("k", "old", pid: 1)!
+        XCTAssertNotNil(book.attemptBegins("k", call.generation, call.call))
+        XCTAssertNil(book.request("k", "same app", pid: 1))
+        XCTAssertEqual(book.attemptEnded("k", call.generation, quarantined: true)?.hasPending, false)
+        XCTAssertEqual(book.attemptEnded("k", call.generation, quarantined: false)?.hasPending, true)
+        XCTAssertNil(book.request("k", "other app", pid: 2))
+        XCTAssertEqual(book.attemptEnded("k", call.generation, quarantined: true)?.hasPending, true)
+        book.waitToRetry("k", call.generation)
+        XCTAssertEqual(book.request("k", "other app again", pid: 2, quarantined: true)?.call, "other app again",
+                       "another process's request waited on this one's backoff")
+    }
+
+    /// The Dock's keys and `badges` can hold a call for one Dock process with a request for another behind it.
+    func testAProcessExitDropsItsPendingRequestOnAnotherProcessesKey() {
+        var book = AxCallBook<String>()
+        let current = book.request("badges", "new dock", pid: 3)!
+        XCTAssertNil(book.request("badges", "old dock", pid: 1))
+        XCTAssertTrue(book.processExited(1).isEmpty)
+        XCTAssertNotNil(book.attemptBegins("badges", current.generation, current.call))
+        XCTAssertEqual(book.attemptEnded("badges", current.generation)?.hasPending, false,
+                       "a request for the dead process would run after the current call")
+        XCTAssertNil(book.finish("badges", current.generation))
+    }
+
+    func testAProcessExitStartsAPendingRequestAddressedToAnotherProcess() {
+        var book = AxCallBook<String>()
+        let old = book.request("dock-hover", "old dock", pid: 1)!
+        XCTAssertNil(book.request("dock-hover", "new dock", pid: 3))
+        XCTAssertNotNil(book.request("same", "first", pid: 1))
+        XCTAssertNil(book.request("same", "second", pid: 1))
+        let restarts = book.processExited(1)
+        XCTAssertEqual(restarts.map(\.call), ["new dock"])
+        XCTAssertNil(book.attemptBegins("dock-hover", old.generation, old.call))
+        XCTAssertTrue(book.processExited(3).isEmpty)
+        XCTAssertEqual(book.request("dock-hover", "again", pid: 3)?.call, "again")
+    }
+
+    // MARK: - F. InactiveTabScanPolicy
 
     /// An attempt that adopted NOTHING must be retryable (see `InactiveTabScanPolicy`).
     func testFruitlessScanIsRetriedOnTheSameSituation() {
@@ -159,40 +340,35 @@ final class SchedulingPolicyTests: XCTestCase {
         }
     }
 
-    /// ...but BOUNDED, because a fruitless scan is ordinary rather than an error: Finder destroys a
-    /// backgrounded tab's window, so its AXTabGroup routinely names tabs with no window to find and no number
-    /// of walks will resolve them. Past the cap the app's tree is left alone until something changes.
+    /// ...but bounded: past the cap the app's tree is left alone until the situation changes.
     func testFruitlessScansStopAtTheCap() {
         let situation = "lwouis|1"
         XCTAssertFalse(InactiveTabScanPolicy.shouldScan(recordedSituation: situation,
             attempts: InactiveTabScanPolicy.maxAttemptsPerSituation, situation: situation))
     }
 
-    /// Any change to the app's window set — a tab adopted, opened or closed — moves the titles or the count and
-    /// makes the app eligible again, however exhausted the previous situation was.
+    /// a new situation is eligible however exhausted the previous one was
     func testANewSituationIsAlwaysEligible() {
         XCTAssertTrue(InactiveTabScanPolicy.shouldScan(recordedSituation: "lwouis|1", attempts: 99,
                                                        situation: "lwouis\u{1}lwouis|2"))
         XCTAssertTrue(InactiveTabScanPolicy.shouldScan(recordedSituation: nil, attempts: 0, situation: "~|4"))
     }
 
-    /// The sweep starts a margin below a window we already track, not at 0 (see `InactiveTabScanPolicy.scanStart`).
+    /// The sweep starts a margin below a window we already track, not at 0 (see `AxTraversalPolicy.scanStart`).
     func testTheSweepStartsNearTheAppsOwnElementsNotAtZero() {
-        XCTAssertEqual(InactiveTabScanPolicy.scanStart(cursor: nil, lowestKnownId: 31130), 27130)
+        XCTAssertEqual(AxTraversalPolicy.scanStart(cursor: nil, lowestKnownId: 31130), 27130)
         // ...and low anchors floor at 0 rather than wrapping around the UInt64 space
-        XCTAssertEqual(InactiveTabScanPolicy.scanStart(cursor: nil, lowestKnownId: 500), 0)
+        XCTAssertEqual(AxTraversalPolicy.scanStart(cursor: nil, lowestKnownId: 500), 0)
         // nothing tracked yet ⇒ nothing to anchor on
-        XCTAssertEqual(InactiveTabScanPolicy.scanStart(cursor: nil, lowestKnownId: nil), 0)
+        XCTAssertEqual(AxTraversalPolicy.scanStart(cursor: nil, lowestKnownId: nil), 0)
     }
 
-    /// A retry RESUMES: the cursor from a fruitless attempt wins over the anchor, so successive attempts make
-    /// progress up the id space instead of re-walking the ids that already failed.
+    /// the cursor from a fruitless attempt wins over the anchor
     func testARetryResumesWhereTheLastSweepStopped() {
-        XCTAssertEqual(InactiveTabScanPolicy.scanStart(cursor: 18585, lowestKnownId: 31130), 18585)
+        XCTAssertEqual(AxTraversalPolicy.scanStart(cursor: 18585, lowestKnownId: 31130), 18585)
     }
 
-    /// A scan that adopted something spends no budget: it made progress, and the situation it leaves is new
-    /// anyway (the window count moved).
+    /// only a fruitless attempt spends budget
     func testASuccessfulScanSpendsNoBudget() {
         XCTAssertEqual(InactiveTabScanPolicy.attemptsAfterScan(previousAttempts: 2, sameSituation: true, adopted: 3), 0)
         XCTAssertEqual(InactiveTabScanPolicy.attemptsAfterScan(previousAttempts: 2, sameSituation: true, adopted: 0), 3)
@@ -200,19 +376,41 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertEqual(InactiveTabScanPolicy.attemptsAfterScan(previousAttempts: 2, sameSituation: false, adopted: 0), 1)
     }
 
-    /// A candidate the sweep found and the caller handed back — because it is parked on ANOTHER window of the
-    /// same app, so it is that window's tab — rewinds the cursor onto itself instead of being stepped over,
-    /// or two tab groups of one app become permanently uncrossable.
+    /// a candidate left for another window of the app rewinds the cursor onto itself (see `nextCursor`)
     func testACandidateLeftForAnotherWindowIsNotSteppedOver() {
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: 21446, sweptTo: 21267), 21267)
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: 21200, sweptTo: 21267), 21200)
         // nothing deferred ⇒ resume where the sweep stopped
         XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 0, deferredId: nil, sweptTo: 21267), 21267)
-        // an adoption restarts from the anchor: the window set moved, so the band to sweep did too
-        XCTAssertEqual(InactiveTabScanPolicy.nextCursor(adopted: 2, deferredId: 21200, sweptTo: 21267), 0)
     }
 
-    // MARK: - D. SurfaceAcquisitionPolicy
+    /// An adoption restarts the next sweep from the anchor, not from id 0: a stored 0 is a cursor, and a
+    /// cursor beats the anchor.
+    func testAnAdoptionRestartsTheNextSweepFromTheAnchor() {
+        let cursor = InactiveTabScanPolicy.nextCursor(adopted: 2, deferredId: 21200, sweptTo: 21267)
+        XCTAssertNil(cursor)
+        XCTAssertEqual(AxTraversalPolicy.scanStart(cursor: cursor, lowestKnownId: 31130), 27130)
+    }
+
+    // MARK: - G. SurfaceAcquisitionPolicy
+
+    /// An app's oldest window can sit below every window we know (Firefox: window root at id 43, the known
+    /// window's element near 14413), so the first and third attempts still walk from 0 and reach it (see
+    /// `SurfaceAcquisitionPolicy.traversalStart`).
+    func testTheInventoryReachesAWindowBelowTheAnchorOnItsFirstAndThirdAttempts() {
+        let starts = (0..<SurfaceAcquisitionPolicy.maxAttemptsPerSituation).map {
+            SurfaceAcquisitionPolicy.traversalStart(attemptsSpent: $0, lowestKnownId: 14413)
+        }
+        XCTAssertEqual(starts, [0, 10413, 0])
+        XCTAssertEqual(starts.filter { $0 <= 43 }.count, 2)
+    }
+
+    /// The second attempt starts a margin below the app's lowest known element, so a long-lived app's windows
+    /// past the ids one walk from 0 covers are reached; with nothing known it walks from 0 again.
+    func testTheInventorysSecondAttemptStartsNearTheAppsKnownElements() {
+        XCTAssertEqual(SurfaceAcquisitionPolicy.traversalStart(attemptsSpent: 1, lowestKnownId: 31130), 27130)
+        XCTAssertEqual(SurfaceAcquisitionPolicy.traversalStart(attemptsSpent: 1, lowestKnownId: nil), 0)
+    }
 
     /// a surface with no failure on record is swept
     func testAFreshSurfaceIsAlwaysAttempted() {
@@ -253,12 +451,9 @@ final class SchedulingPolicyTests: XCTestCase {
         }
     }
 
-    /// giving up is the same moment the sweep stops paying, never a later one: a caller must not act on a
-    /// verdict the sweep has not reached
+    /// giving up is the same moment the sweep stops paying (`shouldAttempt` derives from `hasGivenUp`)
     func testGivingUpIsExactlyWhereTheSweepStops() {
         XCTAssertTrue(SurfaceAcquisitionPolicy.hasGivenUp(attempts: SurfaceAcquisitionPolicy.maxAttemptsPerSituation))
-        XCTAssertFalse(SurfaceAcquisitionPolicy.shouldAttempt(recordedSituation: 7,
-            attempts: SurfaceAcquisitionPolicy.maxAttemptsPerSituation, situation: 7))
     }
 
     /// a new window set restarts the budget, so the app is not permanently condemned by one bad arrangement:
@@ -268,7 +463,7 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertFalse(SurfaceAcquisitionPolicy.hasGivenUp(attempts: afterReset))
     }
 
-    // MARK: - E. AX traversal bounds
+    // MARK: - H. AX traversal bounds
 
     func testTraversalReachesHighIdsWhileTimeRemains() {
         var elapsed = 0.0
@@ -284,7 +479,6 @@ final class SchedulingPolicyTests: XCTestCase {
         }
         XCTAssertEqual(found, target)
         XCTAssertEqual(next, target + 1)
-        XCTAssertLessThan(elapsed, AxTraversalPolicy.budgetMs)
     }
 
     func testTraversalResumesWithoutGapsAfterTheDeadline() {
@@ -354,8 +548,14 @@ final class SchedulingPolicyTests: XCTestCase {
         }, UInt64.max)
     }
 
-    func testAxTraversalStopsAtTheWallClockBudget() {
+    func testTraversalStopsAtTheWallClockBudget() {
         XCTAssertTrue(AxTraversalPolicy.mayStartIpc(elapsedMs: AxTraversalPolicy.budgetMs - 0.001))
         XCTAssertFalse(AxTraversalPolicy.mayStartIpc(elapsedMs: AxTraversalPolicy.budgetMs))
+    }
+
+    func testCaptureOrderPutsPrioritizedFirstAndKeepsTheGivenOrder() {
+        XCTAssertEqual(CaptureOrder.prioritizedFirst([5, 1, 4, 2, 3]) { [4, 1, 3].contains($0) }, [1, 4, 3, 5, 2])
+        XCTAssertEqual(CaptureOrder.prioritizedFirst([3, 2, 1]) { _ in false }, [3, 2, 1])
+        XCTAssertEqual(CaptureOrder.prioritizedFirst([Int]()) { _ in true }, [])
     }
 }

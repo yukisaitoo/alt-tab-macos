@@ -17,10 +17,12 @@ Selection identity survives a window removal before its scheduled repaint.
 
 ## BatchCoalescer
 
-An initial request schedules one asynchronous batch without a clock-based delay. Requests before its
-start share the batch. Until the read has completed and its result is applied, further requests merge
-into one pending set, including requests for new keys. Completing the read schedules that set once.
-An empty answer must still call completion. The read must invoke completion exactly once, on main.
+An initial request schedules one asynchronous batch without a clock-based delay; an empty request schedules
+nothing. Requests before its start share the batch. Until the read has completed and its result is applied,
+further requests merge into one pending set, including requests for new keys. Completing the read schedules
+that set once.
+Calling completion is the read's duty: exactly once, on main, even for an empty answer, or the coalescer
+never schedules again.
 
 WindowServer geometry/state reads and window discovery use separate instances, allowing the two kinds
 of work to progress independently while limiting each to one operation in flight. Geometry answers are

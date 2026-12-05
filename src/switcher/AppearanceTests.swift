@@ -1,18 +1,17 @@
 import XCTest
 
 final class AppearanceTests: XCTestCase {
-    // TODO add 6, 7, 8 rowsCount and reuse vertical screens data from bellow
     func testGoodValuesForThumbnailsWidthMinMax() throws {
         var actual: (CGFloat, CGFloat)
         for (model, (pixelWidth, pixelHeight), _, (expectedHorizontal, _), expectedArray) in screens {
             for (rowCount, expectedMin, expectedMax) in expectedArray {
-                actual = AppearanceTestable.goodValuesForThumbnailsWidthMinMax((pixelWidth * expectedHorizontal) / (pixelHeight * 0.8), CGFloat(rowCount))
+                let panelRatio = AppearanceTestable.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: expectedHorizontal)
+                actual = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rowCount))
                 XCTAssertEqual(actual.0, expectedMin, accuracy: 0.01, model)
                 XCTAssertEqual(actual.1, expectedMax, accuracy: 0.01, model)
             }
         }
     }
-
 
     func testComfortableWidth() throws {
         var actual: Double
@@ -34,18 +33,46 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(AppearanceTestable.comfortableWidth(nil), 0.9)
     }
 
-    /// Portrait-oriented usage (aspectRatio < 1) takes the second formula branch with different
-    /// constants. The fixture above is horizontal-only; this pins the portrait path.
+    /// Portrait-oriented usage (aspectRatio < 1) takes the second formula branch with different constants. The
+    /// screens table below only has landscape ratios (>= 1); this pins the portrait branch at the row counts a
+    /// vertical screen gets.
     func testGoodValuesForThumbnailsWidthMinMaxPortrait() throws {
-        // aspectRatio = 0.5, rowsCount = 4 → minRatio = 1.3/4 = 0.325, maxRatio = 2.1/4 = 0.525
-        // Then clamp: lo = max(0.09, 0.325) = 0.325, hi = min(0.30, 0.525) = 0.30
-        let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(0.5, 4)
-        XCTAssertEqual(lo, 0.325, accuracy: 0.001)
-        XCTAssertEqual(hi, 0.30, accuracy: 0.001)
-        // smaller portrait ratio with more rows → both fall into the clamp zone
+        for (rows, expectedMin) in [(5, 0.26), (6, 0.217), (7, 0.186)] as [(CGFloat, CGFloat)] {
+            let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(0.5, rows)
+            XCTAssertEqual(lo, expectedMin, accuracy: 0.001, "rows=\(rows)")
+            XCTAssertEqual(hi, 0.30, accuracy: 0.001, "rows=\(rows)")
+        }
+        // 16 rows, more than the Size preference picks, exercises the lower clamp
         let (lo2, hi2) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(0.5, 16)
-        XCTAssertEqual(lo2, max(0.09, 1.3 / 16), accuracy: 0.001)
-        XCTAssertEqual(hi2, min(0.30, 2.1 / 16), accuracy: 0.001)
+        XCTAssertEqual(lo2, 0.09, accuracy: 0.001)
+        XCTAssertEqual(hi2, 0.131, accuracy: 0.001)
+    }
+
+    /// A 16:9 TV over ~1.2m wide driven at a 16:10 resolution gets comfortableWidth 0.45 and a panel ratio below 1,
+    /// so the portrait formula runs with landscape row counts and its min lands far above 0.30.
+    func testGoodValuesForThumbnailsWidthMinMaxLargeTvAt16By10() throws {
+        let panelRatio = AppearanceTestable.panelAspectRatio(screenWidth: 2560, screenHeight: 1600, widthOnScreen: 0.45)
+        for rows: CGFloat in [2, 3] {
+            let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, rows)
+            XCTAssertEqual(lo, 0.30, accuracy: 0.001)
+            XCTAssertEqual(hi, 0.30, accuracy: 0.001)
+        }
+    }
+
+    /// Every fixture screen, used either way round, at every row count the Size preference can pick.
+    func testGoodValuesForThumbnailsWidthMinMaxNeverInverts() throws {
+        for (model, (pixelWidth, pixelHeight), _, (horizontal, vertical), _) in screens {
+            let cases = [(AppearanceTestable.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: horizontal), [2, 3, 4]),
+                         (AppearanceTestable.panelAspectRatio(screenWidth: pixelHeight, screenHeight: pixelWidth, widthOnScreen: vertical), [5, 6, 7])]
+            for (panelRatio, rowCounts) in cases {
+                for rows in rowCounts {
+                    let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rows))
+                    XCTAssertGreaterThanOrEqual(lo, 0.09, model)
+                    XCTAssertLessThanOrEqual(lo, hi, "\(model) rows=\(rows)")
+                    XCTAssertLessThanOrEqual(hi, 0.30, model)
+                }
+            }
+        }
     }
 
     func testThumbnailPlaceholderReservesKnownWindowGeometryWhileCaptureIsAvailable() {
@@ -65,26 +92,26 @@ final class AppearanceTests: XCTestCase {
 
     private let screens: [(String, (CGFloat, CGFloat), (CGFloat, CGFloat), (CGFloat, CGFloat), [(Int, CGFloat, CGFloat)])] = [
         // screen model, (widthInPixels, heightInPixels), (physicalWidthInMM, physicalHeightInMM), (expectedWidthForHorizontal, expectedWidthForVertical), (rowCount, expectedMinWidth, expectedMaxWidth)
-        ("11\" Laptop: MacBook Air 11\": HD", (1366, 768), (255.7, 178.6), (0.90, 0.90), [(3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
-        ("13\" Laptop: MacBook Air 13\": WXGA+", (1440, 900), (304.1, 197.8), (0.90, 0.90), [(3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
-        ("14\" Laptop: MacBook Pro 14\": 3K", (3024, 1964), (311.0, 221.1), (0.90, 0.90), [(3, 0.13, 0.29), (4, 0.10, 0.22), (5, 0.09, 0.17)]),
-        ("15\" Laptop: MacBook Pro 15\": QXGA", (2880, 1800), (344.4, 233.0), (0.90, 0.90), [(3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
-        ("16\" Laptop: MacBook Pro 16\": 3.5K", (3456, 2234), (358.4, 245.9), (0.90, 0.90), [(3, 0.13, 0.29), (4, 0.10, 0.22), (5, 0.09, 0.17)]),
-        ("19\" Monitor: Apple Studio Display 19\": HD", (1440, 900), (403.0, 236.0), (0.90, 0.90), [(3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
-        ("20\" Monitor: Apple Cinema Display 20\": WSXGA+", (1680, 1050), (440.0, 268.0), (0.90, 0.90), [(3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
-        ("21\" Monitor: LG 21:9 UltraWide: UWHD", (2560, 1080), (470.0, 290.0), (0.90, 0.90), [(3, 0.09, 0.19), (4, 0.09, 0.14), (5, 0.09, 0.11)]),
-        ("22\" Monitor: ASUS 22\" Full HD: Full HD", (1920, 1080), (485.0, 290.0), (0.90, 0.90), [(3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
-        ("24\" Monitor: Dell P2419H: Full HD", (1920, 1080), (531.3, 298.6), (0.90, 0.90), [(3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
-        ("27\" Monitor: LG 27UK850-W: 4K", (3840, 2160), (596.8, 336.4), (0.90, 0.90), [(3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
-        ("30\" Monitor: BenQ PD3200U: 4K", (3840, 2160), (657.5, 376.3), (0.90, 0.90), [(3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
-        ("32\" Monitor: BenQ EW3270U: 4K", (3840, 2160), (711.5, 398.9), (0.84, 0.90), [(3, 0.12, 0.27), (4, 0.09, 0.20), (5, 0.09, 0.16)]),
-        ("34\" UltraWide Monitor: LG 34UC79G-B: UWHD", (2560, 1080), (798.5, 336.5), (0.75, 0.90), [(3, 0.10, 0.22), (4, 0.09, 0.17), (5, 0.09, 0.14)]),
-        ("34\" UltraWide Monitor: LG 34WN80C-B: UWQHD", (3440, 1440), (799.8, 334.8), (0.75, 0.90), [(3, 0.10, 0.22), (4, 0.09, 0.17), (5, 0.09, 0.13)]),
-        ("32\" TV: Samsung UE32T5300: Full HD", (1920, 1080), (715.0, 406.0), (0.83, 0.90), [(3, 0.13, 0.27), (4, 0.09, 0.20), (5, 0.09, 0.16)]),
-        ("40\" TV: Samsung Q60B: 4K", (3840, 2160), (889.0, 510.0), (0.67, 0.90), [(3, 0.16, 0.30), (4, 0.12, 0.25), (5, 0.09, 0.20)]),
-        ("43\" TV: LG 43UN7300: 4K", (3840, 2160), (956.0, 551.0), (0.62, 0.90), [(3, 0.17, 0.30), (4, 0.13, 0.27), (5, 0.10, 0.22)]),
-        ("50\" TV: Samsung TU8000: 4K", (3840, 2160), (1110.0, 630.0), (0.54, 0.90), [(3, 0.19, 0.30), (4, 0.15, 0.30), (5, 0.12, 0.25)]),
-        ("55\" TV: LG OLED55CXPUA: 4K", (3840, 2160), (1210.0, 715.0), (0.49, 0.83), [(3, 0.21, 0.30), (4, 0.16, 0.30), (5, 0.13, 0.28)]),
-        ("60\" TV: Vizio 60-inch 4K: 4K", (3840, 2160), (1320.0, 750.0), (0.45, 0.80), [(3, 0.23, 0.30), (4, 0.17, 0.30), (5, 0.14, 0.30)]),
+        ("11\" Laptop: MacBook Air 11\": HD", (1366, 768), (255.7, 178.6), (0.90, 0.90), [(2, 0.17, 0.30), (3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
+        ("13\" Laptop: MacBook Air 13\": WXGA+", (1440, 900), (304.1, 197.8), (0.90, 0.90), [(2, 0.19, 0.30), (3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
+        ("14\" Laptop: MacBook Pro 14\": 3K", (3024, 1964), (311.0, 221.1), (0.90, 0.90), [(2, 0.20, 0.30), (3, 0.13, 0.29), (4, 0.10, 0.22), (5, 0.09, 0.17)]),
+        ("15\" Laptop: MacBook Pro 15\": QXGA", (2880, 1800), (344.4, 233.0), (0.90, 0.90), [(2, 0.19, 0.30), (3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
+        ("16\" Laptop: MacBook Pro 16\": 3.5K", (3456, 2234), (358.4, 245.9), (0.90, 0.90), [(2, 0.20, 0.30), (3, 0.13, 0.29), (4, 0.10, 0.22), (5, 0.09, 0.17)]),
+        ("19\" Monitor: Apple Studio Display 19\": HD", (1440, 900), (403.0, 236.0), (0.90, 0.90), [(2, 0.19, 0.30), (3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
+        ("20\" Monitor: Apple Cinema Display 20\": WSXGA+", (1680, 1050), (440.0, 268.0), (0.90, 0.90), [(2, 0.19, 0.30), (3, 0.13, 0.28), (4, 0.10, 0.21), (5, 0.09, 0.17)]),
+        ("21\" Monitor: LG 21:9 UltraWide: UWHD", (2560, 1080), (470.0, 290.0), (0.90, 0.90), [(2, 0.13, 0.28), (3, 0.09, 0.19), (4, 0.09, 0.14), (5, 0.09, 0.11)]),
+        ("22\" Monitor: ASUS 22\" Full HD: Full HD", (1920, 1080), (485.0, 290.0), (0.90, 0.90), [(2, 0.17, 0.30), (3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
+        ("24\" Monitor: Dell P2419H: Full HD", (1920, 1080), (531.3, 298.6), (0.90, 0.90), [(2, 0.17, 0.30), (3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
+        ("27\" Monitor: LG 27UK850-W: 4K", (3840, 2160), (596.8, 336.4), (0.90, 0.90), [(2, 0.17, 0.30), (3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
+        ("30\" Monitor: BenQ PD3200U: 4K", (3840, 2160), (657.5, 376.3), (0.90, 0.90), [(2, 0.17, 0.30), (3, 0.12, 0.25), (4, 0.09, 0.19), (5, 0.09, 0.15)]),
+        ("32\" Monitor: BenQ EW3270U: 4K", (3840, 2160), (711.5, 398.9), (0.84, 0.90), [(2, 0.19, 0.30), (3, 0.12, 0.27), (4, 0.09, 0.20), (5, 0.09, 0.16)]),
+        ("34\" UltraWide Monitor: LG 34UC79G-B: UWHD", (2560, 1080), (798.5, 336.5), (0.75, 0.90), [(2, 0.16, 0.30), (3, 0.10, 0.22), (4, 0.09, 0.17), (5, 0.09, 0.14)]),
+        ("34\" UltraWide Monitor: LG 34WN80C-B: UWQHD", (3440, 1440), (799.8, 334.8), (0.75, 0.90), [(2, 0.16, 0.30), (3, 0.10, 0.22), (4, 0.09, 0.17), (5, 0.09, 0.13)]),
+        ("32\" TV: Samsung UE32T5300: Full HD", (1920, 1080), (715.0, 406.0), (0.83, 0.90), [(2, 0.19, 0.30), (3, 0.13, 0.27), (4, 0.09, 0.20), (5, 0.09, 0.16)]),
+        ("40\" TV: Samsung Q60B: 4K", (3840, 2160), (889.0, 510.0), (0.67, 0.90), [(2, 0.24, 0.30), (3, 0.16, 0.30), (4, 0.12, 0.25), (5, 0.09, 0.20)]),
+        ("43\" TV: LG 43UN7300: 4K", (3840, 2160), (956.0, 551.0), (0.62, 0.90), [(2, 0.25, 0.30), (3, 0.17, 0.30), (4, 0.13, 0.27), (5, 0.10, 0.22)]),
+        ("50\" TV: Samsung TU8000: 4K", (3840, 2160), (1110.0, 630.0), (0.54, 0.90), [(2, 0.29, 0.30), (3, 0.19, 0.30), (4, 0.15, 0.30), (5, 0.12, 0.25)]),
+        ("55\" TV: LG OLED55CXPUA: 4K", (3840, 2160), (1210.0, 715.0), (0.49, 0.83), [(2, 0.30, 0.30), (3, 0.21, 0.30), (4, 0.16, 0.30), (5, 0.13, 0.28)]),
+        ("60\" TV: Vizio 60-inch 4K: 4K", (3840, 2160), (1320.0, 750.0), (0.45, 0.80), [(2, 0.30, 0.30), (3, 0.23, 0.30), (4, 0.17, 0.30), (5, 0.14, 0.30)]),
     ]
 }

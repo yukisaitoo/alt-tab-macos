@@ -11,14 +11,16 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
 - A panel shows only for a running app's item (subrole `AXApplicationDockItem`): never Trash, folders,
   separators or minimized-window tiles. Not while Mission Control or Show Desktop is active, nor while the
   switcher is open.
-- The item maps to a tracked app by bundle id, then by bundle path (some apps run from a different path than
-  the Dock's URL). With several instances of one app, the first wins. An app launched under 250ms ago is not
-  tracked yet; the next hover finds it.
+- The item maps to a tracked app by bundle path, so two copies of one app (Xcode and Xcode-beta) each show their
+  own windows, then by bundle id (some apps run from a different path than the Dock's URL). With several
+  processes of one path, the first wins. An app launched under 250ms ago is not tracked yet; the next hover
+  finds it.
 - The read is ignored when the pointer is no longer on the item (8pt slop), when the app is already shown
   (the Dock repeats its notification), or when the app is dismissed (below).
 - A mouse-down during the wait (plus 0.3s, as the Dock can repeat its notification after a click), or a
   button held (a drag onto the Dock), dismisses the app instead of showing it.
-- An app with no window to list shows nothing.
+- An app with no window to list shows nothing, and hides the panel of the app shown before it without dismissing
+  that app.
 
 ### Placement
 - Accessibility frames are flipped against the primary screen. The Dock's edge comes from its list's shape:
@@ -32,7 +34,8 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
   shown icon, in the strip between them, or while a new hover is pending (at most 1s). Otherwise the panel
   hides after 0.25s unless one of those comes back.
 - Moving to another icon keeps the panel until the new one is ready, then it moves and refills in place.
-- Any click outside the panel, a tile click, the app quitting, or the switcher opening hides it.
+- Any click in another app, a tile click, the app quitting, or the switcher opening hides it
+  (`AppWindowsPanelSpecs.md`).
 - Once hidden, the app it showed is dismissed: it won't show again until the pointer leaves its icon.
 - With an auto-hidden Dock, moving into the panel lets the Dock hide; the panel stays until the pointer
   leaves it.

@@ -2,12 +2,9 @@
 
 ## Summary
 
-`ShortcutModifierResolver` is the pure decision kernel for `ATShortcut.modifiersMatch`: given a
-keyboard event's modifier set and a configured shortcut's modifiers, does the event match the
-shortcut? Extracted from `ATShortcut` so its branch order is unit-tested (same rationale as
-`NativeHotkeyResolver`, #5653). `ATShortcut` is the thin adapter that gathers the inputs from
-`SwitcherSession` (is a session active, which hold modifiers apply) and `ControlsTab`, then calls this
-kernel.
+`ShortcutModifierResolver.matches` answers whether a keyboard event's modifier set matches a configured
+shortcut's modifiers, given the hold modifiers, whether the shortcut is the hold or the next-window shortcut,
+and whether a switcher session is active.
 
 All modifier arguments are *cleaned* Carbon bitmasks (`CarbonModifierFlags.cleaned()`). The kernel
 only compares bits, so tests use opaque bit values.

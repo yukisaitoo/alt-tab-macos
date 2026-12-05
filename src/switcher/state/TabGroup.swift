@@ -30,8 +30,9 @@ class TabGroups {
     static func isTabbed(_ wid: CGWindowID) -> Bool { table.isTabbed(wid) }
 
     /// Take `wid` out of its group: the window was destroyed. Its group shrinks; with ≤ 1 member left it
-    /// dissolves (a single window can't be a tab group). A member that leaves KEEPS the Space its group lent
-    /// it, still marked borrowed — see `Window.spaceIsBorrowed` for why stripping it hid live windows.
+    /// dissolves (a single window can't be a tab group). A member that leaves, including the survivor of a
+    /// dissolved group, KEEPS the Space its group lent it, still marked borrowed — see
+    /// `TrackedWindow.spaceIsBorrowed` (`testLeavingAGroupKeepsTheLentSpaceSoALiveWindowIsNotHidden`).
     static func remove(_ wid: CGWindowID, reason: String) {
         var t = table
         let m = t.remove(wid, reason: reason, repPicker: repPicker)

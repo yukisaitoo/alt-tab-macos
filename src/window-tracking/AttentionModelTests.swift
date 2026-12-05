@@ -173,9 +173,9 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.currentUserContext, .unknown)
     }
 
-    /// #5974's shape: an app raising all its windows emits one true answer per window, 0.6 ms apart, and ends
-    /// on the window it started on. Taking every answer still lands there, which is why the settle needs
-    /// nothing guessed in advance and taken back afterwards.
+    /// #5974's shape: an app raising all its windows emits one true answer per window and ends on the window it
+    /// started on. This covers the reducer only: taking every answer still lands there. Each step does move the
+    /// front, and the settle that keeps those steps out of the order is tested in `AttentionDriverTests`.
     func testARaiseBurstEndsWhereItStarted() {
         var state = state()
         name(&state, .app, wid(p1, 1), 2)

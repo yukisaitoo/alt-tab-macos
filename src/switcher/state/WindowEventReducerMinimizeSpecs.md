@@ -18,11 +18,22 @@ Nothing a query can ask is prompt on this path. MEASURED live on 2026-08-04 (mac
 Dock's `AXMinimizedWindowDockItem`, 8/8): the Dock press emits the 815 within ~30ms, but the app keeps
 answering `kAXMinimized = true` for **~530ms**, and the WindowServer's own `tags` bit for ~644ms — later still.
 The window genuinely is still minimized until the animation ends. Restoring the same window through AX instead
-flips the flag in ~35ms. So the flag must clear from the event alone, and both readers of the WindowServer
-minimized bit apply the same rule: a `true` is believed only while `carried.offScreen` still holds the wid.
+flips the flag in ~35ms. So the flag must clear from the event alone, and the WindowServer state query
+believes a `true` only while `carried.offScreen` still holds the wid. Discovery reads the same tag and follows
+the rule for a window AltTab does not track yet, below.
 
 With `showMinimizedWindows == .showAtTheEnd` a stale flag drops the window into the end bucket, at the very
 back of the list. Under the default `.show` the same staleness is invisible in the ordering.
+
+A window AltTab does not track yet is created from that same tag, by the discovery its order-in asks for
+(~80ms in) or by attention admitting it. So the reducer remembers an order-in of an untracked wid until its
+next order-out (`carried.orderedInUntracked`), and the discovery landing clears a `true` the order-in
+contradicts. So does the ordered-in bit of a window already tracked when it lands (admitted by attention, or kept on
+WindowServer evidence and re-acquired), whose landing re-writes the tag. A
+window discovered minimized with no order-in seen, such as one minimized before AltTab started, keeps the flag.
+The landing's own row cannot help: during a restore it reads minimized and off screen, both stale. The cost is
+a window minimized between its order-in and its landing: it lands unminimized until its 816, whose query
+restores the flag (~500ms).
 
 ## Clearing the flag moves nothing
 

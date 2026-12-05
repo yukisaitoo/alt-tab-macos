@@ -39,12 +39,12 @@ enum WindowTitle {
         for scalar in raw.unicodeScalars {
             if isLineBreak(scalar) {
                 while let last = out.last, isHorizontalSpace(last) { out.removeLast() }
-                pendingSeparator = !out.isEmpty
+                pendingSeparator = true
                 continue
             }
             if pendingSeparator {
                 if isHorizontalSpace(scalar) { continue }
-                out.append(" ")
+                if !out.isEmpty { out.append(" ") }
                 pendingSeparator = false
             }
             out.append(scalar)

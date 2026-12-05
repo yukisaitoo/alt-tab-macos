@@ -3,14 +3,14 @@ import Carbon.HIToolbox.Events
 
 class CursorEvents {
     private static var eventTap: CFMachPort!
-    private static var shouldBeEnabled: Bool!
+    private static var shouldBeEnabled = false
     private static var mouseDownTarget: AnyObject?
     /// true once the tap has observed a leftMouseDown since the switcher showed (reset per gesture and on
     /// each show). A drag from another app started before the switcher showed, so its down was never seen —
     /// that is how `handleLeftMouseUp` recognizes that drag's up and yields it.
     private static var sawLeftMouseDown = false
-    static var deadZoneInitialPosition: CGPoint?
-    static var isAllowedToMouseHover = true
+    private static var deadZoneInitialPosition: CGPoint?
+    private static var isAllowedToMouseHover = true
 
     static func toggle(_ enabled: Bool) {
         guard enabled != shouldBeEnabled else { return }
@@ -18,7 +18,7 @@ class CursorEvents {
         if !enabled {
             deadZoneInitialPosition = nil
         } else {
-            sawLeftMouseDown = false // fresh session: a drag in flight when we show has no down we saw
+            sawLeftMouseDown = false
         }
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: enabled)
@@ -27,8 +27,8 @@ class CursorEvents {
 
     static func reEnableTapIfNeeded() {
         // nil until `observe()` created the tap; a wake while the startup-failure alert is up still lands here.
-        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: shouldBeEnabled ?? false) {
-            Logger.warning { "" }
+        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: shouldBeEnabled) {
+            Logger.warning { "mouse tap re-enabled" }
         }
     }
 
@@ -39,21 +39,25 @@ class CursorEvents {
             options: .defaultTap,
             eventsOfInterest: eventMask,
             callback: handleEvent,
-            // we run on main-thread directly since all we do is check NSEvent and UI coordinates, which we must do on main-thread
+            // Main thread: the callback reads AppKit/UI state and runs click actions. It must stay fast: an
+            // active tap that stalls freezes global mouse input and gets tapDisabledByTimeout.
             runLoop: CFRunLoopGetMain())
-        if eventTap != nil {
-            toggle(false)
-        }
+        // `createRequiredTap` returns the tap enabled; it stays off until a show calls `toggle(true)`.
+        if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: false) }
     }
 
+    /// The tap stays on after the session ends, until the panel has ordered out (`App.finishHideUi`). Clicks
+    /// in that gap belong to whatever is under them, so buttons pass through, except the up of a left click
+    /// whose down was swallowed: the pair is swallowed whole, and the invisible tile under it acts on nothing.
     private static let handleEvent: CGEventTapCallBack = { _, type, cgEvent, _ in
+        let sessionEnded = !SwitcherSession.isActive
         switch type {
-            case .leftMouseDown: return handleLeftMouseDown(cgEvent)
+            case .leftMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleLeftMouseDown(cgEvent)
             case .leftMouseUp: return handleLeftMouseUp(cgEvent)
-            case .rightMouseDown: return handleRightMouseDown(cgEvent)
-            case .rightMouseUp: return handleRightMouseUp(cgEvent)
-            case .otherMouseDown: return handleOtherMouseDown(cgEvent)
-            case .otherMouseUp: return handleOtherMouseUp(cgEvent)
+            case .rightMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleRightMouseDown(cgEvent)
+            case .rightMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleRightMouseUp(cgEvent)
+            case .otherMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleOtherMouseDown(cgEvent)
+            case .otherMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleOtherMouseUp(cgEvent)
             case .mouseMoved: return handleMouseMoved(cgEvent)
             case .tapDisabledByUserInput, .tapDisabledByTimeout:
                 if shouldBeEnabled { CGEvent.tapEnable(tap: eventTap!, enable: true) }
@@ -63,7 +67,7 @@ class CursorEvents {
     }
 
     private static func handleLeftMouseDown(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
-        sawLeftMouseDown = true // this gesture's down is ours; its up is a click, not a foreign drop
+        sawLeftMouseDown = true
         if ContextMenuEvents.isMenuOpen { return Unmanaged.passUnretained(cgEvent) }
         guard isPointerInsideUi() else { return nil }
         mouseDownTarget = (findButtonUnderPointer() ?? findTileViewUnderPointer()) as AnyObject?
@@ -73,11 +77,13 @@ class CursorEvents {
     private static func handleLeftMouseUp(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
         let sawDown = sawLeftMouseDown
         sawLeftMouseDown = false
-        // a drag from another app ends with a leftMouseUp whose matching down we never saw (it happened
-        // before the switcher showed). Don't swallow it, or the drop never concludes and the file stays
-        // stuck on the cursor (#5350). Let the source app conclude it.
+        // #5350: swallowing a foreign drag's up leaves the file stuck on the cursor.
         if !sawDown {
             return Unmanaged.passUnretained(cgEvent)
+        }
+        guard SwitcherSession.isActive else {
+            mouseDownTarget = nil
+            return nil
         }
         if ContextMenuEvents.isMenuOpen { return Unmanaged.passUnretained(cgEvent) }
         guard isPointerInsideUi() else {
@@ -138,7 +144,7 @@ class CursorEvents {
         isAllowedToMouseHover = false
     }
 
-    static func isAllowedToReactToPointerMovement(_ location: CGPoint) -> Bool {
+    private static func isAllowedToReactToPointerMovement(_ location: CGPoint) -> Bool {
         updateDeadzoneSituation(location)
         return isAllowedToMouseHover
     }

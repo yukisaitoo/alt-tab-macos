@@ -18,8 +18,12 @@ import Cocoa
 class AttentionEngine {
     private static var driver = AttentionDriver()
     private static var generations = [pid_t: UInt64]()
+    /// Pids `generation(of:)` gave a generation before their process started here (an app already running at
+    /// launch, or one a click named first). Their first `processStarted` adopts it rather than bumping it,
+    /// or waiters stamped with it would be dropped as if the process had relaunched.
+    private static var lazilyAssigned = Set<pid_t>()
 
-    static var currentUserContext: CurrentUserContext { driver.attention.currentUserContext }
+    static var currentUserContext: CurrentUserContext { driver.currentUserContext(context()) }
 
     struct DispatchOutcome {
         var attention: (wid: CGWindowID, observed: CGWindowID)? = nil
@@ -27,8 +31,7 @@ class AttentionEngine {
     }
 
     /// A dispatch just ran. Returns the window the attention model decided to put in front, for the bridge to
-    /// apply inside the same dispatch: deferring it to the next runloop turn would let the switcher draw one
-    /// frame with the old order first.
+    /// apply inside the same dispatch (`TrackedWindowStateBridge.dispatch`).
     @discardableResult
     static func dispatched(_ input: ReducerInput) -> DispatchOutcome {
         // Our own commit coming back through the bridge. Deciding on it again would decide against our own
@@ -43,8 +46,7 @@ class AttentionEngine {
             }
             return DispatchOutcome()
         }
-        let context = context()
-        let outcome = driver.decide(input, context: context)
+        let outcome = driver.decide(input, context: context())
         guard let target = outcome.wid else { return DispatchOutcome(attention: nil, readPid: outcome.readPid) }
         Windows.promoteAttentionEvidence(outcome.observedWid ?? target)
         return DispatchOutcome(attention: (target, outcome.observedWid ?? target), readPid: outcome.readPid)
@@ -52,8 +54,7 @@ class AttentionEngine {
 
     /// Commit an attention decision that did not arrive as a reducer input — a click, or an app answering
     /// through its own AX observer.
-    private static func commit(_ wid: CGWindowID?, observed: CGWindowID? = nil) {
-        guard let wid else { return }
+    private static func commit(_ wid: CGWindowID, observed: CGWindowID?) {
         Windows.promoteAttentionEvidence(observed ?? wid)
         TrackedWindowStateBridge.dispatch(.attentionCommitted(wid: wid, observed: observed ?? wid,
             at: ProcessInfo.processInfo.systemUptime))
@@ -64,6 +65,7 @@ class AttentionEngine {
     /// A new process generation. A relaunched pid must NOT inherit the previous process's generation, or a
     /// callback from the dead one would look current to every rule keyed on identity.
     static func processStarted(_ pid: pid_t) {
+        guard lazilyAssigned.remove(pid) == nil else { return }
         generations[pid] = (generations[pid] ?? 0) + 1
     }
 
@@ -75,9 +77,10 @@ class AttentionEngine {
     /// The generation the tracking pipeline currently associates with this pid. Lazily assigned, so an app
     /// that was already running when AltTab started has an identity too.
     static func generation(of pid: pid_t) -> UInt64 {
-        let generation = generations[pid] ?? 1
-        generations[pid] = generation
-        return generation
+        if let generation = generations[pid] { return generation }
+        generations[pid] = 1
+        lazilyAssigned.insert(pid)
+        return 1
     }
 
     // MARK: the app's own answer
@@ -96,7 +99,7 @@ class AttentionEngine {
         }
     }
 
-    /// 60ms after a recent key or mouse event (user navigation); 200ms otherwise (a programmatic raise).
+    /// Shorter right after user input than for a programmatic raise: `AttentionOrderSpecs.md` (Timing bounds).
     private static func settleDelay() -> TimeInterval {
         let recentInputAge = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
             .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
@@ -123,17 +126,19 @@ class AttentionEngine {
     /// public target-pid semantics; matching it against a tracked window's cached owner makes the private wid
     /// field fail closed without another WindowServer call.
     static func directedAttention(pid: pid_t, wid: CGWindowID) {
+        let sequence = driver.stampDirected()
         guard Windows.byWindowId[wid] != nil else {
-            return withRepresentedWindow(wid, pid: pid, success: { applyDirectedAttention(pid: pid, wid: wid) })
+            return withRepresentedWindow(wid, pid: pid, success: { applyDirectedAttention(pid: pid, wid: wid, sequence) })
         }
-        applyDirectedAttention(pid: pid, wid: wid)
+        applyDirectedAttention(pid: pid, wid: wid, sequence)
     }
 
-    private static func applyDirectedAttention(pid: pid_t, wid: CGWindowID) {
+    private static func applyDirectedAttention(pid: pid_t, wid: CGWindowID, _ sequence: IngressSequence) {
         let representativeWid = WindowSurfaceInventory.representativeWid(wid)
         guard let window = Windows.byWindowId[representativeWid], window.application.pid == pid else { return }
+        // before deciding: the click is evidence even when the model fronts nothing (`commit` promotes again)
         Windows.promoteAttentionEvidence(wid)
-        let outcome = driver.decideDirected(pid: pid, wid: wid, context: context())
+        let outcome = driver.decideDirected(pid: pid, wid: wid, sequence: sequence, context: context())
         guard let target = outcome.wid else { return }
         commit(target, observed: outcome.observedWid)
     }
@@ -185,7 +190,7 @@ class AttentionEngine {
                     guard let app = Applications.findOrCreate(representative.pid, evidence: .attention) else {
                         return matching.forEach { $0.failure() }
                     }
-                    WindowServerEvents.subscribe(representativeWid)
+                    // not subscribed here: `Windows.appendWindow` subscribes the surface if admission accepts it
                     guard Windows.findOrCreateCandidate(observed, app) != nil else {
                         return matching.forEach { $0.failure() }
                     }
@@ -198,11 +203,7 @@ class AttentionEngine {
 
     private static func context() -> AttentionDriver.Context {
         AttentionDriver.Context(
-            generation: { pid in
-                let generation = generations[pid] ?? 1
-                generations[pid] = generation
-                return ProcessGeneration(pid: pid, generation: generation)
-            },
+            generation: { ProcessGeneration(pid: $0, generation: generation(of: $0)) },
             representativeOf: { wid in
                 let physicalRepresentative = WindowSurfaceInventory.representativeWid(wid)
                 guard Windows.byWindowId[physicalRepresentative] != nil else { return nil }

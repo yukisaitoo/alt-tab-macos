@@ -19,6 +19,11 @@ Requires macOS 12 or later and Xcode.
 Start with `docs/fork-handoff.md` (what the fork changed, what's decided, what's open) and `AGENTS.md` (code
 conventions and workflow).
 
+## Credits
+
+AltTab's developers are listed in [docs/contributors.md](docs/contributors.md), and the third-party code it uses
+in [docs/acknowledgments.md](docs/acknowledgments.md).
+
 ## Licence
 
 GPL-3.0, like AltTab; see `LICENCE.md`.

@@ -5,21 +5,22 @@
 `WsWindowState` is the pure decode of a `WsRawWindow` (the raw fields read from the WindowServer in one
 `SLSWindowQueryWindows` batch) into the booleans AltTab's model needs: on-screen (ordered-in), **minimized**,
 and fullscreen. The bit and mask constants below were reverse-engineered
-live on macOS 26 by diffing the same window across states; the tests pin those exact observed values so a
-future macOS that shifts them fails loudly here rather than silently mis-decoding.
+live on macOS 26 by diffing the same window across states. The tests pin the decode to those observed values,
+so a refactor that regresses it fails; they cannot detect a macOS that shifts them.
 
 ## Reverse-engineered constants (the evidence)
 
 - **`attributes & 0x2` = on-screen / ordered-in.** A standard window reads `attributes = 0x3`; the bit drops
   to `0x1` whenever the window orders out — minimize, app-hide, moving to another Space, or a closing window
-  mid-teardown all clear it. So this is purely an ordered-in signal (used for capture/visibility decisions),
-  **not** a minimized signal — `tags` bit 60 is.
+  mid-teardown all clear it. So this is purely an ordered-in signal, **not** a minimized signal — `tags`
+  bit 60 is.
 - **`tags & (1 << 60)` = minimized.** `tags` is a SECOND bitfield (`SLSWindowIteratorGetTags`). See the
   state matrix below for the evidence that it is specific rather than merely correlated.
-- **`tags & (1 << 39)` = the window's app is hidden.** Not read today (`ApplicationState.isHidden` comes
-  from AppKit) but named in `WsWindowState`, because it is the bit that would otherwise be mistaken for
-  minimized. Worth knowing: in the mapping run `NSRunningApplication.isHidden` read FALSE while the app was
-  genuinely hidden and this bit was set.
+- **`tags & (1 << 39)` = the window's app is hidden, or the window is fullscreen.** The fullscreen row of the
+  matrix below has it set on a window whose app is not hidden, so on its own it is no app-hidden signal. Not
+  read today (`ApplicationState.isHidden` comes from AppKit) but named in `WsWindowState`, because it is the
+  bit that would otherwise be mistaken for minimized. In the mapping run `NSRunningApplication.isHidden` once
+  read FALSE while the app was hidden and this bit was set (a single observation).
 - **`spaceTypeMask & 0x20` = on a fullscreen Space.** A window on a normal Space reads mask `0x1`; entering
   fullscreen (which moves it to its own fullscreen Space) flips it to `0x20`.
 - **`level == 0` = application window.** Real app windows sit at level 0; chrome does not (floating panels
@@ -39,7 +40,7 @@ for the probe, because the two #5714 phantom shapes cannot be produced on demand
 | **minimized** | `0x1300000100480001` | **+60**, −13 |
 | app-hidden | `0x0300008100480001` | +39, −13 |
 | hidden + minimized | `0x1300008100480001` | +39 **+60**, −13 |
-| fullscreen | `0x0300048100082401` | +10 +42, −22 |
+| fullscreen | `0x0300048100082401` | +10 +39 +42, −22 |
 | fullscreen + hidden | same as fullscreen | — |
 | fullscreen + minimize attempt | unchanged | macOS refuses to minimize a fullscreen window |
 | `orderOut:` (#5714 phantom) | `0x0300000100480001` | −13 only, **no bit 60** |
@@ -56,15 +57,13 @@ which is the same fact `mirrorActiveTabStateToInactiveTabs` derives.
 **Bit 13 is noise** — cleared by hidden, minimized AND `orderOut:`. It is the on-screen bit already modelled
 as `attributes & 0x2`; nothing should be built on it.
 
-**Timing, and the one thing this bit does NOT solve.** It sets ~35ms after a minimize (all three apps) and
+**Timing.** It sets ~35ms after a minimize (all three apps) and
 the query costs ~100–200µs against the WindowServer, never against the app — which is why it is preferred
 over `kAXMinimized`, a call into the window's own app that stalls for as long as that app is animating
 (~500ms measured, unbounded for a beach-balling one). Measured live, the order-out's query flags the window
-minimized 11ms after the event, where the AX read took ~500ms.
-**But on a Dock RESTORE the bit clears LATE (~644ms), later even than AX** — the window genuinely is still
-minimized until the animation ends. So no query is prompt on the way out, and the un-minimize is derived
-from the order-in event instead (`WindowEventReducerMinimizeSpecs.md`). Both the reducer's
-`windowServerStateRead` and its `movedResizedOrOrderedIn` therefore believe a `true` only while the
-WindowServer still says the window is off screen.
+minimized 11ms after the event, where the AX read took ~500ms. On a Dock restore it clears late, so the
+un-minimize comes from the order-in event; that rule, its timings and the guard callers use are in
+`WindowEventReducerMinimizeSpecs.md`.
 
-**Re-diff on a new major macOS.** These are undocumented bit positions, exactly like the two constants above.
+**Re-diff on a new major macOS.** `attributes & 0x2`, `tags` bits 60 and 39 and `spaceTypeMask & 0x20` are
+undocumented bit positions; `level == 0` is an observed value rather than a bit, and is worth re-checking too.

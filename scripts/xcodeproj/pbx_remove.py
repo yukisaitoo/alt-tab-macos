@@ -5,7 +5,7 @@ usage: pbx_remove.py project.pbxproj [--group groupPath]... [--id OBJECTID]... [
    unless --all-matches removes them all. A name matching none is only a warning (e.g. *Specs.md files,
    which aren't in the project).
  - --group P: the PBXGroup whose path (or name) is P, with all descendants. It must match exactly one group.
- - --id OBJECTID: that object, whatever it is.
+ - --id OBJECTID: that object, whatever it is. It must be a 24-hex-digit ID that appears in the file.
 Build files pointing at removed refs are removed, and so are groups this run left empty.
 On any error nothing is written and the exit code is 1."""
 import re
@@ -19,7 +19,11 @@ while args:
     if a == '--group':
         groups.append(args.pop(0))
     elif a == '--id':
-        extra_ids.append(args.pop(0))
+        # it ends up in a removal regex, so anything else (a name, a typo) would drop unrelated lines
+        oid = args.pop(0)
+        if not re.fullmatch(r'[0-9A-F]{24}', oid):
+            sys.exit('bad object id ' + oid + ' (24 hex digits expected)\n' + __doc__)
+        extra_ids.append(oid)
     elif a == '--all-matches':
         all_matches = True
     elif a.startswith('--'):
@@ -61,7 +65,7 @@ def is_group(oid):
 
 
 blocks = parse_blocks(lines)
-errors = []
+errors = ['ID ' + oid + ' not found' for oid in extra_ids if not any(oid in l for l in lines)]
 ids = set(extra_ids)
 for g in groups:
     match = [oid for oid in blocks if is_group(oid) and

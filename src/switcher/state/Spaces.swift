@@ -45,7 +45,6 @@ class Spaces {
         return Snapshot(managedDisplaySpaces: raw, currentSpaceId: current, windowToSpacesMap: map, mainScreenUuid: mainScreenUuid)
     }
 
-    @discardableResult
     static func beginQuery() -> UInt64 {
         queryOrder.issue()
     }
@@ -81,8 +80,9 @@ class Spaces {
         return beforeIds != idsAndIndexes.map { $0.0 } || beforeVisible != visibleSpaces || beforeCurrent != currentSpaceId
     }
 
-    /// MAIN-thread synchronous refresh for the rare reactive callers (Space switch, screen change, launch).
-    /// Topology only — the per-window map is refreshed off-main in `Applications.syncSpacesState`.
+    /// MAIN-thread synchronous refresh, topology only — the per-window map is refreshed off-main in
+    /// `Applications.syncSpacesState`. Called on a Space switch, a screen change and launch, and on the summon
+    /// path during a Space transition (`Windows.updatesBeforeShowing`), so keep it cheap.
     static func refresh() {
         let issuedAt = beginQuery()
         _ = applyTopology(query(mainScreenUuid(), includeWindowMap: false), issuedAt: issuedAt)

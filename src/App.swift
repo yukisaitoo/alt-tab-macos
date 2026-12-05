@@ -19,11 +19,11 @@ class App: ExceptionGuardApplication {
     }()
 
     override class var shared: App { super.shared as! App }
-    static var isTerminating = false
     private static var isVeryFirstSummon = true
     /// How long the panel waits for the launch inventory when the very first summon arrives before it
     /// (`showUiOrCycleSelection`). One inventory lands ~280ms after it is asked for, measured.
     private static let launchInventoryGraceInMs = 400
+    private static let frontCaptureWaitInMs = 100
     private static var pendingShowSettingsWindow = false
     private static var delayedDisplayWork: DispatchWorkItem?
     private static let switcherUiRepaintCoalescer = RepaintCoalescer()
@@ -47,11 +47,13 @@ class App: ExceptionGuardApplication {
         TilesView.reset()
     }
 
+    private static var relaunchOnTerminate = false
+
+    /// The replacement starts from `applicationWillTerminate`, after this process re-enables the native hotkeys:
+    /// they are session-global, so a re-enable landing after the new instance's disable would leave both
+    /// switchers on ⌘⇥. The capture drain in `applicationShouldTerminate` can delay that write by up to 5s.
     static func restart() {
-        // we use -n to open a new instance, to avoid calling applicationShouldHandleReopen
-        // we use Bundle.main.bundlePath in case of multiple AltTab versions on the machine
-        printStackTrace()
-        Process.launchedProcess(launchPath: "/usr/bin/open", arguments: ["-n", Bundle.main.bundlePath])
+        relaunchOnTerminate = true
         App.shared.terminate(nil)
     }
 
@@ -70,8 +72,7 @@ class App: ExceptionGuardApplication {
         SwitcherSession.current = nil
         // The badge read only runs while a session is open, so once this one closes its quiet period has no
         // next call left to throttle: all it can still do is delay the FIRST read of the next session by up
-        // to a second. An app that cleared its badge in between was drawn with the badge it had cleared for
-        // that whole second (QA DB-02).
+        // to a second, drawing a badge the app cleared in between.
         Applications.dockBadgeThrottler.reset()
         if let window {
             window.focus(TilesPanel.shared.orderOutOnceFronted())
@@ -114,7 +115,7 @@ class App: ExceptionGuardApplication {
     }
 
     static func showDebugLogsWindow() {
-        initializeDebugLogsWindowIfNeeded()
+        if DebugLogsWindow.shared == nil { _ = DebugLogsWindow() }
         showSecondaryWindow(DebugLogsWindow.shared!)
     }
 
@@ -123,7 +124,7 @@ class App: ExceptionGuardApplication {
             pendingShowSettingsWindow = true
             return
         }
-        initializeSettingsWindowIfNeeded()
+        if SettingsWindow.shared == nil { _ = SettingsWindow() }
         showSecondaryWindow(SettingsWindow.shared!)
         if SettingsWindow.shared!.isVisible != true {
             let window = SettingsWindow()
@@ -149,48 +150,29 @@ class App: ExceptionGuardApplication {
         var restored = false
         ObjCExceptionCatcher.catching { restored = window.setFrameUsingName(window.frameAutosaveName) }
         if !restored {
+            // `repositionPanel` moves the window onto the preferred screen; `center()` then gives it AppKit's
+            // placement on that screen (centered horizontally, somewhat above center vertically).
             NSScreen.preferred.repositionPanel(window)
-            // Use the center function to continue to center, the `repositionPanel` function cannot center, it may be a system bug
             window.center()
         }
-    }
-
-    private static func initializeSettingsWindowIfNeeded() {
-        if SettingsWindow.shared == nil { _ = SettingsWindow() }
-    }
-
-    private static func initializeDebugLogsWindowIfNeeded() {
-        if DebugLogsWindow.shared == nil { _ = DebugLogsWindow() }
-    }
-
-    private static func initializePermissionsWindowIfNeeded() {
-        if PermissionsWindow.shared == nil { _ = PermissionsWindow() }
-    }
-
-    private static func showSettingsWindowOnFirstLaunchIfNeeded() {
-        guard !Preferences.settingsWindowShownOnFirstLaunch else { return }
-        showAndCenterSettingsWindowOnFirstLaunch()
-    }
-
-    private static func showAndCenterSettingsWindowOnFirstLaunch() {
-        showAndCenterSettingsWindow()
-        Preferences.markSettingsWindowShownOnFirstLaunch()
     }
 
     /// `showSettingsWindow()` relies on a saved autosave frame to position the window. On first
     /// launch there's no saved frame, and `showSecondaryWindow`'s fallback centering doesn't always
     /// stick (the window has been observed at the lower-left corner). Force a center pass after
     /// showing so the user sees the window in the middle of the screen.
-    static func showAndCenterSettingsWindow() {
+    private static func showSettingsWindowOnFirstLaunchIfNeeded() {
+        guard !Preferences.settingsWindowShownOnFirstLaunch else { return }
         showSettingsWindow()
         if let window = SettingsWindow.shared {
             NSScreen.preferred.repositionPanel(window)
             window.center()
         }
+        Preferences.markSettingsWindowShownOnFirstLaunch()
     }
 
     static func showPermissionsWindow() {
-        initializePermissionsWindowIfNeeded()
+        if PermissionsWindow.shared == nil { _ = PermissionsWindow() }
         PermissionsWindow.show()
     }
 
@@ -215,10 +197,9 @@ class App: ExceptionGuardApplication {
         endHideUi()
     }
 
-    static func refreshOpenUiAfterExternalEvent(_ windowsToScreenshot: [Window], windowRemoved: Bool = false,
-                                              immediately: Bool = false) {
+    static func refreshOpenUiAfterExternalEvent(_ windowsToScreenshot: [Window], immediately: Bool = false) {
         AppWindowsPanel.refreshIfVisible()
-        WindowThumbnails.refreshAsync(windowsToScreenshot, .refreshUiAfterExternalEvent, windowRemoved: windowRemoved)
+        WindowThumbnails.refreshAsync(windowsToScreenshot, .refreshUiAfterExternalEvent)
         let repaint = {
             guard SwitcherSession.isActive else { return }
             if !Windows.updatesBeforeShowing() { hideUi(); return }
@@ -238,7 +219,6 @@ class App: ExceptionGuardApplication {
         TilesPanel.shared.updateContents(preservedScrollOrigin)
         guard SwitcherSession.isActive else { return }
         Windows.voiceOverWindow() // at this point TileViews are assigned to the window, and ready
-        guard SwitcherSession.isActive else { return }
         Applications.refreshBadgesAsync()
     }
 
@@ -268,20 +248,20 @@ class App: ExceptionGuardApplication {
                 isVeryFirstSummon = false
             }
             session.isFirstSummon = false
-            // Keeps the rebuild invisible; `TilesPanel.show()` flips alpha back to 1 once everything is in its
+            // Keeps the rebuild invisible; `TilesPanel.reveal()` flips alpha back to 1 once everything is in its
             // final state.
             TilesPanel.shared.alphaValue = 0
             if !Windows.updatesBeforeShowing() { hideUi(); return }
             Windows.setInitialSelectedAndHoveredWindowIndex()
-            // Discovery lands one window at a time: a nonempty list can still omit the front app. C-01
-            // caught TextEdit arriving 13ms before Finder and bypassing the empty-list grace. Wait for a
-            // pending inventory too, capped so an unavailable app cannot hold the first summon forever.
+            // Discovery lands one window at a time: a nonempty list can still omit the front app (measured:
+            // TextEdit arrived 13ms before Finder). Wait for a pending inventory too, capped so an unavailable
+            // app cannot hold the first summon forever.
             let awaitingLaunchInventory = isLaunchSummon && (Windows.list.isEmpty || WindowSurfaceInventory.isDiscoveryPending)
             guard awaitingLaunchInventory else { buildUiAndShowPanel(); return }
             Applications.manuallyRefreshAllWindows()
             showPanelAfterLaunchGrace(session)
         } else {
-            cycleSelection(.leading)
+            cycleSelection(.next)
             KeyRepeatTimer.startRepeatingKeyNextWindow()
         }
     }
@@ -303,21 +283,58 @@ class App: ExceptionGuardApplication {
         // are appended with `shouldShowTheUser` still at its default `true`, and the repaint that would
         // filter them is coalesced onto a trailing edge, so the first frame can draw a window the filters exclude.
         // Measured on a cold start: three tabs of a 4-tab Finder group were adopted 28ms before the grace
-        // expired, and the group opened unfolded as 3 tiles, then folded a beat later (measured live).
+        // expired, and the group opened unfolded as 3 tiles, then folded a beat later.
         if listChangedSincePress, !Windows.updatesBeforeShowing() { hideUi(); return }
         Appearance.update()
         guard SwitcherSession.isActive else { return }
         refreshUi()
-        guard SwitcherSession.isActive else { return }
+        guard let session = SwitcherSession.current else { return }
         TilesPanel.shared.show()
+        guard SwitcherSession.current === session else { return }
+        let capturedIds = WindowThumbnails.refreshAsync(Windows.list, .refreshOnlyThumbnailsAfterShowUi,
+            prioritizedIds: TilesView.windowIdsInViewport())
+        guard let wid = Windows.list.first(where: { $0.shouldShowTheUser })?.cgWindowId, capturedIds.contains(wid) else {
+            revealPanel("nothing to wait for")
+            return
+        }
+        revealPanelAfterCapture(of: wid, session)
+    }
+
+    /// A window that kept changing while the switcher was closed (a playing video) would open on the frame from
+    /// the last summon, then jump to its new capture. So the panel waits for the front window's capture, at most
+    /// `frontCaptureWaitInMs`: one capture takes ~66ms (`WindowCaptureEventsSpecs.md`), and the capture order puts
+    /// this window first unless ScreenCaptureKit doesn't know it yet. `Window.refreshThumbnail` reveals the panel
+    /// when the capture lands.
+    private static func revealPanelAfterCapture(of wid: CGWindowID, _ session: SwitcherSession) {
+        session.awaitedThumbnail = (wid, ProcessInfo.processInfo.systemUptime)
+        let work = DispatchWorkItem { [weak session] in
+            guard let session, SwitcherSession.current === session else { return }
+            revealPanel("timeout")
+        }
+        delayedDisplayWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(frontCaptureWaitInMs), execute: work)
+    }
+
+    static func thumbnailArrived(_ wid: CGWindowID) {
+        guard SwitcherSession.current?.awaitedThumbnail?.wid == wid else { return }
+        revealPanel("capture")
+    }
+
+    /// Once per session, whichever of the capture and the timeout comes first.
+    private static func revealPanel(_ reason: String) {
+        MainThreadStall.step()
+        guard let session = SwitcherSession.current, session.panelShownAt == nil else { return }
+        let waitedMs = session.awaitedThumbnail.map { Int((ProcessInfo.processInfo.systemUptime - $0.since) * 1000) } ?? 0
+        session.awaitedThumbnail = nil
+        delayedDisplayWork?.cancel()
+        delayedDisplayWork = nil
+        TilesPanel.shared.reveal()
         KeyRepeatTimer.startRepeatingKeyNextWindow()
-        let prioritizedIds = TilesView.windowIdsInViewport()
-        WindowThumbnails.refreshAsync(Windows.list, .refreshOnlyThumbnailsAfterShowUi, prioritizedIds: prioritizedIds)
+        Logger.debug { "show[reveal] \(reason) after \(waitedMs)ms" }
         #if DEBUG
-        let shownSession = SwitcherSession.current
         // CoreAnimation cannot commit the first frame until this main-runloop turn ends.
-        DispatchQueue.main.async { [weak shownSession] in
-            guard let shownSession, SwitcherSession.current === shownSession else { return }
+        DispatchQueue.main.async { [weak session] in
+            guard let session, SwitcherSession.current === session else { return }
             Logger.debug { "show[firstFrameReady]" }
         }
         #endif
@@ -337,12 +354,18 @@ class App: ExceptionGuardApplication {
     }
 
     private static func attendedWindowIsFullscreen(_ app: Application, _ activeWindow: Window?) -> Bool {
-        ShortcutExceptionContextResolver.isFullscreen(AttentionEngine.currentUserContext, appPid: app.pid,
+        let visibleSpaces = Set(Spaces.visibleSpaces)
+        return ShortcutExceptionContextResolver.isFullscreen(AttentionEngine.currentUserContext, appPid: app.pid,
             activeWindowIsFullscreen: activeWindow?.isFullscreen == true,
             windows: Windows.list.compactMap {
                 guard let wid = $0.cgWindowId else { return nil }
+                let observed = $0.spaceMembershipObservation.spaceIds ?? []
+                let display = observed.lazy.compactMap { space in
+                    Spaces.screenSpacesMap.first { $0.value.contains(space) }.map { $0.key as String }
+                }.first
                 return FullscreenWindowEvidence(pid: $0.application.pid, wid: wid,
-                    isFullscreen: $0.isFullscreen, isOnCurrentSpace: $0.spaceIds.contains(Spaces.currentSpaceId))
+                    isFullscreen: $0.isFullscreen, isOnCurrentSpace: $0.spaceIds.contains(Spaces.currentSpaceId),
+                    display: display, isOnVisibleSpace: observed.contains { visibleSpaces.contains($0) })
             })
     }
 
@@ -373,6 +396,7 @@ class App: ExceptionGuardApplication {
         ScreensEvents.observe()
         SystemAppearanceEvents.observe()
         SystemScrollerStyleEvents.observe()
+        SystemKeyRepeatEvents.observe()
         InputSourceEvents.observe()
         ScreenLockEvents.observe()
         SleepWakeEvents.observe()
@@ -434,9 +458,20 @@ extension App: NSApplicationDelegate {
         // `CachedUserDefaults.getThenConvertOrReset`. This only touches UserDefaults + TIS (main-thread),
         // so it depends on nothing below.
         Preferences.initialize()
+        // Debug and Release share a bundle id, so the Debug default is registered (never saved), and Release
+        // removes the copy older Debug builds saved.
         #if DEBUG
-        UserDefaults.standard.set(true, forKey: "NSConstraintBasedLayoutVisualizeMutuallyExclusiveConstraints")
+        UserDefaults.standard.register(defaults: ["NSConstraintBasedLayoutVisualizeMutuallyExclusiveConstraints": true])
+        #else
+        UserDefaults.standard.removeObject(forKey: "NSConstraintBasedLayoutVisualizeMutuallyExclusiveConstraints")
         #endif
+        // `NSScreen.preferred` starts from the first screen, and there is none while a login launch races the
+        // display attaching.
+        guard !NSScreen.screens.isEmpty else { return launchOnceAScreenAttaches() }
+        launchWithAScreen()
+    }
+
+    private func launchWithAScreen() {
         // The WindowServer event tap is CGS-only (needs no Accessibility, no Preferences, no model), so
         // install it before the permission gate. The skeleton is then available immediately and
         // independent of whether the user has granted AX.
@@ -444,6 +479,17 @@ extension App: NSApplicationDelegate {
         AXUIElement.setGlobalTimeout()
         PreferencesPersistenceCheck.runInBackground()
         SystemPermissions.ensurePermissionsAreGranted()
+    }
+
+    private func launchOnceAScreenAttaches() {
+        Logger.warning { "no screen at launch; waiting for one" }
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            guard !NSScreen.screens.isEmpty, let token = observer else { return }
+            NotificationCenter.default.removeObserver(token)
+            observer = nil
+            self?.launchWithAScreen()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -454,6 +500,10 @@ extension App: NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // symbolic hotkeys state persist after the app is quit; we restore this shortcut before quitting
         setNativeCommandTabEnabled(true)
+        guard App.relaunchOnTerminate else { return }
+        // -n opens a new instance rather than reopening this one; bundlePath picks this copy when several
+        // AltTab versions are installed
+        Process.launchedProcess(launchPath: "/usr/bin/open", arguments: ["-n", Bundle.main.bundlePath])
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -461,9 +511,4 @@ extension App: NSApplicationDelegate {
         makeSureAllCapturesAreFinished()
         return .terminateNow
     }
-}
-
-enum RefreshCausedBy {
-    case refreshOnlyThumbnailsAfterShowUi
-    case refreshUiAfterExternalEvent
 }

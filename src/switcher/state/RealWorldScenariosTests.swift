@@ -202,7 +202,7 @@ final class RealWorldScenariosTests: XCTestCase {
     /// the only reliable MC signals — MC itself moves no windows between Spaces (it's an overview), it just
     /// orders every window's thumbnail in and out. Kept as reference: `MissionControlState` has no pure-kernel
     /// consumer, so there's no assertion here, only the recorded ground truth. `AXExposeExit` is the clean
-    /// "transition ended" hook (see reference_windowserver_notification_ids).
+    /// "transition ended" hook.
     static let missionControlAxCycle: [String] = ["AXExposeShowAllWindows", "AXExposeExit"]
 
     /// Finder with tabs "lwouis" (inactive, AXValue 0) + "git" (active, AXValue 1) and a separate non-tabbed
@@ -344,7 +344,8 @@ final class RealWorldScenariosTests: XCTestCase {
         // protecting against, so the cascade must not veto the cluster.
         let windows = Self.terminalMerge4Tabs.map { $0.tabWindow() }
         XCTAssertEqual(TabGroupResolver.geometryGroups(windows),
-            [GeometryGroup(visibleWid: 29328, backgroundWids: [29326, 29321, 29320])])
+            [GeometryGroup(visibleWid: 29328, backgroundWids: [29326, 29321, 29320],
+                           confirmedByTabCountOnly: true)])
     }
 
     func testASecondWindowsActiveTabIsNotSweptInByACountItAlsoDeclares() {
@@ -353,7 +354,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // of all three members however well it adds up.
         let windows = Self.finderTabSwitchInASecondSameSizeWindow.map { $0.tabWindow() }
         XCTAssertEqual(TabGroupResolver.geometryGroups(windows),
-            [GeometryGroup(visibleWid: 166416, backgroundWids: [166413])])
+            [GeometryGroup(visibleWid: 166416, backgroundWids: [166413], confirmedByTabCountOnly: true)])
     }
 
     func testSeparateWindowsNeverGroup() {
@@ -544,9 +545,9 @@ final class RealWorldScenariosTests: XCTestCase {
     // MARK: - Phantom exemption for inactive tabs (PhantomWindowDetector)
 
     func testBackgroundTabPhantomFlipsWithTabDetection() {
-        // A Space-less background tab BEFORE tab detection reads as phantom (empty spaceIds); once grouping
-        // marks it `isTabbed`, the exemption clears it. This coupling is why a tab-detection regression makes
-        // inactive tabs vanish in #5830.
+        // A Space-less background tab reads as phantom on its own facts (empty spaceIds), so only the tab
+        // exemption keeps it. In production that exemption is `TrackedWindow.isPhantom`'s group screen claim,
+        // decided before `syncVerdict`; this pins the kernel's `isTabbed` line on the captured record.
         let bg = Self.terminalMerge4Tabs[1]
         XCTAssertTrue(PhantomWindowDetector.syncVerdict(bg.windowState(isTabbed: false), Self.terminalApp,
             isOrderedIn: false, alpha: 1))
@@ -557,9 +558,8 @@ final class RealWorldScenariosTests: XCTestCase {
     // MARK: - Space-transition event routing (WsEventRouting)
 
     func testRemovedFromSpaceStormRouting() {
-        // Every removed-from-Space (1326) in the storm routes to `.updateSpaceMembership`, which is what
-        // re-triggers tab reconcile per event and churned the group in #5830. Pins the id→action map against
-        // the real burst.
+        // Pins the static id→action map against the ids of the real burst: every removed-from-Space (1326)
+        // routes to `.updateSpaceMembership`. What that action then does to the group is not asserted here.
         let actions = Self.removedFromSpaceStorm.map { raw -> WsEventRouting.Action? in
             WsEventRouting.notification(raw.id).map { WsEventRouting.action(for: $0) }
         }
@@ -571,16 +571,15 @@ final class RealWorldScenariosTests: XCTestCase {
     }
 
     func testTabbedWindowMovedBetweenSpacesRouting() {
-        // Moving a tabbed window to another Space = leave (1326) + join (1325). Both route to
-        // `.updateSpaceMembership` and carry (spaceId, wid) in the payload, so membership updates without a
-        // follow-up CGS query. This is the event pair that fires reconcile so the group follows the move.
+        // Moving a tabbed window to another Space = leave (1326) + join (1325). Pins only that both ids route
+        // to `.updateSpaceMembership`; the payload and the reconcile it fires are not asserted here.
         for (id, _, _) in Self.tabbedWindowMovedBetweenSpaces {
             let n = WsEventRouting.notification(id)!
             XCTAssertEqual(WsEventRouting.action(for: n), .updateSpaceMembership)
         }
     }
 
-    func testMissionControlCycleIsAxDrivenNotSpaceMembership() {
+    func testMissionControlTransientIdsAreNotRouted() {
         // MC's begin/end come from the Dock AX stream, not WindowServer; and the ids MC fires (818 Dock
         // windows, 1327/1328 space create/destroy) are NOT ones we route — MC moves no app window between
         // Spaces. Guards against someone wiring MC's transient ids into window handling.
@@ -636,7 +635,8 @@ final class RealWorldScenariosTests: XCTestCase {
         subrole: "AXStandardWindow", size: CGSize(width: 920, height: 436), position: CGPoint(x: 220, y: 176),
         spaceIds: [3], axTabTitles: ["Movies", "lwouis", "lwouis"])
 
-    /// The most recently focused Finder window shown tabbed (live 2026-07-15).
+    /// The most recently focused Finder window shown tabbed (live 2026-07-15). Reference only: no test reads
+    /// it; `testCoherentGroupThatLostItsVisibleRecoversViaTheFocusedMember` is modelled on it.
     static let finderFocusedWindowWronglyTabbed: [(wid: CGWindowID, lastFocusOrder: Int, isTabbed: Bool)] = [
         (74626, 0, true),   // ← most recently focused, yet tabbed+hidden: the contradiction
         (74625, 1, false),
@@ -664,33 +664,42 @@ final class RealWorldScenariosTests: XCTestCase {
     // MARK: - The cross-cutting invariant
     //
     // Every theft this corpus records was ONE bug: a window at frame F grouped with a window at a different
-    // frame F'. A per-scenario test only pins the path that scenario took, so this asserts the RULE over the
-    // whole corpus instead, and the next claim path added has to satisfy it too.
+    // frame F'. A per-scenario test only pins the path that scenario took, so this asserts the RULE over
+    // `frameCorpus` instead, and the next claim path added has to satisfy it too.
     //
     // Fullscreen is exempt by construction: a fullscreen window's tabs genuinely can't share its frame (their
     // position freezes at the pre-fullscreen origin), which is why those clusters are separated by Space.
 
-    /// Every multi-window capture in the corpus, as the kernel sees it. Extend this when adding a capture.
-    private static var frameCorpus: [(String, [TabWindow])] {
-        let dupTabs = finderDuplicateTabTitlesTabsOfB.map { $0.tabWindow() }
-        return [
-            ("terminalMerge4Tabs", terminalMerge4Tabs.map { $0.tabWindow() }),
-            ("finderDuplicateTabTitles", [finderDuplicateTabTitlesActiveA.tabWindow(),
-                                          finderDuplicateTabTitlesActiveB.tabWindow(),
-                                          finderDuplicateTabTitlesStandalone.tabWindow()] + dupTabs),
-            ("finderSelfOnlyLinkNewTabGap", [finderSelfOnlyLinkNewTabGapVisible.tabWindow(),
-                                             finderSelfOnlyLinkNewTabGapBackgrounding.tabWindow(
-                                                tabbedSiblingWids: [74626])]),
-            ("finderTwoCascadedWindows", [finderTwoCascadedWindowsActiveA.tabWindow()]
-                + finderTwoCascadedWindowsTabsA.map { $0.tabWindow() }
-                + finderTwoCascadedWindowsTabsB.map { $0.tabWindow() }),
-            ("finderTabSwitch", [finderTabSwitchIncomingSettled.tabWindow(), finderTabSwitchOutgoing.tabWindow()]),
+    /// One multi-window capture as the kernel sees it, with the AXTabGroup titles recorded IN THAT CAPTURE:
+    /// captures reuse wids, so a titles lookup by wid alone can pair one capture's window with another's read.
+    private struct CorpusEntry {
+        let name: String
+        let windows: [TabWindow]
+        let axTitles: [CGWindowID: [String]]
+        init(_ name: String, _ captures: [CapturedWindow], tabbedSiblingWids: [CGWindowID: [CGWindowID]] = [:]) {
+            self.name = name
+            windows = captures.map { $0.tabWindow(tabbedSiblingWids: tabbedSiblingWids[$0.wid]) }
+            axTitles = Dictionary(captures.compactMap { c in c.axTabTitles.map { (c.wid, $0) } }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+
+    /// A curated subset of the multi-window captures: the ones that mean something without per-test state
+    /// (held, MRU, borrowed Space). Extend it when adding such a capture.
+    private static var frameCorpus: [CorpusEntry] {
+        [
+            CorpusEntry("terminalMerge4Tabs", terminalMerge4Tabs),
+            CorpusEntry("finderDuplicateTabTitles", [finderDuplicateTabTitlesActiveA, finderDuplicateTabTitlesActiveB,
+                finderDuplicateTabTitlesStandalone] + finderDuplicateTabTitlesTabsOfB),
+            CorpusEntry("finderSelfOnlyLinkNewTabGap", [finderSelfOnlyLinkNewTabGapVisible,
+                finderSelfOnlyLinkNewTabGapBackgrounding], tabbedSiblingWids: [74626: [74626]]),
+            CorpusEntry("finderTwoCascadedWindows", [finderTwoCascadedWindowsActiveA] + finderTwoCascadedWindowsTabsA
+                + finderTwoCascadedWindowsTabsB),
+            CorpusEntry("finderTabSwitch", [finderTabSwitchIncomingSettled, finderTabSwitchOutgoing]),
             // two coexisting groups at DISTINCT frames + standalones — the exact shape the invariant polices
-            ("twoGroupsSameApp", twoGroupsSameApp.map { $0.tabWindow() }),
+            CorpusEntry("twoGroupsSameApp", twoGroupsSameApp),
             // a fullscreened window's frozen tabs (raw facts: NOT fullscreen) + another window's active
-            ("finderThreeFramesAfterFullscreen",
-             [finderFullscreenedWindowActive.tabWindow(), finderOtherWindowActiveAfterFullscreen.tabWindow()]
-                + finderFullscreenedWindowFrozenTabs.map { $0.tabWindow() }),
+            CorpusEntry("finderThreeFramesAfterFullscreen", [finderFullscreenedWindowActive,
+                finderOtherWindowActiveAfterFullscreen] + finderFullscreenedWindowFrozenTabs),
         ]
     }
 
@@ -706,7 +715,8 @@ final class RealWorldScenariosTests: XCTestCase {
     /// cascaded Finder windows whose tab titles all matched, where position was the only separating fact and
     /// the AX count (11 titles for 8 tracked wids) bounded nothing.
     func testNoGeometryGroupEverMixesDistinctFrames() {
-        for (name, windows) in Self.frameCorpus {
+        for entry in Self.frameCorpus {
+            let name = entry.name, windows = entry.windows
             for group in TabGroupResolver.geometryGroups(windows) {
                 let members = group.siblingWids.compactMap { wid in windows.first { $0.wid == wid } }
                 let frames = Set(members.filter { !$0.isFullscreen }.map(Self.frameKey))
@@ -724,11 +734,13 @@ final class RealWorldScenariosTests: XCTestCase {
     }
 
     /// The same invariant on the OTHER claim path. Fixing one and not the other is what cost this corpus four
-    /// rounds of the same bug in different clothes.
+    /// rounds of the same bug in different clothes. Runs with `activeIsNewlyDiscovered` false only: the
+    /// creation-claim passes are pinned by their own tests, not by this sweep.
     func testNoTitleMatchEverClaimsAcrossFrames() {
-        for (name, windows) in Self.frameCorpus {
+        for entry in Self.frameCorpus {
+            let name = entry.name, windows = entry.windows
             for active in windows where !active.isFullscreen {
-                guard let titles = Self.axTitles(for: active.wid) else { continue }
+                guard let titles = entry.axTitles[active.wid] else { continue }
                 let m = TabGroupResolver.matchSiblings(active: active, axTitles: titles, sameAppWindows: windows)
                 for claimed in m.matchedWids.compactMap({ wid in windows.first { $0.wid == wid } })
                 where !claimed.isFullscreen {
@@ -747,14 +759,6 @@ final class RealWorldScenariosTests: XCTestCase {
     private static func sizeOnly(_ w: TabWindow) -> String {
         let s = w.size ?? .zero
         return "\(Int(s.width))x\(Int(s.height))"
-    }
-
-    /// The recorded AXTabGroup titles for a capture, if it had any.
-    private static func axTitles(for wid: CGWindowID) -> [String]? {
-        ([finderDuplicateTabTitlesActiveA, finderDuplicateTabTitlesActiveB, finderSelfOnlyLinkNewTabGapBackgrounding,
-          finderTwoCascadedWindowsActiveA, finderTabSwitchIncomingSettled, finderOtherWindowActiveAfterFullscreen]
-            + terminalMerge4Tabs + twoGroupsSameApp)
-            .first { $0.wid == wid }?.axTabTitles
     }
 
     /// A Finder tab-switch handover (live capture); the incoming tab's position is still stale at claim time.
@@ -996,11 +1000,11 @@ final class RealWorldScenariosTests: XCTestCase {
         }
     }
 
-    // MARK: - The new-tab creation race (non-fullscreen)
+    // MARK: - Finder shared tab titles and cascaded windows
 
     /// The title half of the `finderDuplicateTabTitles` capture: the SEPARATE Finder window (74625, its own frame at 523,501)
-    /// merely shares the title "lwouis" with tabs of another window's group, and must never be claimed.
-    /// `matchSiblings` was always CORRECT here — the theft came from geometry, see the test below.
+    /// merely shares the title "lwouis" with tabs of another window's group, and must never be claimed by
+    /// `matchSiblings`. The geometry half is the test below.
     func testSeparateWindowSharingATabTitleIsNeverClaimed() {
         let tabsOfB = Self.finderDuplicateTabTitlesTabsOfB.map { $0.tabWindow() }
         let standalone = Self.finderDuplicateTabTitlesStandalone.tabWindow()
@@ -1089,6 +1093,8 @@ final class RealWorldScenariosTests: XCTestCase {
         XCTAssertEqual(TabGroupResolver.geometryGroups([visible, backgrounding]), [],
                        "74626's link names only itself — it confirms nothing about 74625")
     }
+
+    // MARK: - The new-tab creation race (non-fullscreen), and launch, where nothing was created
 
     func testWindowDiscoveredAtLaunchNeverClaimsAnotherRealWindow() {
         // THE VOID, captured: two separate Finder windows share the tab title "lwouis". At launch both are
@@ -1181,7 +1187,7 @@ final class RealWorldScenariosTests: XCTestCase {
         let active = Self.composedTitleActiveTab.tabWindow()
         let tab = Self.composedTitleBackgroundTab.tabWindow()
         XCTAssertEqual(TabGroupResolver.geometryGroups([active, tab]),
-            [GeometryGroup(visibleWid: 28963, backgroundWids: [28961])])
+            [GeometryGroup(visibleWid: 28963, backgroundWids: [28961], confirmedByTabCountOnly: true)])
     }
 
     func testComposedTitleGroupStaysUnformedWithoutTheCount() {
@@ -1202,7 +1208,7 @@ final class RealWorldScenariosTests: XCTestCase {
         let active = Self.reporterComposedTitleActiveTab.tabWindow(tabCount: 2)
         let tab = Self.reporterComposedTitleBackgroundTab.tabWindow()
         XCTAssertEqual(TabGroupResolver.geometryGroups([active, tab]),
-            [GeometryGroup(visibleWid: 13885, backgroundWids: [13612])])
+            [GeometryGroup(visibleWid: 13885, backgroundWids: [13612], confirmedByTabCountOnly: true)])
     }
 
     // MARK: - Fullscreen tabs
@@ -1368,30 +1374,38 @@ final class RealWorldScenariosTests: XCTestCase {
 
     func testDragOutVerdictConfirmsTheRealDragOut() {
         // The recorded "Move Tab to New Window": the escaped tab settled at (14,130) at 757×527 while the
-        // group's frame is (683,101) 757×543 — a different frame ⇒ it left the window. This is what expels a
-        // dragged-out tab from its group now that a Space-join is treated as a tab switch by default.
+        // group's frame is (683,101) 757×543. The fixture has no `replacedWid` and shares no Space with the
+        // previous representative, so the verdict falls through to the frame comparison: a different frame ⇒
+        // it left the window.
         let joiner = Self.dragOutStandaloneWindow.tabWindow()
         let prevRep = Self.dragOutRemainingGroup[0].tabWindow()
-        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: joiner, previousRepresentative: prevRep), true)
+        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: joiner, previousRepresentative: prevRep,
+            pairingWindowElapsed: false), true)
     }
 
     func testDragOutVerdictConfirmsTheRealTabSwitchAsASwitch() {
-        // The `finderTabSwitch` capture, both windows at the window's frame (286,400): once the incoming tab's
-        // frame settles it matches the outgoing active's ⇒ a switch, membership stays.
-        let joiner = Self.finderTabSwitchIncomingSettled.tabWindow()
+        // The `finderTabSwitch` capture, both windows at the window's frame (286,400), the outgoing tab still
+        // on the Space: inside the pairing window the matching frame waits for the leave, and the leave
+        // pairing with the join is what calls it a switch, membership unchanged.
+        var joiner = Self.finderTabSwitchIncomingSettled.tabWindow()
         let prevRep = Self.finderTabSwitchOutgoing.tabWindow()
-        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: joiner, previousRepresentative: prevRep), false)
+        XCTAssertNil(TabGroupResolver.dragOutVerdict(joiner: joiner, previousRepresentative: prevRep,
+            pairingWindowElapsed: false))
+        joiner.replacedWid = prevRep.wid
+        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: joiner, previousRepresentative: prevRep,
+            pairingWindowElapsed: false), false)
     }
 
-    func testDragOutVerdictUndecidedWhileTheIncomingFrameIsStale() {
+    func testDragOutVerdictReadsAStaleFrameAsADragOut() {
         // The `finderTabSwitch` trap: the incoming tab's own position is STALE at claim time (its pre-switch frame,
-        // 133,89) and settles ~215ms later. At that instant the verdict would wrongly read "different frame"
-        // — the caller's re-check loop is what makes the stale reading harmless, so this pins the stale
-        // reading AS the drag-out shape (same facts, different truth), documenting why the verdict must be
-        // re-checked rather than trusted once.
+        // 133,89) and settles ~215ms later. Read then, the verdict says "different frame", the drag-out shape
+        // (same facts, different truth), and the caller acts on `true` at once. What protects a real switch is
+        // the `replacedWid` handover, which the verdict reads first, and attempt 0 running 0.4s after the join
+        // on frames the adapter refreshed from the WindowServer.
         let staleJoiner = Self.finderTabSwitchIncomingStale.tabWindow()
         let prevRep = Self.finderTabSwitchOutgoing.tabWindow()
-        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: staleJoiner, previousRepresentative: prevRep), true,
+        XCTAssertEqual(TabGroupResolver.dragOutVerdict(joiner: staleJoiner, previousRepresentative: prevRep,
+            pairingWindowElapsed: false), true,
                        "a stale frame reads as a drag-out — the 0.4s re-check delay exists to outlive ~215ms of staleness")
     }
 
@@ -1436,7 +1450,8 @@ final class RealWorldScenariosTests: XCTestCase {
     }
 
     func testFinderInactiveTabIsPhantomUntilTabbed() {
-        // "lwouis" is Space-less (inactive tab) → phantom before detection, exempt once `isTabbed`.
+        // "lwouis" is Space-less (inactive tab) → phantom on its own facts, exempt by the kernel's `isTabbed`
+        // line (production exempts it earlier, in `TrackedWindow.isPhantom`).
         let app = ApplicationState(pid: 779, bundleIdentifier: "com.apple.finder", localizedName: "Finder", isHidden: false)
         XCTAssertTrue(PhantomWindowDetector.syncVerdict(Self.finderLwouisInactiveTab.windowState(isTabbed: false),
             app, isOrderedIn: false, alpha: 1))

@@ -49,7 +49,7 @@ Cycling with the keyboard: no step over 1ms across 25 scripted cycles. The risk 
 
 | Call site | Path | Measured | Treatment |
 |---|---|---|---|
-| `TilesPanel.show`: `alphaValue` + `makeKeyAndOrderFront` | summon | 14ms first, 7ms after | unavoidable, it is the visible work |
+| `TilesPanel.show`: `makeKeyAndOrderFront` (still at alpha 0; `reveal` sets `alphaValue` later) | summon | 14ms first, 7ms after (measured with both) | unavoidable: it gives the switcher the keyboard |
 | `TilesPanel.updateContents`: `setContentSize`, `setFrameOrigin` | summon | under 4ms; the real cost is our own layout | a layout problem if it ever matters |
 | `TilesPanel.orderOut` | dismissal | 3–9ms | unavoidable, visible work |
 | `KeyboardEvents.updateEscapeAbsorptionTap`: `tapIsEnabled` + `tapEnable` | dismissal | 0–8ms | in `finishHideUi` |
@@ -58,10 +58,12 @@ Cycling with the keyboard: no step over 1ms across 25 scripted cycles. The risk 
 | `Window.focus`: `NSWorkspace.shared.frontmostApplication` | dismissal, cross-Space only | 0.58ms | left on main: it must be sampled before the focus request for the #5586 origin-Space repair |
 | `Windows.updatesBeforeShowing`: `Spaces.refresh` | summon, mid-Space-transition only | 0.1ms p50 (#5864) | bounded |
 | `NSScreen.withActiveMenubar`: `CGSCopyActiveMenuBarDisplayIdentifier` | summon | one call | fine |
+| `MissionControl.state()`: `CGWindowListCopyWindowInfo` | summon, dismissal (focus) | 0.245ms p50 per read, in isolation | cached; reads only while a surface change is settling or a gesture is up (`MissionControl.swift`) |
 
 `CursorEvents` is the only event tap whose callback runs on main (it hit-tests views). When main stalls, macOS
-can disable it with `tapDisabledByTimeout`, so hover and clicks go dead in the switcher; `reEnableTapIfNeeded`
-heals it.
+can disable it with `tapDisabledByTimeout`, so hover and clicks go dead in the switcher. Its callback re-enables
+the tap on `.tapDisabledByTimeout`/`.tapDisabledByUserInput` while it should be on; `reEnableTapIfNeeded` covers
+wake, where the tap can be disabled without a callback.
 
 **Allowed to block** (nothing the user is mid-gesture for waits on them): `SystemPermissions` checks on
 `permissionsCheckQueue`; `Application.fetchAppIcon` / `Applications.updateAppIcons` on `screenshotsQueue` (56ms

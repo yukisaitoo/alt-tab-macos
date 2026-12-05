@@ -2,9 +2,11 @@
 
 ## Summary
 
-Two things, and only two, move MRU slot 0 inside the reducer: a decision from `AttentionModel` arriving as
-`.attentionCommitted`, and a structural repair. `window-tracking/AttentionOrderSpecs.md` states the same rule
-for the whole app; this covers the reducer's half of it. Everything the WindowServer says about order and
+Three things move MRU slot 0 inside the reducer: a decision from `AttentionModel` arriving as
+`.attentionCommitted`, a structural repair, and the activation of an app shown only by its windowless entry,
+which moves only that entry. On a cold model, where no window has a focus time yet, the z-order seed
+(`.zOrderRead`) also orders the never-focused windows. `window-tracking/AttentionOrderSpecs.md` states the same
+rule for the whole app; this covers the reducer's half of it. Everything the WindowServer says about order and
 focus is kept for what it is authoritative about — a window exists, is on screen, moved, changed Space — and is
 refused as a statement about the user.
 
@@ -25,7 +27,10 @@ Measured across twelve focus scenarios, all four signal sources on one clock:
 
 So an 808 or an 815 read as "the user went here" would reconstruct, later and less reliably, something the
 app had already said. There is one engine, no mode and no runtime switch: an 808 and an 815 leave the order
-exactly as they found them. A wake or Mission Control re-showing every window at once (#5936) and an app
+exactly as they found them, with one exception. An 815 on a wid we do not track yet, while its app is frontmost,
+is remembered as a circumstantial promotion, and once discovery confirms the window is that app's it is placed
+at its order-in time, never ahead of later attention (a discovery-gap repair: a window re-shown under the same
+wid, #5785; see "A promotion held over the discovery gap"). A wake or Mission Control re-showing every window at once (#5936) and an app
 raising all of its windows (#5974) are bursts of those events, so they need no rule of their own.
 
 A committed attention decision moves the order and asks for immediate selection reconciliation and painting:
@@ -43,7 +48,7 @@ already-frontmost app emits nothing at all.
 
 - A window below slot 0 closing re-fronts nothing, so an ordinary close does not churn the MRU.
 - With no sibling left in the frontmost app, the repair promotes nothing and never reaches into another app.
-- Minimized windows and inactive tabs are not successors: the user cannot see them.
+- Minimized windows, inactive tabs and phantom windows are not successors: the user cannot see them.
 - Minimizing slot 0 is the same structural vacancy as removing it; a background app's minimize does not
   trigger the repair.
 
@@ -68,6 +73,17 @@ A window being born does not take the front — neither an app finishing its lau
 burst of new windows in the app the user is already in (which a frontmost-app test alone cannot catch). The
 app's own focused-window notification names a new window when it really took keys.
 
+## A promotion held over the discovery gap
+
+An untracked wid keeps the first circumstantial promotion it earns (`pendingFocusPromotion`) until it is
+destroyed, superseded on its Space, replaced by a visible-Space join's `.asserted`, or lands tracked. A later
+order-in does not restamp it, and a rejected discovery does not drain it, so a window rejected while it is still
+being set up is placed at its real order-in time once a later discovery admits it. Known gaps, left as is: a move
+or resize arms one too, stamped at time 0, which then blocks the stamp of a later order-in; such a window of the
+frontmost app gets `.applyFocus` when it lands and wins the tie among windows with no focus history, so it takes
+slot 0 only when no window has any. And a wid rejected for a long time and admitted much later still lands at
+its old stamp.
+
 ## Tabs — the app naming one of its own tabs
 
 - An app answering with one of its background tabs moves the group's representative to that tab, because the
@@ -81,11 +97,10 @@ app's own focused-window notification names a new window when it really took key
   by accident (it goes Space-less while the transition mints its own surfaces, which arms the recent-create
   hold), and the app then answers the activation with its other window on the Space the held one just left —
   so every other clause passes, and two SEPARATE windows would become one group. Nothing re-splits an
-  established group, so the window that went fullscreen would stay hidden (measured 2026-09-09).
+  established group, so the window that went fullscreen would stay hidden.
 - The second form that evidence takes, for when no group exists yet: a cmd+T burst mints a wid per tab and
   hands the membership down `pendingGroupInheritance`, so a chain member adopted mid-burst has both wids in
-  one chain. Without it the adopted wid stood as a second tile until the burst's last mint was discovered
-  (measured 2026-09-10). A chain naming only the held window is what the fullscreen transition arms, so it
+  one chain. Without it the adopted wid stands as a second tile until the burst's last mint is discovered. A chain naming only the held window is what the fullscreen transition arms, so it
   links nothing.
 
 ## App Exposé — the re-show around a pick

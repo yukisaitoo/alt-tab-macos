@@ -3,10 +3,9 @@
 ## Summary
 
 `WsEventRouting` is the pure decision layer for incoming WindowServer notifications: it decodes a raw
-notification id into a known `Notification`, maps each to the model `Action` it implies, and exposes one
-fact the dispatcher needs (whether the payload carries a Space id). It
-holds no state and does no IPC — `WindowServerEvents` turns these decisions into model mutations. Any id
-outside the confirmed map (heartbeats such as 1502/1503/1322) decodes to nil.
+notification id into a known `Notification` and maps each to the model `Action` it implies. It holds no
+state and does no IPC — `WindowServerEvents` turns these decisions into model mutations. Any id outside the
+confirmed map (the heartbeats 1502/1503, and 1322, whose meaning is unconfirmed) decodes to nil.
 
 ## Reverse-engineered id map (the evidence)
 

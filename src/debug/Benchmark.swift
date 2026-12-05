@@ -2,17 +2,14 @@
 import Foundation
 
 final class BenchmarkRunner {
-    static let launchDuration = 10000
-    static let startupDelay = 5000
-    static let showDuration = 500
-    static let hideDuration = 500
+    private static let startupDelay = 5000
+    private static let showDuration = 500
+    private static let hideDuration = 500
     private static var remainingCycles = 0
 
     static func startIfNeeded() {
-        guard let config = BenchmarkConfig.parse(CommandLine.arguments) else { return }
-        switch config.mode {
-        case .launch:
-            scheduleTerminate(after: launchDuration)
+        guard let mode = BenchmarkMode.parse(CommandLine.arguments) else { return }
+        switch mode {
         case .showUi(let count):
             remainingCycles = count
             scheduleShow(after: startupDelay)
@@ -44,31 +41,33 @@ final class BenchmarkRunner {
     }
 }
 
-struct BenchmarkConfig {
-    enum Mode {
-        case launch
-        case showUi(Int)
-        case snapshot(String)
-    }
+enum BenchmarkMode {
+    case showUi(Int)
+    case snapshot(String)
 
-    let mode: Mode
-
-    static func parse(_ args: [String]) -> BenchmarkConfig? {
+    static func parse(_ args: [String]) -> BenchmarkMode? {
         guard let index = args.firstIndex(of: "--benchmark"), index + 1 < args.count else { return nil }
         let mode = args[index + 1]
-        if mode == "launch" { return BenchmarkConfig(mode: .launch) }
         if mode == "showUi" { return parseShowUi(args, index) }
-        if mode == "snapshot", index + 2 < args.count { return BenchmarkConfig(mode: .snapshot(args[index + 2])) }
-        print("Unsupported benchmark mode: \(mode)")
+        if mode == "snapshot" { return parseSnapshot(args, index) }
+        Logger.error { "Unsupported benchmark mode: \(mode)" }
         return nil
     }
 
-    private static func parseShowUi(_ args: [String], _ index: Int) -> BenchmarkConfig? {
+    private static func parseShowUi(_ args: [String], _ index: Int) -> BenchmarkMode? {
         guard index + 2 < args.count, let count = Int(args[index + 2]), count > 0 else {
-            print("Invalid benchmark showUi count")
+            Logger.error { "Invalid benchmark showUi count" }
             return nil
         }
-        return BenchmarkConfig(mode: .showUi(count))
+        return .showUi(count)
+    }
+
+    private static func parseSnapshot(_ args: [String], _ index: Int) -> BenchmarkMode? {
+        guard index + 2 < args.count else {
+            Logger.error { "benchmark snapshot needs an output directory" }
+            return nil
+        }
+        return .snapshot(args[index + 2])
     }
 }
 #endif

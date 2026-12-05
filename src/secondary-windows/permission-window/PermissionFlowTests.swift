@@ -29,11 +29,10 @@ final class PermissionFlowTests: XCTestCase {
     }
 
     func testOnlyASkippedScreenRecordingOffersGrantOnceAccessibilityIsGranted() {
-        XCTAssertTrue(PermissionFlow.offersGrantAfterSkip(.screenRecording, accessibility: .granted, screenRecording: .skipped))
-        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(.screenRecording, accessibility: .granted, screenRecording: .granted))
-        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(.screenRecording, accessibility: .granted, screenRecording: .notGranted))
-        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(.accessibility, accessibility: .granted, screenRecording: .skipped))
-        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(.screenRecording, accessibility: .notGranted, screenRecording: .skipped))
+        XCTAssertTrue(PermissionFlow.offersGrantAfterSkip(accessibility: .granted, screenRecording: .skipped))
+        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(accessibility: .granted, screenRecording: .granted))
+        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(accessibility: .granted, screenRecording: .notGranted))
+        XCTAssertFalse(PermissionFlow.offersGrantAfterSkip(accessibility: .notGranted, screenRecording: .skipped))
     }
 
     func testPrimaryActionGrantsUntilCompleteThenCloses() {
@@ -41,5 +40,15 @@ final class PermissionFlowTests: XCTestCase {
         XCTAssertEqual(PermissionFlow.primaryAction(accessibility: .granted, screenRecording: .notGranted), .grant)
         XCTAssertEqual(PermissionFlow.primaryAction(accessibility: .granted, screenRecording: .granted), .close)
         XCTAssertEqual(PermissionFlow.primaryAction(accessibility: .granted, screenRecording: .skipped), .close)
+    }
+
+    /// Right after Grant on a skipped step the status still reads `.skipped`; the window must offer to grant, not close.
+    func testAnUndoneSkipShowsTheStepLiveBeforeTheCheckReports() {
+        let shown = PermissionFlow.shownScreenRecording(.skipped, skipPreference: false)
+        XCTAssertEqual(shown, .notGranted)
+        XCTAssertEqual(PermissionFlow.primaryAction(accessibility: .granted, screenRecording: shown), .grant)
+        XCTAssertEqual(PermissionFlow.shownScreenRecording(.skipped, skipPreference: true), .skipped)
+        XCTAssertEqual(PermissionFlow.shownScreenRecording(.granted, skipPreference: false), .granted)
+        XCTAssertEqual(PermissionFlow.shownScreenRecording(.notGranted, skipPreference: false), .notGranted)
     }
 }

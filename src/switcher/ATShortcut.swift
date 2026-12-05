@@ -3,10 +3,10 @@ import ShortcutRecorder
 
 class ATShortcut {
     static var lastEventIsARepeat = false
-    var shortcut: Shortcut
-    var id: String
-    var scope: ShortcutScope
-    var triggerPhase: ShortcutTriggerPhase
+    let shortcut: Shortcut
+    let id: String
+    let scope: ShortcutScope
+    let triggerPhase: ShortcutTriggerPhase
     var state: ShortcutState = .up
 
     init(_ shortcut: Shortcut, _ id: String, _ scope: ShortcutScope, _ triggerPhase: ShortcutTriggerPhase) {
@@ -42,8 +42,7 @@ class ATShortcut {
         let session = SwitcherSession.current
         let holdModifiersCleaned = ControlsTab.shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         let shortcutModifiersCleaned = shortcut.carbonModifierFlags.cleaned()
-        // The match decision is a pure kernel so its branch order is unit-tested; see
-        // `ShortcutModifierResolverTests`. This stays a thin adapter that gathers the inputs.
+        // the decision is `ShortcutModifierResolver`'s
         return ShortcutModifierResolver.matches(
             eventModifiers: modifiers.cleaned(),
             shortcutModifiers: shortcutModifiersCleaned,
@@ -74,11 +73,12 @@ class ATShortcut {
     /// Keyboard shortcuts come from different sources. As a result, they can arrive in the wrong order (e.g. alt DOWN > alt UP > alt+tab DOWN > alt+tab UP)
     /// The events can be disordered between sources, but not within each source
     /// Another issue is events being dropped by macOS, which we never receive
-    /// Knowing this, we handle these edge-cases by double checking if holdShortcut is UP, when any shortcut state is UP
-    /// If it is, then we trigger the holdShortcut action
+    /// Knowing this, we handle these edge-cases by double checking if holdShortcut is UP, and if it is, we trigger
+    /// the holdShortcut action
     ///
-    /// Call it ONCE, on the session's own holdShortcut, from `settleLostHoldRelease()` — never per shortcut
-    /// inside the matching loop, where the dictionary's iteration order decides the outcome: fired after
+    /// Call it only on the session's own holdShortcut, through `settleLostHoldRelease()`, which runs before and
+    /// again after the per-shortcut matching loop on every event while a session is active. Never call it per
+    /// shortcut inside that loop, where the dictionary's iteration order decides the outcome: fired after
     /// `nextWindowShortcut` has cycled, the release commits one tile PAST what the user asked for.
     func settleLostRelease(_ recordedHoldRelease: Bool = false) {
         guard let session = SwitcherSession.current, !session.forceDoNothingOnRelease,
@@ -122,8 +122,8 @@ enum ShortcutScope {
 typealias CarbonModifierFlags = UInt32
 
 extension CarbonModifierFlags {
-    // cocoaToCarbonFlags may remove NSEventModifierFlagFunction
-    // we filter modifiers to only include valid modifiers; which doesn't include fn as we don't support it as a modifier
+    // SRShortcut.carbonModifierFlags ORs NSFunctionKeyMask into F-key shortcuts, so both sides of a comparison keep
+    // only the modifiers AltTab supports as such; fn isn't one
     func cleaned() -> Self {
         return self & (UInt32(cmdKey) | UInt32(shiftKey) | UInt32(optionKey) | UInt32(controlKey) | UInt32(alphaLock))
     }

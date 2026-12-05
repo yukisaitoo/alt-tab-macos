@@ -6,7 +6,8 @@ the shortcut itself. `KeyRepeatTimer` arms a timer with the user's `InitialKeyRe
 rate, and each tick asks `KeyRepeatTimerTestable` whether to stop and whether to advance.
 
 - **The user's own rates.** Both come from the global defaults, in ticks of 1/60s, with macOS's defaults (25 and
-  6) when unset. They are cached after the first read, so a change in System Settings applies after relaunch.
+  6) when unset. They are cached, and the cache is cleared when either changes, so a change in System Settings
+  applies from the next hold.
 - **Esc gets no artificial repeat.** As the next-window shortcut it arrives through the event tap (#5585) with
   real OS repeats, and the absorbed keyDown gives Carbon no release to stop the timer, so it would cycle to the
   end (#5742).
@@ -24,11 +25,11 @@ rate, and each tick asks `KeyRepeatTimerTestable` whether to stop and whether to
 - **The initial delay counts from when the panel could be seen**, not from arming. After a fullscreen/Space
   transition the WindowServer can present the panel ~500ms after the timer was armed; counting from arm time
   fires the queued repeats the instant it appears.
-  - The anchor is `panelShownAt` (set by `TilesPanel.show()` once per session). The panel's WindowServer
+  - The anchor is `panelShownAt` (set by `TilesPanel.reveal()` once per session). The panel's WindowServer
     `orderedIn` would be exact, but order-in is only delivered for wids in the per-window opt-in set
     (`WindowServerEvents.wsWindows`, mandatory since Sequoia), and adding the panel there would feed its own
     events into the reducer.
-  - `panelShownAt` is slightly early (the WindowServer paints after the order-front returns), so on a genuinely
+  - `panelShownAt` is slightly early (the WindowServer paints after the reveal's runloop turn ends), so on a genuinely
     slow show one advance can land early.
-  - With neither anchor, repeats start at arm + initial delay + 1s (`missedVisibleSignalBudget`), so a missing
+  - With no `panelShownAt`, repeats start at arm + initial delay + 1s (`missedVisibleSignalBudget`), so a missing
     anchor can never wedge hold-to-cycle.

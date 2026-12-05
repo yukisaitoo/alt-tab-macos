@@ -13,12 +13,9 @@ final class StatusItemLifecycleTests: XCTestCase {
         let harness = StatusItemHarness()
         harness.lifecycle.setVisible(true)
         let item = harness.lifecycle.item
-        harness.icon = 2
-        harness.badge = true
         harness.lifecycle.setVisible(true)
         XCTAssertTrue(harness.lifecycle.item === item)
-        XCTAssertEqual(item?.icon, 2)
-        XCTAssertEqual(item?.badge, true)
+        XCTAssertEqual(item?.updates, 2)
         XCTAssertEqual(harness.events, ["create", "update", "observe", "update"])
     }
 
@@ -39,14 +36,11 @@ final class StatusItemLifecycleTests: XCTestCase {
         XCTAssertEqual(harness.events.filter { $0 == "remove" }.count, 1)
     }
 
-    func testRepeatedHideShowRecreatesWithCurrentIconAndBadge() {
+    func testRepeatedHideShowCreatesAndRemovesEachCycle() {
         let harness = StatusItemHarness()
-        for icon in 0..<5 {
-            harness.icon = icon
-            harness.badge = icon % 2 == 0
+        for _ in 0..<5 {
             harness.lifecycle.setVisible(true)
-            XCTAssertEqual(harness.lifecycle.item?.icon, icon)
-            XCTAssertEqual(harness.lifecycle.item?.badge, harness.badge)
+            XCTAssertEqual(harness.lifecycle.item?.updates, 1)
             harness.lifecycle.setVisible(false)
             XCTAssertNil(harness.lifecycle.item)
         }
@@ -105,23 +99,19 @@ final class StatusItemLifecycleTests: XCTestCase {
 }
 
 private final class TestStatusItem {
-    var icon = 0
-    var badge = false
+    var updates = 0
 }
 
 private final class StatusItemHarness {
     var events = [String]()
     var onRemoval: (() -> Void)?
-    var icon = 0
-    var badge = false
     var userRemovals = 0
     lazy var lifecycle: StatusItemLifecycle<TestStatusItem> = StatusItemLifecycle(create: { [unowned self] in
         self.events.append("create")
         return TestStatusItem()
     }, update: { [unowned self] item in
         self.events.append("update")
-        item.icon = self.icon
-        item.badge = self.badge
+        item.updates += 1
     }, observeRemoval: { [unowned self] _, onRemoval in
         self.events.append("observe")
         self.onRemoval = onRemoval

@@ -23,19 +23,20 @@ struct WindowState: Equatable {
     var isTabbed: Bool
     /// A tab kept visible through the new-tab discovery gap (`Windows.windowsHeldVisibleForTab`). Like
     /// `isPhantom`/`isTabbed` it is DERIVED (patched into `state` by the live `Window`), never stored raw.
-    /// The switcher's Space/screen filters read it: a held tab just backgrounded on the CURRENT visible
-    /// Space, so it is Space-less (its 1326 landed) yet must still draw one tile — see `WindowFilterResolver`.
+    /// The switcher's Space/screen filters read it through `isSpacelessHold` (WindowFilterResolverSpecs.md,
+    /// "Held tabs").
     var isHeldVisibleForTab = false
+    /// The hold stands in for a Space only while the window has none. A window entering fullscreen can be
+    /// held too (it leaves its Space before joining the new one, while the transition creates windows), and
+    /// that hold can run to its 20s cap; it holds a real Space by then, on whichever screen it went
+    /// fullscreen, so it is judged by that Space (#6087).
+    var isSpacelessHold: Bool { isHeldVisibleForTab && spaceIds.isEmpty }
     var isOnAllSpaces: Bool
     var spaceIds: [UInt64]          // CGSSpaceID === UInt64
     var spaceIndexes: [Int]         // SpaceIndex === Int
     var lastFocusOrder: Int
     var creationOrder: Int
     var title: String
-    /// How much AltTab actually KNOWS about this window, as opposed to what the WindowServer says exists.
-    /// Defaults to `.axVerified` because every window that comes through the ordinary discovery path was
-    /// discriminated against real AX attributes before it was constructed.
-    var axStatus = AxSemanticStatus.axVerified
 }
 
 /// Which source currently backs a tracked switch destination. Unresolved/rejected physical surfaces live in

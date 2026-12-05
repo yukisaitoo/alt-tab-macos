@@ -11,15 +11,16 @@ each card's state, the waive option, the grant-after-skip offer, and the bottom 
 - **Screen Recording is waivable.** `.skipped` ("Continue without thumbnails", persisted as
   `screenRecordingPermissionSkipped`) resolves the step exactly like `.granted`; the two differ only in the card's
   label and badge colour (orange for skipped, green for granted).
-- **`.skipped` never resolves Accessibility.** `AccessibilityPermission` never reports it, and the kernel reads any
-  non-`.granted` value as missing.
+- **`.skipped` never resolves Accessibility.** `AccessibilityPermission` never reports it, and `PermissionFlow.liveStep`
+  treats any non-`.granted` Accessibility value as missing.
 - **Card state is positional.** The live step is expanded; a step not reached yet is `.upcoming` even with the same
   status it has while live; a resolved step is `.done`, including while an earlier step is live again.
 - **State is derived from status, never from a stored cursor**, so revoking Accessibility walks the window back to
   step 1 instead of stranding it.
 - **Waiving is offered only while Screen Recording is the live step.**
-- **A skip can be undone** from its card ("Grant permission" next to "Skipped"), which makes the step live again.
-  Not offered while Accessibility is missing.
+- **A skip can be undone** from its card ("Grant permission" next to "Skipped") or the menubar callout, which makes
+  the step live again at once, before the background permission check confirms it. Not offered while Accessibility
+  is missing.
 - **The window outlives launch.** At launch it closes by itself once complete; reopened from Settings (General →
   Troubleshooting → Permissions), its main button reads "Close" when nothing is live, "Grant permission" otherwise.
 

@@ -10,7 +10,6 @@ enum StartupRecovery {
         guard !isRecovering else { return }
         isRecovering = true
         Logger.error { "Mandatory input unavailable: \(reason)" }
-        App.hideUi()
         DispatchQueue.main.async { askToRetry() }
     }
 
@@ -24,7 +23,7 @@ enum StartupRecovery {
     }
 
     private static func askToRetry() {
-        guard !App.isTerminating else { return }
+        guard !ActiveWindowCaptures.isTerminating else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("AltTab couldn’t start", comment: "")

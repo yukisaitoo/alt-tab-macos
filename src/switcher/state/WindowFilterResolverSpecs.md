@@ -8,11 +8,13 @@ baseline.
 ## The predicate, in order
 
 1. **Phantom** windows are always excluded, even a would-be-shown windowless row.
-2. Windows matching a **hide-exception** (bundle-id prefix plus the exception's hide rule) are excluded, except
-   the frontmost app's windows under "Active app" (#5810).
+2. Windows matching a **hide-exception** (the exception covers the app's bundle id and its hide rule fires) are
+   excluded. Under "Active app" the frontmost app ignores the blanket hide rules but not the title-contains one;
+   see the active-app override in ExceptionMatcherSpecs.md (#5810).
 3. **App scope** (`appsToShow`): `.active` keeps only the frontmost app's windows; `.nonActive` excludes them.
 4. **Hidden apps** (⌘H) are excluded when "hide hidden" is set.
-5. **Windowless apps** show unless hidden, and bypass the window-only filters below.
+5. **Windowless apps** show unless "hide windowless" is set (a ⌘H-hidden one is already handled by step 4), and
+   bypass the window-only filters below.
 6. **Real windows** are also excluded when fullscreen or minimized (if set), outside a visible Space
    (`.visible`) or inside one (`.nonVisible`), off the preferred screen (`.showingAltTab`), or a non-frontmost
    native tab (unless tabs show as separate windows).

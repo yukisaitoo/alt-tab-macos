@@ -4,6 +4,7 @@
  Location: Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/SkyLight.framework
  */
 
+import CoreGraphics
 import Darwin // dlopen/dlsym for SLSWindowIteratorGetBounds' C-ABI binding (see below)
 
 let CGS_CONNECTION = CGSMainConnectionID()
@@ -52,13 +53,9 @@ struct CGSCopyWindowsOptions: OptionSet {
     static let invisible2 = CGSCopyWindowsOptions(rawValue: 1 << 2)
 }
 
-/// We pass an empty set for both the set- and clear-tags arguments, so none of the tag bits are named here.
-struct CGSCopyWindowsTags: OptionSet {
-    let rawValue: Int
-}
-
 /// returns an array of window IDs (as UInt32) for the space(s) provided as `spaces`
 /// the elements of the array are ordered by the z-index order of the windows in each space, with some exceptions where spaces mix
+/// We pass zero for both the set- and clear-tags arguments.
 /// * macOS 10.10+
 @_silgen_name("CGSCopyWindowsWithOptionsAndTags")
 func CGSCopyWindowsWithOptionsAndTags(_ cid: CGSConnectionID, _ owner: Int, _ spaces: CFArray, _ options: Int, _ setTags: UnsafeMutablePointer<Int>, _ clearTags: UnsafeMutablePointer<Int>) -> CFArray
@@ -74,8 +71,6 @@ func CGSManagedDisplayGetCurrentSpace(_ cid: CGSConnectionID, _ displayUuid: Scr
 func CGSCopyWindowProperty(_ cid: CGSConnectionID, _ wid: CGWindowID, _ property: CFString, _ value: UnsafeMutablePointer<CFTypeRef?>) -> CGError
 
 enum CGSSpaceMask: Int {
-    case current = 5
-    case other = 6
     case all = 7
 }
 
@@ -100,12 +95,9 @@ func setNativeCommandTabEnabled(_ isEnabled: Bool, _ hotkeys: [CGSSymbolicHotKey
 @_silgen_name("CGSCopyActiveMenuBarDisplayIdentifier")
 func CGSCopyActiveMenuBarDisplayIdentifier(_ cid: CGSConnectionID) -> ScreenUuid
 
-/// Flags for `_SLPSSetFrontProcessWithOptions` (yabai's `kCPS*`). They pick which of the fronted
-/// process's windows come forward, and whether the switch counts as user-initiated.
+/// Flags for `_SLPSSetFrontProcessWithOptions` (yabai's `kCPS*`).
 enum SLPSMode: UInt32 {
-    case allWindows = 0x100    // bring all of the app's windows forward
     case userGenerated = 0x200 // mark the front-switch as user-initiated (what we pass; avoids suppression)
-    case noWindows = 0x400     // front the process without raising any window (e.g. yabai fronting Finder)
 }
 
 /// focuses the front process
@@ -143,12 +135,8 @@ func makeKeyWindow(_ psn: inout ProcessSerialNumber, _ wid: CGWindowID) {
 // cross-checked against yabai (which uses the same `SLSRequestNotificationsForWindows` mechanism and the same
 // event ids 804/1325/1326). The one switch that gates delivery is the per-window opt-in
 // (`SLSRequestNotificationsForWindows`) — register notify procs + opt windows in, and the WindowServer
-// pushes events. SkyLight calls the proc on whichever thread snarfs the datagram (the `_NSEventThread`); we
-// keep that callback trivial and hop to main ourselves (see WindowServerEvents.notifyProc).
-//
-// Do NOT call `SLSConnectionDispatchNotificationsToMainQueueIfNotMainThread` on this connection (see
-// `WindowServerEvents.observe`). All symbols below exist since ≥10.10 (CoreGraphics re-exports the CGS-named
-// aliases).
+// pushes events. Threading and dispatch rules: see `WindowServerEvents.observe` and `notifyProc`.
+// All symbols below exist since ≥10.10 (CoreGraphics re-exports the CGS-named aliases).
 
 /// The per-connection notification callback: (event id, payload, payload length, context, connection id).
 typealias CGSConnectionNotifyProc = @convention(c) (_ event: UInt32, _ data: UnsafeMutableRawPointer?, _ dataLength: Int, _ context: UnsafeMutableRawPointer?, _ cid: CGSConnectionID) -> Void

@@ -1,6 +1,4 @@
 import Cocoa
-import Carbon.HIToolbox.Events
-import ShortcutRecorder
 
 class TilesView {
     static var scrollView: ScrollView!
@@ -9,7 +7,6 @@ class TilesView {
     static var rows = [[TileView]]()
     static var recycledViews = [TileView]()
     static var thumbnailsWidth = CGFloat(0.0)
-    static var thumbnailsHeight = CGFloat(0.0)
     static var layoutCache = LayoutCache()
     static var thumbnailUnderLayer = TileUnderLayer()
     static var thumbnailOverView = TileOverView()
@@ -70,7 +67,7 @@ class TilesView {
     static func reset() {
         NSScreen.updatePreferred()
         Appearance.update()
-        // thumbnails are captured continuously. They will pick up the new size on the next cycle
+        // thumbnails pick up the new size from their next capture
         TilesPanel.updateMaxPossibleThumbnailSize()
         // app icons are captured once at launch; we need to manually update them if needed
         let old = TilesPanel.maxPossibleAppIconSize.width
@@ -93,17 +90,13 @@ class TilesView {
     static func highlight(_ indexInRecycledViews: Int) {
         guard indexInRecycledViews >= 0, indexInRecycledViews < recycledViews.count else { return }
         let view = recycledViews[indexInRecycledViews]
-        view.indexInRecycledViews = indexInRecycledViews
         guard view.frame != .zero else { return }
         let underLayer = TilesView.thumbnailUnderLayer
         let selectedIndex = SwitcherSession.current?.selectedIndex ?? 0
         guard selectedIndex >= 0, selectedIndex < recycledViews.count else { return }
         let focusedView = recycledViews[selectedIndex]
         let hoveredView = SwitcherSession.current?.hoveredIndex.flatMap { $0 >= 0 && $0 < recycledViews.count ? recycledViews[$0] : nil }
-        underLayer.updateHighlight(
-            focusedView: focusedView.frame != .zero ? focusedView : nil,
-            hoveredView: hoveredView != focusedView && hoveredView?.frame != .zero ? hoveredView : nil
-        )
+        underLayer.updateHighlight(focusedView: focusedView, hoveredView: hoveredView != focusedView ? hoveredView : nil)
         if activeButtonsView !== focusedView {
             activeButtonsView?.setButtonsActive(false)
             focusedView.setButtonsActive(true)
@@ -114,30 +107,17 @@ class TilesView {
     /// The tile whose window buttons are drawn in colour: the selected one.
     private static weak var activeButtonsView: TileView?
 
-    static func nextRow(_ direction: Direction, allowWrap: Bool = true) -> [TileView]? {
+    private static func nextRow(_ direction: Direction, allowWrap: Bool) -> [TileView]? {
+        guard let currentRow = Windows.selectedWindow()?.rowIndex, !rows.isEmpty else { return nil }
         let step = direction == .down ? 1 : -1
-        if let currentRow = Windows.selectedWindow()?.rowIndex {
-            var nextRow = currentRow + step
-            if nextRow >= rows.count {
-                if allowWrap {
-                    nextRow = nextRow % rows.count
-                } else {
-                    return nil
-                }
-            } else if nextRow < 0 {
-                if allowWrap {
-                    nextRow = rows.count + nextRow
-                } else {
-                    return nil
-                }
-            }
-            if ((step > 0 && nextRow < currentRow) || (step < 0 && nextRow > currentRow)) &&
-                   (ATShortcut.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended) {
-                return nil
-            }
-            return rows[nextRow]
+        let raw = currentRow + step
+        guard rows.indices.contains(raw) || allowWrap else { return nil }
+        let nextRow = (raw + rows.count) % rows.count
+        if ((step > 0 && nextRow < currentRow) || (step < 0 && nextRow > currentRow)) &&
+               (ATShortcut.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended) {
+            return nil
         }
-        return nil
+        return rows[nextRow]
     }
 
     static func navigateUpOrDown(_ direction: Direction, allowWrap: Bool = true) {
@@ -146,7 +126,8 @@ class TilesView {
         let focusedViewFrame = TilesView.recycledViews[selectedIndex].frame
         let originCenter = NSMidX(focusedViewFrame)
         guard let targetRow = nextRow(direction, allowWrap: allowWrap), !targetRow.isEmpty else { return }
-        let leftSide = originCenter < NSMidX(contentView.frame)
+        // tile frames are in the document view, where the centred grid's midline is half its width
+        let leftSide = originCenter < TilesView.thumbnailsWidth / 2
         let leadingSide = App.shared.userInterfaceLayoutDirection == .leftToRight ? leftSide : !leftSide
         let iterable = leadingSide ? targetRow : targetRow.reversed()
         guard let targetView = iterable.first(where: {
@@ -221,8 +202,7 @@ class TilesView {
     }
 
     private static func layoutTileViews(_ widthMax: CGFloat) -> (CGFloat, CGFloat)? {
-        let labelHeight = Self.layoutCache.labelHeight
-        let height = TileView.height(labelHeight)
+        let height = TileView.height()
         let filled = fillTiles(height)
         guard !filled.aborted else { return nil }
         let tiles = filled.tiles
@@ -237,8 +217,9 @@ class TilesView {
         let newViews = tiles.map { $0.view }
         let maxX = layout.maxX
         let maxY = layout.maxY
-        scrollView.documentView!.subviews = newViews
-        scrollView.documentView!.addSubview(thumbnailOverView)
+        // One assignment: views in both the old and new lists are reordered rather than removed and re-added,
+        // which would take the overlay's buttons out of the window (tooltips, tracking areas, first responder).
+        scrollView.documentView!.subviews = newViews + [thumbnailOverView]
         thumbnailOverView.scrollView = scrollView
         let docLayer = scrollView.documentView!.layer!
         if thumbnailUnderLayer.superlayer !== docLayer {
@@ -251,9 +232,9 @@ class TilesView {
         let heightMax = max(0, TilesPanel.maxThumbnailsHeight())
         let minWidth = min(widthMax, 320)
         TilesView.thumbnailsWidth = max(min(maxX, widthMax), maxX == 0 ? minWidth : 0)
-        TilesView.thumbnailsHeight = min(maxY, heightMax)
+        let thumbnailsHeight = min(maxY, heightMax)
         let frameWidth = TilesView.thumbnailsWidth + Appearance.windowPadding * 2
-        let frameHeight = TilesView.thumbnailsHeight + Appearance.windowPadding * 2
+        let frameHeight = thumbnailsHeight + Appearance.windowPadding * 2
         let originX = Appearance.windowPadding
         let originY = Appearance.windowPadding
         contentView.frame.size = NSSize(width: frameWidth, height: frameHeight)
@@ -261,7 +242,7 @@ class TilesView {
         if host !== contentView {
             host.frame = CGRect(origin: .zero, size: NSSize(width: frameWidth, height: frameHeight))
         }
-        scrollView.frame.size = NSSize(width: TilesView.thumbnailsWidth, height: max(0, min(maxY, heightMax)))
+        scrollView.frame.size = NSSize(width: TilesView.thumbnailsWidth, height: max(0, thumbnailsHeight))
         scrollView.frame.origin = CGPoint(x: originX, y: originY)
         scrollView.contentView.frame.size = scrollView.frame.size
         if App.shared.userInterfaceLayoutDirection == .rightToLeft {
@@ -282,12 +263,12 @@ class TilesView {
         }
     }
 
-    static func centerRows(_ maxX: CGFloat) {
+    static func centerRows(_ width: CGFloat) {
+        guard SwitcherSession.isActive else { return }
         let offsets = TileGridLayout.centeringOffsets(rowWidths: rows.map { $0.map { $0.frame.size.width } },
-            padding: Appearance.interCellPadding, within: maxX)
+            padding: Appearance.interCellPadding, within: width)
         let sign: CGFloat = App.shared.userInterfaceLayoutDirection == .leftToRight ? 1 : -1
         for (rowIndex, row) in rows.enumerated() {
-            guard SwitcherSession.isActive else { return }
             guard offsets[rowIndex] > 0 else { continue }
             for view in row { view.frame.origin.x += sign * offsets[rowIndex] }
         }
@@ -358,8 +339,6 @@ class TilesView {
     struct LayoutCache {
         var labelHeight = CGFloat(0)
     }
-
-    
 }
 
 class ScrollView: NSScrollView {
@@ -383,8 +362,8 @@ class ScrollView: NSScrollView {
     }
 
     private func observeScrollingEvents() {
-        NotificationCenter.default.addObserver(self, selector: #selector(scrollingStarted), name: NSScrollView.willStartLiveScrollNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(scrollingEnded), name: NSScrollView.didEndLiveScrollNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollingStarted), name: NSScrollView.willStartLiveScrollNotification, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollingEnded), name: NSScrollView.didEndLiveScrollNotification, object: self)
     }
 
     @objc private func scrollingStarted() { isCurrentlyScrolling = true }
@@ -393,17 +372,20 @@ class ScrollView: NSScrollView {
     /// holding shift and using the scrolling wheel will generate a horizontal movement
     /// shift can be part of shortcuts so we force shift scrolls to be vertical
     override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.shift) && event.scrollingDeltaY == 0 {
-            let cgEvent = event.cgEvent!
-            cgEvent.setDoubleValueField(.scrollWheelEventDeltaAxis1, value: cgEvent.getDoubleValueField(.scrollWheelEventDeltaAxis2))
-            cgEvent.setDoubleValueField(.scrollWheelEventDeltaAxis2, value: 0)
-            super.scrollWheel(with: NSEvent(cgEvent: cgEvent)!)
-        } else {
+        guard event.modifierFlags.contains(.shift) && event.scrollingDeltaY == 0, let cgEvent = event.cgEvent else {
             super.scrollWheel(with: event)
+            return
         }
+        cgEvent.setDoubleValueField(.scrollWheelEventDeltaAxis1, value: cgEvent.getDoubleValueField(.scrollWheelEventDeltaAxis2))
+        cgEvent.setDoubleValueField(.scrollWheelEventDeltaAxis2, value: 0)
+        // Measured with synthetic line-unit wheel events (Darwin 27.2): NSEvent(cgEvent:) moves the vertical delta
+        // back to horizontal while Shift is in the flags, so the swap above only sticks once Shift is removed.
+        cgEvent.flags.remove(.maskShift)
+        super.scrollWheel(with: NSEvent(cgEvent: cgEvent) ?? event)
     }
 }
 
+/// Stops AppKit's recursive key-state and layout walks at the document view; see `TileView`.
 class TilesDocumentView: FlippedView {
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _windowChangedKeyState() {}
@@ -415,11 +397,11 @@ class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-
 enum Direction {
     case right
     case left
-    case leading
+    /// The next window in the list, whichever way it reads.
+    case next
     case up
     case down
 

@@ -3,7 +3,7 @@ import Cocoa
 /// Off-main-thread screenshot capture for window thumbnails.
 enum WindowThumbnails {
     /// ≤1 background capture of a given focused window per 800ms.
-    static let focusedCaptureThrottler = ThrottlerWithKey(delayInMs: 800)
+    private static let focusedCaptureThrottler = ThrottlerWithKey(delayInMs: 800)
 
     /// Capture the just-focused window's thumbnail in the BACKGROUND (switcher closed). When that window later
     /// backgrounds as a new tab takes over, its tile is kept visible (`windowsHeldVisibleForTab`) but a
@@ -16,6 +16,13 @@ enum WindowThumbnails {
         focusedCaptureThrottler.throttleOrProceed(key: "\(wid)") {
             refreshAsync([window], .refreshUiAfterExternalEvent, force: true)
         }
+    }
+
+    /// The window left the model: drop its throttle slot, which also cancels a pending forced capture of it,
+    /// and its partial-frame count.
+    static func forgetWindow(_ wid: CGWindowID) {
+        focusedCaptureThrottler.removeEntry(withKey: "\(wid)")
+        partialFrameRetries[wid] = nil
     }
 
     /// How many pixels a capture of a window that size should come back with. Shared by the capture request
@@ -69,7 +76,8 @@ enum WindowThumbnails {
         }
     }
 
-    /// wid → how many partial frames in a row we refused. Cleared as soon as one is accepted.
+    /// wid → how many partial frames in a row we refused. Cleared as soon as one is accepted, when a retry
+    /// isn't sent, and when the window goes away.
     private static var partialFrameRetries = [CGWindowID: Int]()
     private static let maxPartialFrameRetries = 3
     /// long enough to outlast the rest of a restore animation (~0.6s over 3 retries), short enough that a
@@ -119,20 +127,24 @@ enum WindowThumbnails {
         // no `force`: this re-capture obeys the same conditions the original one did, so a switcher that
         // closed in the meantime (with background captures off) simply drops it
         DispatchQueue.main.asyncAfter(deadline: .now() + partialFrameRetryDelay) { [weak window] in
-            guard let window else { return }
-            refreshAsync([window], .refreshUiAfterExternalEvent)
+            guard let window, !refreshAsync([window], .refreshUiAfterExternalEvent).isEmpty else {
+                partialFrameRetries[wid] = nil
+                return
+            }
         }
         return false
     }
 
     /// Dispatch screenshot requests off the main-thread. On macOS 26+ captures are thumbnail-scale, so idle
     /// RAM stays small and a show doesn't burst full-size captures at the system capture path (#5861).
-    static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, windowRemoved: Bool = false, prioritizedIds: Set<CGWindowID>? = nil, force: Bool = false) {
-        guard (!windows.isEmpty || windowRemoved) && ScreenRecordingPermission.status == .granted
+    /// Returns the wids sent for capture.
+    @discardableResult
+    static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil, force: Bool = false) -> Set<CGWindowID> {
+        guard !windows.isEmpty && ScreenRecordingPermission.status == .granted
                && !ScreenLockEvents.isScreenLocked
                // `force` = a targeted background capture of the frontmost window (captureFocusedInBackground),
                // which must run even when the switcher is closed and background capture is off.
-               && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force || AppWindowsPanel.visiblePid != nil) else { return }
+               && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force || AppWindowsPanel.visiblePid != nil) else { return [] }
         // Allowed only because the per-app window panel is open: capture that app alone, not every window.
         let onlyPid = Preferences.captureWindowsInBackground || SwitcherSession.isActive || force ? nil : AppWindowsPanel.visiblePid
         var eligibleWindows = [Window]()
@@ -144,7 +156,7 @@ enum WindowThumbnails {
                 eligibleWindows.append(window)
             }
         }
-        guard (!eligibleWindows.isEmpty || windowRemoved) else { return }
+        guard !eligibleWindows.isEmpty else { return [] }
         // ScreenCaptureKit's capture path is unreliable before macOS 26: macOS 14 crashes inside Apple's own
         // teardown (-[SCStreamManager serverDidDisconnect], a top crash in 11.3.0) and macOS 15 hits the bugs
         // in #5190 (https://github.com/lwouis/alt-tab-macos/issues/5190). Apple rewrote ScreenCaptureKit's
@@ -154,5 +166,6 @@ enum WindowThumbnails {
         } else {
             WindowCaptureScreenshotsPrivateApi.oneTimeScreenshots(eligibleWindows, source, prioritizedIds: prioritizedIds)
         }
+        return Set(eligibleWindows.compactMap { $0.cgWindowId })
     }
 }

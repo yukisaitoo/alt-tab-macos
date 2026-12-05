@@ -44,10 +44,8 @@ final class PhantomWindowDetectorTests: XCTestCase {
     }
 
     func testTabbedClearsAStalePhantom() {
-        // Regression: an inactive tab is transiently flagged phantom (empty spaceIds, before AX tab
-        // detection runs). Once AX confirms it's tabbed, the synchronous path must CLEAR that stale
-        // verdict — the monotonic-only version left it stuck, so "separate window per tab" dropped every
-        // inactive tab and showed only the active one (one window per app).
+        // Pins the kernel's own `isTabbed` line, which production does not reach: `TrackedWindow.isPhantom`
+        // decides the tab exemption first and passes a record whose `isTabbed` is false.
         XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(isPhantom: true, isTabbed: true, spaceIds: []),
             appState(), isOrderedIn: false, alpha: 1))
     }

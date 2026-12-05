@@ -46,9 +46,9 @@ may erase a cached answer when its window ceases to exist; it never names or mov
 - **the app outranks the click** — not as a rule of its own, but because the app's answer arrives later and
   arrival is the sequence. The click is a prediction; the app's answer is the outcome.
 - a settle taking the LAST answer per process is correct with no extra rule, and lives outside the model
-  (`AttentionEngine.axSemanticFocus`). A raise burst (#5974) produced four true answers inside 0.6 ms and
-  ended on the window it started on; a deferred burst emits in generation order with the click's outcome
-  last.
+  (`AttentionEngine.axSemanticFocus`). A raise burst (#5974, spacing in `AttentionOrderSpecs.md` Timing
+  bounds) produces one true answer per window and ends on the window it started on. Only the last answer per
+  process commits; a click arriving during the settle has a later sequence and so outranks it.
 
 ## Eligibility and identity
 

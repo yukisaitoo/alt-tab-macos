@@ -76,6 +76,9 @@ class TrackedWindowStateBridge {
 
     /// The input as a short log prefix: the case name and its wid, not the whole associated-value dump.
     private static func describe(_ input: ReducerInput) -> String {
+        if case .windowServerStateRead(let snapshots) = input {
+            return "windowServerStateRead \(snapshots.map { "#\($0.wid)" }.joined(separator: ","))"
+        }
         let full = String(describing: input)
         guard let paren = full.firstIndex(of: "(") else { return full }
         let name = String(full[..<paren])
@@ -83,29 +86,21 @@ class TrackedWindowStateBridge {
         return "\(name) #\(full[wid].dropFirst(5))"
     }
 
-    /// This builds a FRESH `TrackedWindowState()` per dispatch, so a state-level field it does not
-    /// repopulate is not "occasionally stale": it is empty at the start of every single input, and any set
-    /// written by one event and read by the next silently never fires. No replay test can catch that —
-    /// `TestReducerRunner` threads one state through the whole scenario and never round-trips it through
-    /// here — so the reducer's unit tests pass green against an app in which the feature does nothing at
-    /// all. `state.carried` and `TrackedWindowStateFieldsTests` exist so it cannot happen silently. The
-    /// PER-WINDOW fields are immune by construction: they are one value
-    /// the live `Window` stores, not a copy this file has to remember to make.
-    ///
-    /// Everything else here is a PROJECTION of the live model and is rebuilt from it, which is why those
-    /// fields need no parking: `Windows.list`, the app list, `TabGroups.table`, the `Windows.*` pending sets,
-    /// the `Spaces` topology, the frontmost pid.
+    /// Builds a FRESH `TrackedWindowState()` per dispatch, so a state-level field this does not repopulate is
+    /// empty at the start of every input. Reducer memory is parked wholesale as `state.carried` (why it must
+    /// be: `TrackedWindowState.Carried`). The PER-WINDOW fields are one value the live `Window` stores.
+    /// Everything else is a PROJECTION rebuilt from the live model: `Windows.list`, the app list,
+    /// `TabGroups.table`, the `Windows.*` pending sets, the `Spaces` topology, the frontmost pid.
     static func snapshot() -> TrackedWindowState {
         var state = TrackedWindowState()
         state.windows = Windows.list.map(\.tracked)
-        // `isActive` is DERIVED, never read off `NSRunningApplication`. Its getter is a full LaunchServices
-        // dynamic-property refresh (mach round trip + sysctl + CFString building, allocating throughout), and
-        // this loop ran one per app on EVERY dispatch, and a title/tab refresh dispatches once per window,
-        // so a switcher show cost O(windows × apps) cross-process calls. Measured on a 51s Instruments trace:
-        // 4.9s of 7.6s total main-thread CPU and 53% of the process's entire malloc/free traffic, all of it
-        // re-deriving a fact `frontmostPid` already holds. Deriving also keeps the snapshot self-consistent:
-        // reading both could pair `frontmostPid = A` with `apps[B].isActive = true`, and different reducer
-        // rules read different halves of that.
+        // `isActive` is DERIVED from `frontmostPid`, never read off `NSRunningApplication`. That getter is a
+        // full LaunchServices dynamic-property refresh (mach round trip + sysctl + CFString building,
+        // allocating throughout), and snapshot() runs on every dispatch, once per app. Read per app per
+        // dispatch it was measured as the dominant main-thread cost (51s Instruments trace: 4.9s of 7.6s
+        // main-thread CPU, 53% of the process's malloc/free traffic). Deriving also keeps the snapshot
+        // self-consistent: reading both could pair `frontmostPid = A` with `apps[B].isActive = true`, and
+        // different reducer rules read different halves of that.
         let frontmostPid = Applications.frontmostPid
         for app in Applications.list {
             state.apps[app.pid] = TrackedApp(state: app.state, isActive: app.pid == frontmostPid)

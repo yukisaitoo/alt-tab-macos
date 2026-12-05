@@ -22,9 +22,16 @@ final class TestScenarioSimulator {
             switch self {
             case .inOrder: return units
             case .reversed: return units.reversed()
-            case .settleFirst:
-                guard units.count >= 2 else { return units }
-                return Array(units.suffix(2)) + units.dropLast(2)
+            case .settleFirst: return units.filter(Self.isSettleRead) + units.filter { !Self.isSettleRead($0) }
+            }
+        }
+        /// Picked by content, not position: `show` appends its thumbnail unit after these two.
+        private static func isSettleRead(_ unit: [TestReducerRunner.Step]) -> Bool {
+            unit.contains { step in
+                guard case .input(let i) = step else { return false }
+                if case .spacesSynced = i { return true }
+                if case .cgsWindowListsRead = i { return true }
+                return false
             }
         }
     }
@@ -32,16 +39,24 @@ final class TestScenarioSimulator {
     /// The SECOND fuzz axis: which half of a Space HANDOVER arrives first. A tab switch is one window leaving
     /// a Space (1326) and another joining it (1325), and those are two separate WindowServer datagrams. Our
     /// notify proc runs on whichever thread snarfs each one and then hops to main
-    /// (`WindowServerEvents.notifyProc`), so nothing in the delivery path pins their relative order. The live
-    /// captures show both: a fullscreen tab switch arrived JOIN-first, the outgoing tab's 1326 lagging
-    /// (`RealWorldScenariosTests.fullscreenTabSwitchEvents`), while moving a window between Spaces arrived
-    /// LEAVE-first. The model emits one canonical order per action; this axis replays the other,
-    /// so a rule that quietly depends on the pair arriving one way round fails here rather than in the field.
+    /// (`WindowServerEvents.notifyProc`), so nothing in the delivery path pins their relative order. Every
+    /// handover captured so far arrived JOIN-first (`RealWorldScenariosTests.fullscreenTabSwitchEvents`, the
+    /// per-window probe in `TestInteractionModel.openTab`); a leave-first one has not been captured, so this
+    /// axis rests on the delivery path alone, and a `.swapped`-only failure needs the model ruled out first.
+    /// The model emits every handover join-first; this axis replays it leave-first, so a rule that quietly
+    /// depends on the pair arriving one way round fails here rather than in the field.
     ///
-    /// A HANDOVER is defined narrowly, and the definition is the whole design: **two DIFFERENT wids, opposite
-    /// directions, the SAME Space**. That is one window taking another's place on a Space, which is the only
-    /// thing a tab switch can look like from the WindowServer. Two other membership shapes are deliberately
-    /// left alone:
+    /// Except a MINTED switch, which stays join-first: every capture of one is join-first, and the reducer
+    /// supports leave-first only where a create armed the outgoing tab's hold, which a minted switch has none
+    /// of (the known gap in `TestScenarioSimulatorSpecs.md`). Pinned by
+    /// `testSwappedHandoverKeepsAMintedSwitchJoinFirst`.
+    ///
+    /// A HANDOVER is defined narrowly, and the definition is the whole design: **a JOIN, and the first LATER
+    /// leave of a DIFFERENT wid from the SAME Space**. That is one window taking another's place on a Space,
+    /// which is the only thing a tab switch can look like from the WindowServer. The join MOVES to right
+    /// after its leave rather than trading slots with it, so every wid keeps its own events in order: the
+    /// outgoing tab's measured 816→1326 and a new tab's guaranteed create→join. Other membership shapes are
+    /// deliberately left alone:
     /// - the SAME wid leaving one Space and joining another is a window MOVING (entering fullscreen), not a
     ///   handover. Swapping it makes the window transiently Space-less, which fails every fullscreen
     ///   transition falsely.
@@ -51,30 +66,31 @@ final class TestScenarioSimulator {
     enum HandoverOrder: CaseIterable {
         case asEmitted
         case swapped
-        func order(_ steps: [TestReducerRunner.Step]) -> [TestReducerRunner.Step] {
-            guard self == .swapped else { return steps }
-            var out = steps
-            var swapped = Set<Int>()
-            let slots = steps.indices.filter { membership(steps[$0]) != nil }
-            for (n, i) in slots.enumerated() {
-                guard !swapped.contains(i), let a = membership(steps[i]) else { continue }
-                for j in slots[(n + 1)...] {
-                    guard !swapped.contains(j), let b = membership(steps[j]),
-                          a.spaceId == b.spaceId, a.wid != b.wid, a.added != b.added else { continue }
-                    // The TIMESTAMPS stay in their slots and only the payloads move: `now` is stamped at
-                    // DELIVERY (`WindowServerEvents.route` reads the clock when it handles the datagram),
-                    // not when the WindowServer emitted it. Carrying each event's own `now` along with it
-                    // would hand the reducer a clock that runs backwards — not a race the app can ever
-                    // see — and the recency windows it drives (`hadRecentWindowCreate`, the minted-tab
-                    // pairing) would be measured against a negative interval.
-                    out[i] = rebuilt(b, now: a.now)
-                    out[j] = rebuilt(a, now: b.now)
-                    swapped.insert(i)
-                    swapped.insert(j)
-                    break
+        func order(_ events: TestInteractionModel.ActionEvents) -> [TestReducerRunner.Step] {
+            let steps = events.ordered
+            guard self == .swapped, !events.isMintedHandover else { return steps }
+            var joinAfterLeave = [Int: Int]()
+            for (i, step) in steps.enumerated() {
+                guard let a = membership(step), a.added else { continue }
+                let leave = steps.indices[(i + 1)...].first { j in
+                    guard joinAfterLeave[j] == nil, let b = membership(steps[j]) else { return false }
+                    return !b.added && b.spaceId == a.spaceId && b.wid != a.wid
                 }
+                if let leave { joinAfterLeave[leave] = i }
             }
-            return out
+            let moved = Set(joinAfterLeave.values)
+            var out = [TestReducerRunner.Step]()
+            for (k, step) in steps.enumerated() where !moved.contains(k) {
+                out.append(step)
+                if let join = joinAfterLeave[k] { out.append(steps[join]) }
+            }
+            // The TIMESTAMPS stay in delivery order and only the events move: `now` is stamped at DELIVERY
+            // (`WindowServerEvents.route` reads the clock when it handles the datagram), not when the
+            // WindowServer emitted it. Carrying each event's own `now` along with it would hand the reducer a
+            // clock that runs backwards, and the recency windows it drives (`hadRecentWindowCreate`, the
+            // minted-tab pairing) would be measured against a negative interval.
+            var stamps = steps.compactMap { membership($0)?.now }.makeIterator()
+            return out.map { step in membership(step).map { rebuilt($0, now: stamps.next()!) } ?? step }
         }
         private func rebuilt(_ m: (wid: CGWindowID, spaceId: UInt64, added: Bool, now: TimeInterval,
                                    inSpaceTransition: Bool), now: TimeInterval) -> TestReducerRunner.Step {
@@ -143,15 +159,15 @@ final class TestScenarioSimulator {
         runner = TestReducerRunner(initial: s)
     }
 
-    /// Perform one action: its ordered (synchronous) steps, then its read units in the ordering, and LAST
-    /// whatever the previous action deferred into this one. The deferred units stay out of the ordering on
-    /// purpose — they are a slow transition SETTLING, so they close the gap by definition; landing them
-    /// earlier would model a transition that ended before it ended. Everything this action reads therefore
-    /// lands inside the gap: summon the switcher mid-Space-switch and its reads all see the transitioning
-    /// window as Space-less.
+    /// Perform one action, in this order: its ordered (synchronous) steps; its read units in the ordering; the
+    /// title reads the previous action held back (`LateRead`); then the settles of transitions earlier actions
+    /// started. Settles stay out of the ordering on purpose — a slow transition SETTLING closes the gap by
+    /// definition, and landing it earlier would model a transition that ended before it ended. Everything this
+    /// action reads therefore lands inside the gap: summon the switcher mid-Space-switch and its reads all see
+    /// the transitioning window as Space-less.
     func perform(_ action: TestUserAction) {
         let events = model.apply(action)
-        run(unit: handoverOrder.order(events.ordered))
+        run(unit: handoverOrder.order(events))
         var units = ordering.order(events.readUnits)
         var holdBack = [[TestReducerRunner.Step]]()
         if lateRead == .titlesOneActionLate {
@@ -175,14 +191,23 @@ final class TestScenarioSimulator {
     /// discovery is a `.track` plus its `.discoveryLanded`, and between those two the new window is appended
     /// but not yet grouped, so mid-unit every new tab looks like a second tile. That is an artifact of how
     /// the model spells a read out, not a state the app is ever in.
+    ///
+    /// A unit also never ends mid-handover: both halves of a swap are in one action's ordered unit. So a
+    /// Space JOIN still owing its fixed-point check at the unit's end has no leave left to pair with (a
+    /// transition's settle, or the second half of a `.swapped` handover), and is checked here.
     private func run(unit: [TestReducerRunner.Step]) {
         runner.widsInSpaceTransition = model.windowsInSpaceTransition
         for s in unit { runner.perform(s) }
-        lastUnit = unit.map { "\($0)" }.joined(separator: " | ")
+        runner.checkConvergenceOwedByJoin()
+        lastUnit = unit
         checkNothingVanished()
         checkNoIconFlash()
     }
-    private var lastUnit = "(initial)"
+    /// Formatted only for a failure message: the sweep runs thousands of units and fails on few.
+    private var lastUnit: [TestReducerRunner.Step]?
+    private var lastUnitDescription: String {
+        lastUnit.map { $0.map { "\($0)" }.joined(separator: " | ") } ?? "(initial)"
+    }
 
     /// **A tile may never vanish.** Checked after every UNIT, because the bugs this catches are TRANSIENTS —
     /// the tile came back a beat later, so the settled state at the end of the scenario looks perfect (live,
@@ -193,7 +218,8 @@ final class TestScenarioSimulator {
     /// does one the OS is currently moving between Spaces.
     private func checkNothingVanished() {
         guard vanishFailures.isEmpty else { return }
-        for w in model.world where !model.windowsInSpaceTransition.contains(w.activeWid) {
+        let transitioning = model.windowsInSpaceTransition
+        for w in model.world where !transitioning.contains(w.activeWid) {
             let known = w.allWids.filter { runner.state.window($0) != nil }
             guard !known.isEmpty else { continue }
             let shown = known.filter { wid in
@@ -212,7 +238,7 @@ final class TestScenarioSimulator {
             if shown.isEmpty && !everShown.contains(w.identity) { continue }
             vanishFailures.append("window #\(w.identity) (\(w.tabs.count) tab(s), fullscreen=\(w.isFullscreen)) "
                 + "showed \(shown.count) tiles \(shown) (tracked wids \(known)) — a tile must never vanish or "
-                + "double, even for a beat — right after: \(lastUnit.prefix(150))\n" + debugState())
+                + "double, even for a beat — right after: \(lastUnitDescription.prefix(150))\n" + debugState())
             return   // first vanish only: everything after it is downstream noise
         }
     }
@@ -223,8 +249,8 @@ final class TestScenarioSimulator {
     /// **A tile never falls back to the app icon once the window had pixels.** `TileView` draws the app icon
     /// exactly when `thumbnail == nil`, so a window whose tile is handed to a wid with no capture yet FLASHES
     /// — screenshot, icon, screenshot — even though the tile itself never disappears. That is a distinct
-    /// defect from the vanish, invisible to every other check here. Only counts once some wid of the window HAS been captured: before that there is
-    /// legitimately nothing to draw.
+    /// defect from the vanish, invisible to every other check here. Only counts once some wid of the window
+    /// HAS been captured: before that there is legitimately nothing to draw.
     private func checkNoIconFlash() {
         guard iconFlashFailures.isEmpty else { return }
         for w in model.world {
@@ -234,7 +260,7 @@ final class TestScenarioSimulator {
             for tile in shown where !tile.hasThumbnail {
                 iconFlashFailures.append("window #\(w.identity) shows wid \(tile.wid ?? 0) with NO thumbnail "
                     + "while a sibling still has one — the tile flashes the app icon; the incoming wid should "
-                    + "inherit the outgoing one's pixels — right after: \(lastUnit.prefix(120))")
+                    + "inherit the outgoing one's pixels — right after: \(lastUnitDescription.prefix(120))")
                 return
             }
         }

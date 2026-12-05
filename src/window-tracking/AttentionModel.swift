@@ -10,12 +10,8 @@ import Foundation
 ///     focusedWindow[process]      <- that app's own answer, the click's wid, one bounded read
 ///     the visible front           == focusedWindow[frontProcess]
 ///
-/// The design is measured rather than reasoned: twelve focus scenarios with all four signal sources on one
-/// clock. What it settled: **Accessibility names the window in 10 of 12 scenarios and is the earliest
-/// window-naming source in 8**, including the Space follow-up, so it is the primary rather than the fallback;
-/// and **the WindowServer is never the best source in any scenario where anything else speaks, and has no
-/// exclusive scenario at all**, so 808/815 are not attention inputs. Physical lifecycle may invalidate a
-/// cached wid, but it can never name attention.
+/// Accessibility is the primary source and 808/815 are not attention inputs; the measurements behind both are
+/// in `AttentionModelSpecs.md`. Physical lifecycle may invalidate a cached wid, but it can never name attention.
 ///
 /// `AttentionDriver` feeds it, and its `.front` decisions are the only attention-driven writes to the order.
 enum AttentionModel {
@@ -146,14 +142,6 @@ enum CurrentUserContext: Equatable {
     case unknown
     case application(ProcessGeneration)
     case window(WindowIdentity)
-
-    var pid: Int32? {
-        switch self {
-        case .unknown: return nil
-        case .application(let process): return process.pid
-        case .window(let window): return window.process.pid
-        }
-    }
 
     var wid: UInt32? {
         guard case .window(let window) = self else { return nil }

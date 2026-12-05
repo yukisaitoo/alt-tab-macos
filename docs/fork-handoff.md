@@ -10,12 +10,14 @@ the per-app window panel in `src/app-windows-panel/`), Settings trimmed to what 
 
 Check `git status` and `git log -1` first: the owner commits, sometimes with an earlier suggested message.
 
-**Uncommitted at the time of writing (2026-12-03),** two rounds, with suggested messages:
-1. Full-review follow-up: "Remove the leftover QA hooks and the unread tracking telemetry", "Limit the Dock preview
-   to the screen's height and show how many windows didn't fit", "Keep onboarding done after Reset, make ⌘, open
-   Settings, and remove dead menu and hover code", "Rewrite the README for the fork", "Remove the inert SwiftFormat
-   config and make the font, project and snapshot scripts fail safely".
-2. Cleanup round (see "Cleanup round" below).
+The full-review follow-up and the cleanup round are committed (`6fe90836`). **Uncommitted (2026-12-03):** fresh previews on summon,
+suggested message "Open the switcher and Dock previews on fresh screenshots". Captures go in tile order (front
+window first, `CaptureOrder`); Cmd+Tab orders the switcher front and key at alpha 0 and `TilesPanel.reveal()` shows
+it once the front window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). A crossfade for later captures was
+tried and rejected by the owner (2026-12-04): new captures just replace the image. The Dock panel does the same: ordered front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in
+once its shown windows' captures land, at most 100ms (`AppWindowsPanel.fadeInAfterCaptures`). Rules in `WindowCaptureEventsSpecs.md` "Summon". The debug log line
+`show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went. Build, 1,055 tests, Release
+compile, Opus review (its ⌘W-during-the-wait finding fixed by taking key focus at the press), installed.
 
 **Not verified on screen (saved for one owner check at the end; the owner prefers not to test until then):** the
 real keys; clicking a switcher tile and its window buttons (gray at rest, coloured on the selected or hovered tile);
@@ -24,12 +26,87 @@ label (every app had one window); sweeping quickly along the Dock shows no stale
 icon doesn't bring the preview back; moving into the preview while an auto-hidden Dock hides; an app with windows
 on several Spaces under each "Windows from" choice; a hidden app; Mission Control open; About opened from the
 menubar then closed hides AltTab; the menubar's Screen Recording items when that permission is off; the Exceptions
-table with keyboard, + and −; ⌘, from About or Debug Logs.
+table with keyboard, + and −; ⌘, from About or Debug Logs; a playing video's tile opening on the current frame
+(and how often `show[reveal]` says `timeout`), and the same in a Dock preview.
 
 **Open:** after Reset the app restarts without reopening Settings (`settingsWindowShownOnFirstLaunch` survives
 Reset); reopen it if the owner wants that. Dock previews pick the first instance when one app runs as two processes
-with two Dock icons. `DockEvents.observe` overwrites its statics on a Dock restart without removing the old
-run-loop source.
+with two Dock icons.
+
+## Full-review fix round (2026-12-04/05, uncommitted)
+
+A full review (998 confirmed findings) was worked through in five phases: the two highs, the mediums, the owner's
+decisions, the lows, then architecture/style/slop by folder. Every batch was built and tested, every risky batch got an
+independent Opus review, and the reviews' findings were fixed before the next batch (several real regressions were
+caught that way: an A→B→A tab-switch ghost, focus waiting behind a per-app cap, a 5s quit hang, an anchored AX sweep
+that couldn't reach old other-Space windows). The tree holds all of it on top of the uncommitted fresh-previews work
+above; files are shared, so commit with `git add -p` if the batches should stay separate. Suggested messages, in order:
+
+1. "Fix snapshot.sh deleting parent folders and AltTab's shortcut staying active in excluded apps at launch"
+2. "Fix a Settings crash, keep arrow shortcuts that have their own modifiers, wait for a screen at launch, and restore ⌘⇥ before restarting"
+3. "Fix switcher selection with hidden minimized windows, tile widths on big TVs, Shift-scroll, Dock preview centering and raising the Permissions window"
+4. "Check hold changes for shortcut conflicts, re-check after each Unassign, and count only global shortcuts for native Cmd+Tab"
+5. "Keep log lines on a crash, fix a Debug Logs race, report skipped snapshot steps, and harden the PDF diff and pbxproj scripts"
+6. "Fix AX calls that never ran again after an app quit, activation reads that never reported back, and a screen lock slowing healthy apps"
+7. "Stop hiding separate windows as tabs, keep never-selected tabs whose element ends, and catch torn-out tabs at the parent's frame"
+8. "Make the window-model test harness fuzz the event orders it claims to and give three tests real teeth"
+9. "Fix window tracking edge cases around attention-admitted tabs, Dock restores, hidden-window flags, fullscreen exceptions and focus read timing"
+10. "Keep exceptions when one entry can't be read, match bundle IDs at a dot boundary, and show each rule's condition in the Exceptions list"
+11. "Drop the legacy login-item migration, follow key-repeat changes live, and tidy the Appearance page, reset dialog, permission cards and windowless highlight"
+12. "Fix small Settings, permissions window, Dock preview and window panel bugs found in review"
+13. "Stop a click on another window from folding it into a held tab group, which could hide it for the session after fullscreen"
+14. "Keep Settings' overlay scroll bars after the system scroll-bar setting changes"
+15. "Fix a batch of small window-tracking bugs and document the remaining edge cases"
+16. "Fix small capture, input, window-tracking, switcher layout and script bugs found in review"
+17. "Clean up Settings, Debug Logs, permissions window, Dock previews and menubar code without changing behaviour"
+18. "Clean up comments, dead code and naming in the events, window-tracking, switcher and system wrapper code, with no behaviour change"
+19. "Fix the inactive-tab sweep restarting at id 0, an unthrottled observer rebuild loop, and off-main AX reads on AltTab's own windows"
+20. "Bring window-model comments and Specs in line with the code, and pin a few untested rules"
+21. "Clean up comments, names and dead code in the switcher's window model"
+
+Or one message for all: "Fix the bugs a full code review found, apply the owner's review decisions, and clean up comments and dead code".
+
+Verified at the end: `ai/build.sh`, `ai/test.sh` (1,191 tests, was 1,055), the Release compile; installed and relaunched
+(3.8 MB). Nothing in this round was checked on screen.
+
+Owner decisions taken (2026-12-04): keep `_exit(0)`; unreadable exception entries are skipped in memory and the stored
+JSON is kept; bundle-id exceptions match at a dot boundary; the 2020 login-item migration is deleted; Settings keeps
+overlay scroll bars (following the system squeezes its fixed-width pages by 17pt) and re-forces them; RTL titles take
+their natural direction; native ⌘⇥ is turned off only for global shortcuts; Cancel is the reset dialog's default;
+key repeat follows System Settings live; no change to the Mission Control read on dismissal.
+
+**On-screen checks for this round** (on top of the list above):
+- Shortcuts: launch with an ignore=.always app frontmost → AltTab's shortcut is dead there, alive after switching away;
+  Settings › General › Reset restarts cleanly and ⌘⇥ shows only AltTab; hold ⌥→⌘⌥ with Cancel=⎋ and Close window=⇧⎋
+  shows two alerts in turn (also from "Shortcuts when active"); recording ⌘⌥⎋ for Cancel shows an OK-only alert.
+- Switcher: Shift + mouse wheel scrolls vertically; clicking a tile focuses it; window-button tooltips show; Up/Down
+  from a middle tile lands toward the centre; App Name titles + windowless app → full-tile highlight; a Hebrew title
+  "מה חדש?" puts "?" at the left, next to the icon; a "WWWW" or emoji badge is fully visible; drop shadow appears when
+  a first capture lands; key repeat follows a System Settings change without relaunch.
+- Tabs and windows: Finder tabs A→B→A quickly → no second tile; tear a tab out and drop it at the parent's frame → it
+  leaves the group; stock Terminal second tab, then move a separate same-frame Terminal window to another desktop → it
+  keeps its own tile; Finder Cmd+T bursts → one tile per window; restore from the Dock a minimized window AltTab wasn't
+  tracking → no minimized indicator; a window opened over a fullscreen app shows up.
+- Fullscreen exceptions: Remote Desktop fullscreen with the default exception, swipe back → Cmd-Tab goes to the
+  remote; two displays, RDP fullscreen on one, click its windowed window on the other → AltTab works there.
+- Resilience: `killall Dock` while busy → Mission Control detection, Dock previews and badges still work; lock >60s,
+  unlock → windows listed and switching immediate; close repeatedly on a beach-balling app, switch away → instant.
+- Settings: Exceptions summaries ("Hide: When no open window", "Ignore shortcuts: When fullscreen"), Bundle ID field
+  (clear → beep + revert; another entry's id → that entry selected), `com.apple` shows the generic icon, a stored
+  entry with `"hide":"9"` keeps the others and `defaults read` still shows the original JSON; the Exceptions divider
+  spans the card; Appearance spacing matches General; Reset dialog: Cancel is default, Return and Escape cancel;
+  change Show scroll bars to Always with Settings open → thin bars and layout kept; permission cards centred, the
+  window resizes downward, Grant after Skip shows "Grant permission" at once.
+- Debug logs: an other-Space window of a long-running app beyond AX id ~10k is acquired on attempt 2; on macOS 26+,
+  `frameStatus:` lines from fullscreen windows on an inactive Space show whether a capture status filter would be safe.
+
+**Known gaps, left by decision:** a minted tab switch delivered leave-first would show two tiles (every capture is
+join-first; repro: generator seed 139 shrunk; possible live fix in `TestScenarioSimulatorSpecs.md`); a borrowed Space
+still counts as a group's screen claim (the obvious fix makes the ghost flicker; needs a redesign); a corpse of an app
+that pushes titles is only probed by the 5-per-pass backstop; the inactive-tab gate waves candidates through when the
+requester has no surface row; the Debug Logs buffer grows without limit while the window is open (needs a size
+decision); after a standalone tab read the reducer issues a WindowServer query nothing reads; generator seed 94 still
+fails (two tiles for a 3-tab window).
 
 ## The owner and how to work with them
 
@@ -55,10 +132,10 @@ run-loop source.
 ## What the fork is
 
 - **Kept:** the thumbnail switcher (one style; Size Small/Medium/Large; Show titles incl. None), window tracking, the
-  Exceptions list (prefix matching on bundle ID is intended; the Dock panel ignores the list on purpose), Dock
-  previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs, Reset (in
-  General → Troubleshooting), `Benchmark`, `MainThreadStall`, `MainThreadWatchdog`, snapshot mode, the test scenario
-  simulator (the safety net for window tracking).
+  Exceptions list (prefix matching on bundle ID, at a dot boundary, is intended; the Dock panel ignores the list on
+  purpose), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
+  Reset (in General → Troubleshooting), `Benchmark`, `MainThreadStall`, `MainThreadWatchdog`, snapshot mode, the
+  test scenario simulator (the safety net for window tracking).
 - **Removed** (find originals with `git log upstream/master -- <path>`): the paid tier, Sparkle, AppCenter,
   translations, settings export/import, preference migrations, search, window preview, drag and drop, other
   switcher styles, extra shortcuts and Option+Tab, select-previous, vim keys, select-on-hover, cursor-follows-focus,
@@ -106,7 +183,7 @@ lines, then quits.
 - When adding a step that presses a button by title, match plain `NSButton`s only (`type(of:) == NSButton.self`).
 
 **Xcode project:** every file is listed explicitly. `python3 scripts/xcodeproj/pbx_add.py alt-tab-macos.xcodeproj/project.pbxproj [--app] [--test] src/path/File.swift`
-adds files (at least one flag); `pbx_remove.py ... File.swift [--group path] [--all-matches]` removes by basename
+adds files, or an existing file to a target it's missing from (at least one flag); `pbx_remove.py ... File.swift [--group path] [--all-matches]` removes by basename
 from every target. `*Specs.md` files aren't in the project.
 
 **Shell:** zsh. An unquoted `$VAR` holding several words is not split, and `--include=*.swift` must be quoted.
@@ -115,7 +192,7 @@ from every target. `*Specs.md` files aren't in the project.
 **Local setup not in git:** a code-signing certificate named `Local Self-Signed` in the login keychain (created by
 `scripts/codesign/setup_local.sh`). The version number lives in `config/base.xcconfig`.
 
-## Cleanup round (2026-12-03, uncommitted)
+## Cleanup round (2026-12-03, committed in 6fe90836)
 
 An adversarial review ranked what to cut; the owner approved the list.
 - **Claude guidance:** `AGENTS.md` trimmed (the triad rule became "a spec only where there are behaviour rules, no
@@ -143,12 +220,5 @@ code changes (its one real finding, the wake crash, is fixed). A snapshot run ma
 round (identical `snapshot:` lines; Settings, Exceptions and the switcher look the same, the size glyphs sit about
 1pt further from their labels), and the Dock hover check passed. Installed (3.7 MB, was 4.3 MB).
 
-**Known, not fixed:** generator seeds 94 and 132 are listed as known-failing in `TestScenarioGenerator`;
-`TestInteractionModel.show()` says the per-window Space query reports a backgrounded tab's old Space, while the
-measured capture in `TestScenarioSimulatorSpecs.md` says it returns `[]` (one of them is wrong).
-
-Suggested messages, one per part: "Trim the Claude guidance and docs, and move the version number into the
-committed config", "Remove the welcome popover, the under-cursor filters and the bundled SF Pro font", "Replace
-the startup restart budget with a simple alert", "Remove unused ShortcutRecorder files, translations and the vendor
-update script", "Remove dead code and simplify window tracking", "Fix stale comments and trim specs to behaviour
-rules".
+**Known, not fixed:** generator seed 94 is listed as known-failing in `TestScenarioGenerator` (132 passes since the
+2026-12-04 round).

@@ -1,13 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// The pure, replayable snapshot of the window model — everything the event-handling ORCHESTRATION reads
-/// and writes, lifted off the live object graph (`Windows.list` / `Window` / `TabGroups` statics / the
-/// pending sets on `Windows`) into one value type. `WindowEventReducer` evolves it as
-/// `(TrackedWindowState, ReducerInput) -> [ReducerEffect]`; the adapters (`WindowServerEvents`, `Applications`,
-/// `TabGroups`) shrink to an IO shell that snapshots, reduces, applies, and executes effects. A debug-log
-/// recording then replays as a unit test: fixture = initial state + inputs, assertions = invariants after
-/// every step (see `TestReducerRunner`).
+/// One window as the reducer sees it.
 ///
 /// **The synthetic-fact rule lives here.** Facts the adapter writes that aren't raw OS reports — the hold
 /// (`held`), a borrowed Space (`spaceIsBorrowed`), the mirrored fullscreen flag (`isFullscreenMirrored`) —
@@ -66,8 +60,9 @@ struct TrackedWindow: Equatable {
     /// its selected sibling and an unrelated window both read ordered-IN, `spaceTypeMask` 1, with a Space.
     /// So an on-screen window is never somebody's background tab, whatever the Space query says about it.
     ///
-    /// Defaults FALSE = "not known to be on screen", which is the reading that changes no existing decision:
-    /// every rule below only ever refuses a fold on a TRUE.
+    /// Defaults FALSE = "not known to be on screen". The grouping rules only ever refuse a fold on a TRUE, but
+    /// other rules read `!isOrderedIn` as evidence (`isClosingOffScreen`, background-tab detection), so a
+    /// window whose bit was never learned counts as off-screen there.
     var isOrderedIn = false
     /// The WindowServer's compositing alpha (`WsRawWindow.alpha`). `0` is the alpha-0 phantom family stated
     /// exactly rather than inferred; 1 is every ordinary window. Defaults to 1 so an unset fixture is opaque.
@@ -93,8 +88,9 @@ struct TrackedWindow: Equatable {
     /// `HandoverOrder` fuzz axis exists to keep both live.
     var replacedByWid: CGWindowID?
     /// The other end of the same edge: the wid THIS window replaced on the Space it just joined. Read by
-    /// `dragOutVerdict` — a join that replaced someone is a tab SWITCH, a join that replaced nobody is a tab
-    /// dragged OUT, and neither needs a frame comparison to say so. Cleared when this window leaves a Space.
+    /// `dragOutVerdict`, which owns the rule: a join that replaced the previous representative or a group
+    /// member is a tab SWITCH; one that replaced an unrelated window, or nobody, is a drag-out candidate.
+    /// Cleared when this window leaves a Space.
     var replacedWid: CGWindowID?
     /// Tab-button count from this window's last AXTabGroup read (0 = none / not tabbed). Written by the two
     /// paths that read tabs (`discoveryLanded`, `titleAndTabsRead`) and NEVER cleared by a nil read: an
@@ -223,10 +219,27 @@ enum AxElementEndPolicy {
         if !axQueryCoversWindow { return .inconclusive }
         return .confirmedClosed
     }
+
+    /// What an absent tab's siblings say: whether any may still live, and whether one's tab bar shrank below
+    /// `previousTabCount`, the tab's own last count. Liveness is asked whatever that count is: a tab adopted
+    /// by inactive-tab discovery and never selected has none, and leaving its live siblings unasked condemned
+    /// it whenever the app had just rebuilt its `AXTabGroup` (`testATabWithoutItsOwnCountStillAsksItsSiblings`).
+    static func siblingEvidence(siblings: [CGWindowID], previousTabCount: Int?,
+                                probe: (CGWindowID) -> (present: Bool, tabCount: Int?)) -> (mayLive: Bool, shrank: Bool) {
+        var mayLive = false
+        for sibling in siblings {
+            let answer = probe(sibling)
+            mayLive = mayLive || answer.present
+            if let previousTabCount, let tabCount = answer.tabCount, tabCount < previousTabCount { return (mayLive, true) }
+            if mayLive && previousTabCount == nil { break }
+        }
+        return (mayLive, false)
+    }
 }
 
-/// The per-app facts the orchestration reads: the kernel-facing `ApplicationState` plus `isActive`
-/// (an AppKit fact — `NSRunningApplication.isActive` — that several event decisions key on).
+/// The per-app facts the orchestration reads: the kernel-facing `ApplicationState` plus `isActive`, whether
+/// this app is the frontmost one, which several event decisions key on. The bridge derives it from
+/// `frontmostPid`; it is never read from `NSRunningApplication` (see `TrackedWindowStateBridge.snapshot`).
 struct TrackedApp: Equatable {
     var state: ApplicationState
     var isActive = false
@@ -280,11 +293,15 @@ struct TabGroupsTable: Equatable {
     /// OS replaces the element on "Merge All Windows" and on every fullscreen transition, so this is a token
     /// that windows agree on for as long as it lives, and a new one simply starts a new agreement.
     private(set) var tokenByWid = [CGWindowID: TabGroupToken]()
+    /// Groups geometry formed on the visible's AXTabGroup COUNT alone. Their links are our inference, so they
+    /// must not stand in for AX confirmation on a later geometry pass (`TabWindow.groupFormedByTabCountOnly`).
+    private(set) var countOnlyGroups = Set<Int>()
 
     /// What a mutation did: whether anything changed, which wids left membership, and the log lines to emit,
     /// in order.
     struct Mutation {
         var changed = false
+        /// Test-facing: nothing in production reads it; the dissolution tests assert on it.
         var ungroupedWids = [CGWindowID]()
         var logs = [String]()
     }
@@ -306,7 +323,8 @@ struct TabGroupsTable: Equatable {
     /// - **A DIFFERENT token overwrites.** That is a real move: a tab dragged into another window's bar
     ///   reports the destination's element from then on (its wid and element never change, only the group).
     ///   Overwriting is what stops the old group claiming it.
-    /// - **Leaving a group clears it**, so a token can never name a window that is no longer in it.
+    /// - **Leaving or dissolving a group clears it.** A window that has never been grouped may still hold the
+    ///   token of the bar it last read, which is how membership accrues (`matchSiblings` claims by it).
     mutating func recordToken(_ token: TabGroupToken?, for wid: CGWindowID) {
         guard let token else { return }
         tokenByWid[wid] = token
@@ -339,7 +357,9 @@ struct TabGroupsTable: Equatable {
     }
 
     /// Make `wids` a group, EXACTLY: members taken from other groups shrink or dissolve those groups.
-    mutating func form(_ wids: [CGWindowID], representative: CGWindowID, reason: String,
+    /// `countOnly`: geometry confirmed this fold by the tab count alone. A group that keeps any member of a
+    /// group confirmed otherwise stays confirmed, and a confirmed re-formation clears the mark.
+    mutating func form(_ wids: [CGWindowID], representative: CGWindowID, reason: String, countOnly: Bool = false,
                        repPicker: RepresentativePicker) -> Mutation {
         var members = [CGWindowID]()
         for w in wids where !members.contains(w) { members.append(w) }
@@ -347,6 +367,7 @@ struct TabGroupsTable: Equatable {
         // fast path: the exact same set already IS a group — order + representative upkeep only, no log spam
         if let gid = groupByWid[representative], Set(membersByGroup[gid] ?? []) == Set(members) {
             membersByGroup[gid] = members
+            if !countOnly { countOnlyGroups.remove(gid) }
             return setRepresentative(representative, reason: reason)
         }
         var result = Mutation(changed: true)
@@ -356,6 +377,7 @@ struct TabGroupsTable: Equatable {
         for w in members { groupByWid[w] = gid }
         membersByGroup[gid] = members
         representativeByGroup[gid] = representative
+        if countOnly && oldGids.allSatisfy({ countOnlyGroups.contains($0) }) { countOnlyGroups.insert(gid) }
         for old in oldGids { shrinkAfterDetach(old, reason: "\(reason)→g\(gid)", repPicker: repPicker, into: &result) }
         result.logs.append("group form g\(gid) rep=#\(representative) members=\(members) reason=\(reason)")
         return result
@@ -392,6 +414,7 @@ struct TabGroupsTable: Equatable {
             }
             membersByGroup[gid] = nil
             representativeByGroup[gid] = nil
+            countOnlyGroups.remove(gid)
             result.logs.append("group dissolve g\(gid) reason=\(reason)")
         } else {
             membersByGroup[gid] = remaining
@@ -405,7 +428,15 @@ struct TabGroupsTable: Equatable {
     }
 }
 
-/// The whole orchestration state: the window list (in `Windows.list` order — the title-match and geometry
+/// The pure, replayable snapshot of the window model — everything the event-handling ORCHESTRATION reads
+/// and writes, lifted off the live object graph (`Windows.list` / `Window` / `TabGroups` statics / the
+/// pending sets on `Windows`) into one value type. `WindowEventReducer` evolves it as
+/// `(TrackedWindowState, ReducerInput) -> [ReducerEffect]`; the adapters (`WindowServerEvents`, `Applications`,
+/// `TabGroups`) shrink to an IO shell that snapshots, reduces, applies, and executes effects. A debug-log
+/// recording then replays as a unit test: fixture = initial state + inputs, assertions = invariants after
+/// every step (see `TestReducerRunner`).
+///
+/// It holds the window list (in `Windows.list` order — the title-match and geometry
 /// passes are order-sensitive, "first compatible wins"), the app facts, the group registry, the pending
 /// sets the shell keeps on `Windows`, and the Space topology the
 /// decisions read. Plus the DERIVED reads (`isTabbed` / `isPhantom`) and the kernel projections
@@ -421,11 +452,10 @@ struct TrackedWindowState: Equatable {
     var held = Set<CGWindowID>()
     /// `Windows.recentlyCreatedWindows` — wids flagged brand-new by a WS create event, not yet promoted
     var recentlyCreated = Set<CGWindowID>()
-    /// `Windows.windowsPendingSpaceRemoval` — a 1326 that arrived while the wid was still untracked
-    /// Wid → the Space it was removed from while still UNTRACKED. The SPACE matters, not just the fact:
-    /// a backgrounding tab leaves its Space and stays nowhere, but a window going FULLSCREEN also leaves its
-    /// old Space — having just joined a new one. Remembering only "something was removed" made discovery
-    /// force a brand-new fullscreen active Space-less, and it went phantom (generator seeds 7/11/15).
+    /// `Windows.windowsPendingSpaceRemoval` — wid → the Space a 1326 removed it from while it was still
+    /// UNTRACKED. The SPACE matters, not just the fact: a backgrounding tab leaves its Space and stays nowhere,
+    /// but a window going FULLSCREEN also leaves its old Space — having just joined a new one — and must not
+    /// be forced Space-less at discovery, or it goes phantom (generator seeds 7/11/15).
     var pendingSpaceRemoval = [CGWindowID: UInt64]()
     /// `Windows.windowsPendingFocusPromotion` — physical promotion evidence that arrived while the wid was
     /// still UNTRACKED, kept so discovery can apply the structural repair at the original time.
@@ -450,7 +480,6 @@ struct TrackedWindowState: Equatable {
     /// Deliberately NOT carried between dispatches: every dispatch stamps its own.
     var now: TimeInterval = 0
 
-
     /// One half of a Space HANDOVER, waiting for the other. See `TrackedWindow.replacedByWid`.
     struct SpaceHandoverHalf: Equatable {
         var wid: CGWindowID
@@ -462,14 +491,14 @@ struct TrackedWindowState: Equatable {
     /// the pending wid is: it JOINED the Space (so it replaced the partner) or it LEFT it (so the partner
     /// replaced it). Consumed at `discoveryLanded`, which is also where the pid can finally be compared.
     ///
-    /// **KEYS ARE ALWAYS UNTRACKED WIDS** — both writes in `recordHandover` are gated on
-    /// `windowIndex(wid) == nil`, and `applyPendingHandoverEdge` consumes the entry at `newlyTracked`, the
-    /// one moment a wid becomes tracked. So an entry can never survive into trackedness, which answers the
-    /// question this map invites: no, the removal paths (`.livenessConfirmedDead` → `.removeWindow`) do not
-    /// need to drain it, because by then the key cannot be here. The same holds for `pendingGroupInheritance`
-    /// (keyed on an untracked joiner or successor, except for one write that the next line consumes).
-    /// What DOES leak is a key that never becomes tracked at all, which is why the drains exist on the three
-    /// paths where that is decided: superseded, destroyed, and rejected by admission.
+    /// **Keys are untracked wids when written** — both writes in `recordHandover` are gated on
+    /// `windowIndex(wid) == nil` — and the wid's first discovery landing consumes the entry: the `newlyTracked`
+    /// one, or for a window exact attention admitted from its WindowServer row, the first landing after that
+    /// (`WindowEventReducer.holdsUntrackedState`). The same holds for `pendingGroupInheritance` (keyed on an
+    /// untracked joiner or successor, except for one write that the next line consumes). Between an attention
+    /// admission and its landing the key IS tracked, so `Windows.removeWindows` drains both maps. A key that
+    /// never becomes tracked at all is drained on the three paths where that is decided: superseded,
+    /// destroyed, and rejected by admission.
     struct PendingHandoverEdge: Equatable {
         var partnerWid: CGWindowID
         var pendingSideJoined: Bool
@@ -480,7 +509,9 @@ struct TrackedWindowState: Equatable {
     /// on every dispatch; these have nowhere to be rebuilt FROM. They exist only in between two inputs, which
     /// is precisely what makes them fragile: `TrackedWindowStateBridge.snapshot()` starts from a fresh
     /// `TrackedWindowState()`, so a field it does not carry is empty at the start of every single input and
-    /// any set written by one event and read by the next silently never fires.
+    /// any set written by one event and read by the next silently never fires. No replay test can catch that:
+    /// `TestReducerRunner` threads one state through a whole scenario and never round-trips it through the
+    /// bridge, so the reducer's tests stay green while the feature does nothing in the app.
     ///
     /// They are grouped into ONE value so the bridge parks the whole thing in one assignment each way and a
     /// new field cannot be forgotten. Add fields HERE, not to `TrackedWindowState` — and if a new field truly
@@ -494,6 +525,9 @@ struct TrackedWindowState: Equatable {
         /// RE-SHOW of one that had left it (Space switch, fullscreen exit, un-hide). Only the first is a focus
         /// signal — see `movedResizedOrOrderedIn`.
         var offScreen = Set<CGWindowID>()
+        /// Untracked wids the WindowServer ordered in since their last order-out: not minimized, whatever the
+        /// minimized tag their discovery reads says (`WindowEventReducer.discoveryLanded`).
+        var orderedInUntracked = Set<CGWindowID>()
         /// How many times a window read on screen but fully transparent has been read again
         /// (`WindowEventReducer.windowServerStateRead`). Bounded, so a window that stays that way is not polled.
         var transparentRereads = [CGWindowID: Int]()
@@ -597,7 +631,8 @@ struct TrackedWindowState: Equatable {
             replacedByWid: w.replacedByWid,
             replacedWid: w.replacedWid,
             tabCount: w.tabCount,
-            tabGroupToken: table.tokenByWid[wid])
+            tabGroupToken: table.tokenByWid[wid],
+            groupFormedByTabCountOnly: table.groupId(of: wid).map { table.countOnlyGroups.contains($0) } ?? false)
     }
 
     /// The DERIVED record (the live `Window.state`): both derived facts patched in.
@@ -617,9 +652,11 @@ struct TrackedWindowState: Equatable {
     }
 
     @discardableResult
-    mutating func formGroup(_ wids: [CGWindowID], representative: CGWindowID, reason: String) -> (changed: Bool, logs: [String]) {
+    mutating func formGroup(_ wids: [CGWindowID], representative: CGWindowID, reason: String,
+                            countOnly: Bool = false) -> (changed: Bool, logs: [String]) {
         var table = groups
-        let m = table.form(wids, representative: representative, reason: reason, repPicker: repPicker)
+        let m = table.form(wids, representative: representative, reason: reason, countOnly: countOnly,
+                           repPicker: repPicker)
         groups = table
         return (m.changed, m.logs)
     }
@@ -634,12 +671,9 @@ struct TrackedWindowState: Equatable {
 
     @discardableResult
     mutating func setGroupRepresentative(_ wid: CGWindowID, reason: String) -> (changed: Bool, logs: [String]) {
-        var table = groups
-        let m = table.setRepresentative(wid, reason: reason)
-        groups = table
+        let m = groups.setRepresentative(wid, reason: reason)
         return (m.changed, m.logs)
     }
-
 
     // MARK: MRU
 
@@ -759,7 +793,7 @@ struct TrackedWindowState: Equatable {
     func mruBumpLog(_ wid: CGWindowID, _ source: AttentionWriteSource) -> String {
         let w = window(wid)
         let by = source == .attentionReducer ? "attention" : "repair"
-        return "mru bump #\(wid) \(apps[w?.pid ?? 0]?.state.localizedName ?? "?") by=\(by) from=\(w?.lastFocusOrder ?? 0) sp\(w?.spaceIds ?? [])"
+        return "mru bump #\(wid) \(apps[w?.pid ?? 0]?.state.localizedName ?? "?") by=\(by) from=\(w?.lastFocusOrder ?? -1) sp\(w?.spaceIds ?? [])"
     }
 
     /// One line per window REMOVAL, naming the path that condemned it. Several paths can remove a window, and
@@ -791,7 +825,8 @@ struct TrackedWindowState: Equatable {
         windows[i].setSpaces(queried, activeTabSpaces: activeTabSibling(of: windows[i])?.spaceIds,
             spaceIndexById: spaceIndexById)
         // A CGS verdict latched while this window's Spaces were briefly empty (mid Space-transition, e.g.
-        // going fullscreen) is stale now that CGS placed it again; the live strong signal un-latches by
+        // going fullscreen) is dropped once the window holds a Space again, a borrowed one included (see
+        // WindowEventReducerPhantomSpecs.md); the live strong signal un-latches by
         // itself (isPhantom is derived). Safe: a weak-signal phantom always keeps a non-empty Space, so it
         // never recovers here.
         if wasEmpty, !windows[i].spaceIds.isEmpty { windows[i].cgsPhantomLatch = false }
@@ -804,8 +839,10 @@ struct TrackedWindowState: Equatable {
     /// Apply one 1325/1326 delta: mutate `spaceIds` directly
     /// from the payload — no CGS re-query — and re-derive `spaceIndexes`/`isOnAllSpaces`. A delta is genuine
     /// CGS evidence, so the borrow marker clears; a latch taken while the window was briefly Space-less is
-    /// dropped once membership recovers. Returns whether `spaceIds` actually changed, and whether a real
-    /// window just un-phantomed (its app's stale windowless placeholder must be dropped — an effect).
+    /// dropped once membership recovers. Returns whether the membership or its provenance changed (a borrowed
+    /// Space replaced by the same Space reported genuinely counts, since the kernels read the marker), and
+    /// whether a real window just un-phantomed (its app's stale windowless placeholder must be dropped — an
+    /// effect).
     mutating func applySpaceMembershipDelta(_ wid: CGWindowID, spaceId: UInt64, added: Bool)
         -> (changed: Bool, unphantomedRealWindow: Bool) {
         guard let i = windowIndex(wid) else { return (false, false) }
@@ -884,7 +921,8 @@ enum ReducerInput: Equatable {
     // WindowServer events (raw ids in `WsEventRouting.Notification`)
     case windowCreated(wid: CGWindowID, now: TimeInterval, inSpaceTransition: Bool)          // 811
     case windowDestroyed(wid: CGWindowID)                                                    // 804
-    case windowMovedOrResized(wid: CGWindowID, resized: Bool = false, inSpaceTransition: Bool)                      // 806/807
+    // 806/807
+    case windowMovedOrResized(wid: CGWindowID, resized: Bool = false, inSpaceTransition: Bool)
     case windowOrderedIn(wid: CGWindowID, now: TimeInterval, inSpaceTransition: Bool)        // 815
     case windowOrderedOut(wid: CGWindowID, inSpaceTransition: Bool)                          // 816
     case windowFocused(wid: CGWindowID, now: TimeInterval)                                   // 808
@@ -905,9 +943,8 @@ enum ReducerInput: Equatable {
     /// windows that were already open. An adopted inactive tab is forced FALSE for the same reason its Space
     /// is (`adoptedAsInactiveTab`): we already know it is a background tab, and its row is stale. So is a
     /// window ordered out while its discovery was in flight.
-    /// `tabGroupToken` rides with `tabTitles` because it comes from the SAME AX read: the element the
-    /// titles were read out of. Carried as one input rather than two so a replayed decision sees the read
-    /// exactly as the live one did.
+    /// `tabGroup` bundles the tab titles and the group token, both from the SAME AX read (the token is the
+    /// element the titles were read out of), so a replayed decision sees the read exactly as the live one did.
     case discoveryLanded(wid: CGWindowID, accepted: Bool, newlyTracked: Bool,
                          adoptedAsInactiveTab: Bool, spaceMembership: SpaceMembershipObservation,
                          isOrderedIn: Bool, tabGroup: TabGroupObservation)
@@ -956,13 +993,15 @@ enum ReducerInput: Equatable {
     /// all includes them) — the phantom-detection pass (`Applications.refreshWindowsViaWindowServer`).
     case cgsWindowListsRead(visible: Set<CGWindowID>, all: Set<CGWindowID>, queried: Set<CGWindowID>)
     /// Screen stacking, top-most first, from the blocking CGS query the very first summon fires off-main
-    /// (`Windows.sortByLevel`). The order to fall back on for windows AltTab has never seen focused.
+    /// (`Windows.seedOrderFromZOrder`). The order to fall back on for windows AltTab has never seen focused.
     case zOrderRead(widsTopFirst: [CGWindowID])
 
-    /// **The attention reducer committed a real-window decision.** A click or
-    /// Cmd+` naming its target, or an app answering which of its windows it considers focused. AltTab's own
-    /// switch is not on that list: it moves the order when the OS reports it, like any other switch. Physical events reach the model through their own cases and change
-    /// visibility, geometry, membership and Space — never this.
+    /// **The attention reducer committed a real-window decision.** A click or Cmd+` naming its target, or an
+    /// app answering which of its windows it considers focused.
+    /// AltTab's own switch is not on that list: it moves the order when the OS reports it, like any other
+    /// switch.
+    /// Physical events reach the model through their own cases and change visibility, geometry, membership
+    /// and Space — never this.
     /// `wid` is where attention lands — the tile the user ends up on. `observed` is the window the provider
     /// actually named, which differs when that window is a background TAB: the driver maps a tab to the
     /// tile that stands for it, and the fact that the app named a different member is precisely the tab

@@ -4,10 +4,9 @@ import XCTest
 /// read `WindowElementAcquisition` makes before falling back to `windowsByBruteForce`. Pure data in, list
 /// out: no AX, no IPC, no globals, so `AXUIElement` is stood in for by `String`.
 ///
-/// What these guard: `kAXFocusedWindow` / `kAXMainWindow` are the only two window attributes AppKit does not
-/// put behind its Space filter, so they are the only way an other-Space root is ever handed to us without a
-/// brute-force sweep. Both ways of losing that are silent — dropping a key from `attributes`, or returning
-/// early when `kAXWindows` is empty — and neither would turn any other test red.
+/// What these guard: dropping a key from `attributes`, or returning early when `kAXWindows` is empty, each
+/// silently loses the other-Space root `kAXFocusedWindow` / `kAXMainWindow` hand over (`PublishedWindowsSpecs.md`),
+/// and neither would turn any other test red.
 final class PublishedWindowsTests: XCTestCase {
 
     private static let currentSpaceWindow = "wid115300"
@@ -16,7 +15,7 @@ final class PublishedWindowsTests: XCTestCase {
     // MARK: - A. The attribute list is the contract
 
     func testAsksForTheTwoAttributesTheSpaceFilterDoesNotApplyTo() {
-        XCTAssertEqual(PublishedWindows.attributes,
+        XCTAssertEqual(Set(PublishedWindows.attributes),
                        [kAXWindowsAttribute, kAXFocusedWindowAttribute, kAXMainWindowAttribute])
     }
 

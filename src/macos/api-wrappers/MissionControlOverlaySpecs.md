@@ -12,9 +12,8 @@ positive here stops the switcher from appearing at all.
 
 - Only surfaces owned by the `WindowManager` process count.
 - A shield (level 19) counts only when it is at least as large as one of the screens, any screen
-  including a smaller secondary one. On some machines with macOS 27, a Stage Manager stage icon (66×82,
-  off-screen while the strip is hidden) sits at that level while an app window is focused, one per stage.
-  Counting it would make every summon abort.
+  including a smaller secondary one. A smaller surface at that level (a Stage Manager stage icon on some
+  machines with macOS 27) is not a gesture.
 - Shield plus Spaces bar (level 14) is Mission Control. Shield alone is App Exposé.
 - With no shield, the Show Desktop overlay (level 18) is Show Desktop.
 - A shield with no bounds is not a gesture.

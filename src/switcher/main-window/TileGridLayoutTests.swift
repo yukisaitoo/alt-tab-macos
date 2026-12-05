@@ -60,7 +60,11 @@ final class TileGridLayoutTests: XCTestCase {
         let result = layout([200], widthMax: 100)
         XCTAssertEqual(result.rows, [[], [0]])
         XCTAssertEqual(result.origins, [CGPoint(x: 5, y: 110)])
-        XCTAssertEqual(result.maxX, 0)
+        XCTAssertEqual(result.maxX, 210)
+    }
+
+    func testALoneTileOnALaterRowWiderThanRowOneWidensTheGrid() {
+        XCTAssertEqual(layout([100, 950], widthMax: 1000).maxX, 960)
     }
 
     // MARK: - C. Right to left
@@ -101,9 +105,8 @@ final class TileGridLayoutTests: XCTestCase {
 
     // MARK: - D. Tile size (the shape of #6010)
 
-    /// A three-line title added two line heights (38pt at the medium appearance) to `labelHeight`, and
-    /// `TileView.height` adds `labelHeight` straight into the tile. Every row below the first moved down by
-    /// that much, for every window — which is what the report describes as the grid breaking.
+    /// A tile 38pt taller (two line heights at the medium appearance, what a three-line title added in #6010)
+    /// moves every row below the first down by that much, for every window: the grid breaking that #6010 reports.
     func testATallerTileMovesEveryRowDownByTheDifference() {
         let normal = layout([40, 40, 40], widthMax: 100)
         let inflated = layout([40, 40, 40], widthMax: 100, tileHeight: tileHeight + 38)

@@ -19,12 +19,12 @@ class ContextMenuEvents {
     }
 
     private static func startObserving() {
-        guard beginObserver == nil, endObserver == nil else { return }
         let center = NotificationCenter.default
         beginObserver = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
             openMenuCount += 1
         }
         endObserver = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+            // An end can arrive without its begin: a menu opened before these observers, or one open across a stop.
             openMenuCount = max(0, openMenuCount - 1)
         }
     }

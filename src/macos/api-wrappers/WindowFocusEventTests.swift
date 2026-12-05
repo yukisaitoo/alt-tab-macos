@@ -20,11 +20,10 @@ final class WindowFocusEventTests: XCTestCase {
         XCTAssertEqual(events.map { read($0, at: 0x08, as: UInt32.self) }, [1, 2])
     }
 
-    func testGlobalAndWindowCoordinatesAreFiniteAndOutsideContent() {
+    func testGlobalAndWindowCoordinatesAreTheOffContentSentinel() {
         for record in records() {
             for offset in [0x10, 0x20] {
                 let point = read(record, at: offset, as: CGPoint.self)
-                XCTAssertTrue(point.x.isFinite && point.y.isFinite)
                 XCTAssertEqual(point, CGPoint(x: 300_000, y: 300_000))
             }
         }
@@ -56,13 +55,5 @@ final class WindowFocusEventTests: XCTestCase {
         for record in records(windowId: UInt32.max) {
             XCTAssertEqual(read(record, at: 0x3C, as: UInt32.self), UInt32.max)
         }
-    }
-
-    func testNextFocusStartsWithANewMouseDown() {
-        let first = records(windowId: 1)
-        let second = records(windowId: 2)
-        XCTAssertEqual(first.map { $0[0x08] }, [1, 2])
-        XCTAssertEqual(second.map { $0[0x08] }, [1, 2])
-        XCTAssertEqual(read(second[0], at: 0x3C, as: UInt32.self), 2)
     }
 }

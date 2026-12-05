@@ -1,6 +1,9 @@
 import Foundation
 
-class AppearanceTestable {
+enum AppearanceTestable {
+    /// The share of the screen's height the switcher may take.
+    static let maxHeightOnScreen = CGFloat(0.8)
+
     /// How wide should the TilesPanel be, for comfortable viewing?
     /// * a comfortable field-of-view is 50-60 degrees
     /// * people sit at various distances from the screen. We can't know how far they sit
@@ -16,6 +19,11 @@ class AppearanceTestable {
         return 0.9
     }
 
+    /// The switcher's widest shape on a screen: its width share over its height share.
+    static func panelAspectRatio(screenWidth: CGFloat, screenHeight: CGFloat, widthOnScreen: CGFloat) -> CGFloat {
+        (screenWidth * widthOnScreen) / (screenHeight * maxHeightOnScreen)
+    }
+
     // calculate windowMinWidthInRow and windowMaxWidthInRow such that:
     // * fullscreen windows fill their tile vertically
     // * narrow windows have enough width that a few words can be read from their title
@@ -29,8 +37,10 @@ class AppearanceTestable {
             minRatio = 1.3 / rowsCount
             maxRatio = 2.1 / rowsCount
         }
-        // Make sure the values are clamped between some reasonable bounds
-        return (max(0.09, minRatio), min(0.30, maxRatio))
+        // Both stay within [0.09, 0.30], and min never exceeds max: TileView widens every tile to min, so a min above
+        // max would stretch tiles past the box that max sizes. Large TVs and few rows (Large) push min past 0.30.
+        let hi = min(0.30, max(0.09, maxRatio))
+        return (min(hi, max(0.09, minRatio)), hi)
     }
 }
 

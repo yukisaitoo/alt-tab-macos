@@ -1,27 +1,24 @@
 import Cocoa
 
 class Menubar {
-    static var statusItem: NSStatusItem? { statusItemLifecycle.item }
     private(set) static var isInitialized = false
-    static var menu: NSMenu!
+    private static var menu: NSMenu!
     /// The Screen Recording warning atop the menu: a disabled line, the grant item, a separator.
     private static var permissionCalloutMenuItems = [NSMenuItem]()
     private static let menuDelegate = MenubarMenuDelegate()
     private static let statusItemLifecycle = StatusItemLifecycle(
-        create: makeStatusItem, update: loadPreferredIcon, observeRemoval: observeRemovalFromMenubar,
+        create: makeStatusItem, update: applyIcon, observeRemoval: observeRemovalFromMenubar,
         remove: removeStatusItem, onUserRemoval: {
             Preferences.set("menubarIconShown", "false")
             GeneralTab.menuIconShownToggle?.state = .off
         })
 
-    @discardableResult
-    static func addMenuItem(_ title: String, _ action: Selector, _ keyEquivalent: String, _ symbolName: String?, _ target: AnyObject? = nil) -> NSMenuItem {
+    private static func addMenuItem(_ title: String, _ action: Selector, _ keyEquivalent: String, _ symbolName: String?, _ target: AnyObject? = nil) {
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: keyEquivalent)
         item.target = target
         if #available(macOS 26.0, *), let symbolName {
             item.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
         }
-        return item
     }
 
     static func initialize() {
@@ -34,10 +31,7 @@ class Menubar {
         menu.addItem(NSMenuItem.separator())
         addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
         isInitialized = true
-        // Apply icon prefs eagerly here, while the status item is still being added to the
-        // menubar. Doing it later (from PreferencesEvents.initialize) sets `button.image` after
-        // the WindowServer has already laid the menubar out at its imageless default size, then
-        // invalidates NSStatusBarContentView mid-FBS-scene-update — `_NSDetectedLayoutRecursion`.
+        // Applied here, while the status item is being added: StatusItemLifecycleSpecs.md says why.
         applyMenubarIconPreferences()
     }
 
@@ -55,7 +49,7 @@ class Menubar {
     }
 
     // Thumbnails need Screen Recording, so the callout shows whenever the permission is missing.
-    // Re-evaluated on permission checks and on each menu open.
+    // Runs after each permission check; a menu open re-applies the cached status without re-detecting it.
     static func refreshPermissionCallout() {
         let show = ScreenRecordingPermission.status != .granted
         permissionCalloutMenuItems.forEach { $0.isHidden = !show }
@@ -102,7 +96,7 @@ class Menubar {
     /// The vector PDFs render at the screen's backing scale without changing the button's size.
     private static let iconSize = CGFloat(22)
 
-    static private func loadPreferredIcon(_ statusItem: NSStatusItem) {
+    static private func applyIcon(_ statusItem: NSStatusItem) {
         let image = NSImage(named: "menubar-0")!
         image.isTemplate = true
         image.size = NSSize(width: iconSize, height: iconSize)

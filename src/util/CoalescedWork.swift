@@ -1,7 +1,7 @@
 import Foundation
 
-/// Coalesces repaint requests onto a trailing edge, and backs off only as far as the last paint cost.
-/// `RepaintCoalescingPolicy` holds the decisions and the evidence for them.
+/// Coalesces repaint requests onto a trailing edge, and backs off in proportion to the last paint cost (a
+/// multiple of it, floored and capped). `RepaintCoalescingPolicy` holds the numbers and the evidence for them.
 ///
 /// Ordinary requests never run the caller's block synchronously, so a burst delivered across several
 /// runloop turns still merges into one paint. The block is re-entrant-safe: a paint that itself requests
@@ -46,8 +46,8 @@ class RepaintCoalescer {
         enqueue(delayNs) { [self] in
             guard ticket == generation else { return }
             let firedAt = now()
-            // The floor may have moved since this was scheduled (a paint requested during a paint), and the
-            // queue may have run us early. Re-aim rather than paying the cost inside someone else's quiet.
+            // The floor may have moved since this was scheduled (a paint requested during a paint). Re-aim
+            // rather than paying the cost inside someone else's quiet.
             guard firedAt >= notBeforeNs else { return schedule(firedAt, paint) }
             scheduled = false
             paintAndMeasure(paint)

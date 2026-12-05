@@ -1,7 +1,7 @@
 import XCTest
 
-/// Pins the WindowServer notification id→action map established empirically on macOS 26. A future macOS
-/// that renumbers these, or a refactor that drops a case, fails here.
+/// Pins the WindowServer notification id→action map to the ids observed on macOS 26, so a refactor that
+/// drops or renumbers a case fails here. It cannot detect a macOS that renumbers them.
 final class WsEventRoutingTests: XCTestCase {
 
     // MARK: - A. Notification decoding
@@ -21,7 +21,7 @@ final class WsEventRoutingTests: XCTestCase {
     }
 
     func testUnknownIdsAreNil() {
-        for raw: UInt32 in [0, 999, 1322, 1502, 1503] { // 1502/1503 are heartbeats, 1322 a list-changed pulse
+        for raw: UInt32 in [0, 999, 1322, 1502, 1503] { // 1502/1503 are heartbeats; 1322 is unrouted and its meaning unconfirmed
             XCTAssertNil(WsEventRouting.notification(raw), "\(raw) is not an actionable window notification")
         }
     }

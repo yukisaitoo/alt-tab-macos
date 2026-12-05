@@ -4,9 +4,10 @@ import ScreenCaptureKit
 
 /// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About panel, logs layout problems, then quits. Lets an agent
 /// check UI changes without anyone clicking. Each step saves two pictures into `<dir>`: `<name>.png`, drawn by
-/// the app (`cacheDisplay`, in light mode; glass, blur, shadows and some layer contents come out blank), and
+/// the app (`cacheDisplay`, in light mode except the switcher, which follows the system appearance; glass, blur,
+/// shadows and some layer contents come out blank), and
 /// `<name>-screen.png`, what is really on screen around the window. The switcher and the panel are also shown
-/// once in light mode (`-light`) without touching the system setting. Dock previews are checked end to end by
+/// once in light mode (`-light`) without touching the system setting. Dock previews, when on in Settings, are checked end to end by
 /// moving the real pointer over the Dock (posted mouse moves, never clicks); otherwise the pointer is parked
 /// near the top of the screen, clear of the centred windows, so it causes no hover effects.
 enum UiSnapshots {
@@ -27,8 +28,8 @@ enum UiSnapshots {
         parkPointer()
         steps.append(("", { App.showUi(); return nil }))
         steps.append(("switcher", { TilesPanel.shared.contentView }))
-        // apps without windows sit at the end, so this shows how such a tile looks selected
-        steps.append(("switcher-last-selected", { Windows.updateSelectedAndHoveredWindowIndex(Windows.list.count - 1); return TilesPanel.shared.contentView }))
+        // the last shown tile; with "Show apps with no open window: Show at the end" that is a windowless app's
+        steps.append(("switcher-last-selected", { selectLastShownWindow(); return TilesPanel.shared.contentView }))
         steps.append(("", { App.hideUi(); return nil }))
         addAppWindowsPanelSteps()
         addLightModeSteps()
@@ -42,7 +43,7 @@ enum UiSnapshots {
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
         steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show", comment: "")); return nil }))
         steps.append(("debug-logs-window", { DebugLogsWindow.shared?.contentView }))
-        steps.append(("", { DebugLogsWindow.shared?.close(); GeneralTab.resetPreferences(); return nil }))
+        steps.append(("", { DebugLogsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Reset", comment: "")); return nil }))
         // answered with the first button, Cancel, so nothing is reset
         steps.append(("reset-confirmation", { SettingsWindow.shared.attachedSheet?.contentView }))
         steps.append(("", {
@@ -75,7 +76,6 @@ enum UiSnapshots {
         steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
     }
 
-
     private static func addLightModeSteps() {
         steps.append(("", { setAppAppearance(.aqua); App.showUi(); return nil }))
         steps.append(("switcher-light", { TilesPanel.shared.contentView }))
@@ -104,11 +104,19 @@ enum UiSnapshots {
         if panel.frame.height > cap { Logger.error { "snapshot: one-row app windows panel is \(panel.frame.height)pt tall, over its \(cap)pt" } }
     }
 
-    private static func showAppWindowsPanelForBusiestApp(anchor: AppWindowsPanelAnchor? = nil) {
-        let listed = { (app: Application) in
-            AppWindowsSelection.select(Windows.list, pid: app.pid, currentSpaceOnly: false, visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }.count
+    /// The last entry of the list can be one the filters hide, which the selection refuses without a word.
+    private static func selectLastShownWindow() {
+        guard let index = Windows.list.lastIndex(where: { $0.shouldShowTheUser }) else {
+            return Logger.error { "snapshot: switcher-last-selected has no shown window to select" }
         }
-        guard let application = Applications.list.max(by: { listed($0) < listed($1) }) else {
+        Windows.updateSelectedAndHoveredWindowIndex(index)
+    }
+
+    private static func showAppWindowsPanelForBusiestApp(anchor: AppWindowsPanelAnchor? = nil) {
+        let busiest = Applications.list.map { app in
+            (app, AppWindowsSelection.select(Windows.list, pid: app.pid, currentSpaceOnly: false, visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }.count)
+        }.max { $0.1 < $1.1 }
+        guard let (application, count) = busiest, count > 0 else {
             Logger.error { "snapshot: no app with windows for the app windows panel" }
             return
         }
@@ -147,19 +155,22 @@ enum UiSnapshots {
     /// Reveal the Dock, hover an app (Safari if it's there: it runs from a different path than its Dock URL),
     /// check the panel and its place, move to a neighbouring app's icon, into the panel, then away.
     private static func addDockPreviewSteps() {
+        // with the setting off nothing subscribes to Dock hovers, so every check would fail
+        guard Preferences.dockPreviews else { return Logger.info { "snapshot: Dock previews are off in Settings, Dock checks skipped" } }
         steps.append(("", { pickDockTargets(); revealDock(); return nil }))
         steps.append(("", { hoverDockTarget(); return nil }))
         steps.append(("dock-hover", { checkDockHover() }))
         steps.append(("", { glideToNeighbour(); return nil }))
         steps.append(("", { checkNeighbourThenEnterPanel(); return nil }))
         steps.append(("", { checkOpenThenLeave(); return nil }))
+        // one more settle: the panel closes only after a `DockPreviewsRules.checkInterval` tick plus its `leaveGrace`
         steps.append(("", { nil }))
         steps.append(("", { checkClosedAfterLeaving(); return nil }))
     }
 
     /// Reads the Dock on main, which only this Debug check does.
     private static func pickDockTargets() {
-        guard let dockPid = DockEvents.dockPid, let list = (try? DockEvents.currentList(dockPid)) ?? nil,
+        guard let dockPid = DockEvents.dockPid, let list = try? DockEvents.currentList(dockPid),
               let items = (try? list.attributes([kAXChildrenAttribute]))?.children else {
             Logger.error { "snapshot: Dock icon list not found" }
             return
@@ -308,7 +319,9 @@ enum UiSnapshots {
         guard !steps.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) {
             let step = steps.removeFirst()
-            guard let view = step.run(), !step.name.isEmpty else { runNext(); return }
+            let view = step.run()
+            guard !step.name.isEmpty else { runNext(); return }
+            guard let view else { Logger.error { "snapshot: \(step.name) has no view" }; runNext(); return }
             save(view, step.name)
             captureScreen(view.window, step.name) { runNext() }
         }
@@ -349,8 +362,15 @@ enum UiSnapshots {
             return
         }
         view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name + ".png"))
+        if let error = writePng(rep, name + ".png") { return Logger.error { "snapshot: can't write \(name): \(error)" } }
         Logger.info { "snapshot: saved \(name)" }
+    }
+
+    /// The error, or nil once the file is written.
+    private static func writePng(_ rep: NSBitmapImageRep, _ fileName: String) -> String? {
+        guard let data = rep.representation(using: .png, properties: [:]) else { return "PNG encoding failed" }
+        do { try data.write(to: directory.appendingPathComponent(fileName)) } catch { return error.localizedDescription }
+        return nil
     }
 
     /// AltTab's own windows are included: a display filter only leaves out what `excludingWindows` names.
@@ -374,9 +394,7 @@ enum UiSnapshots {
                 }
                 SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: config) { image, error in
                     guard let image else { finish(error?.localizedDescription ?? "no image"); return }
-                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
-                        .write(to: directory.appendingPathComponent(name + "-screen.png"))
-                    finish(nil)
+                    finish(writePng(NSBitmapImageRep(cgImage: image), name + "-screen.png"))
                 }
             }
         }

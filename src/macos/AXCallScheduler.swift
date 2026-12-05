@@ -1,6 +1,6 @@
 import Foundation
 
-/// Pure executor for outgoing AX calls. Two jobs, on purpose nothing else:
+/// Executor for outgoing AX calls. Two jobs, on purpose nothing else:
 ///   1. don't explode threads — calls run on bounded pools (a blocked AX call ties a worker for the 1s
 ///      messaging timeout, and the process has a ~64-thread hard limit).
 ///   2. don't hang on unresponsive apps — a call that times out is retried with backoff on a quarantine
@@ -13,7 +13,7 @@ import Foundation
 /// **Per-key dedup is not enough to keep one app off a whole lane**, because keys are per-window: an app
 /// with 12 windows has 12 keys, and one wedged app could hold every worker of a 6-wide lane for the full 1s
 /// messaging timeout each, so every OTHER app's reads would wait behind it. `maxInFlightPerPid` bounds that
-/// directly; the overflow waits in `waitingByPid` instead of on a worker.
+/// directly; the overflow waits in `slots` instead of on a worker.
 class AXCallScheduler {
     static let shared = AXCallScheduler()
 
@@ -31,26 +31,16 @@ class AXCallScheduler {
     private static let maxInFlightPerPid = 3
 
     private let lock = NSLock()
-    private var keyStates = [String: KeyState]()
-    private var nextGeneration: UInt64 = 0
+    private var book = AxCallBook<Call>()
     private var unresponsivePids = Set<pid_t>()
-    private var inFlightByPid = [pid_t: Int]()
-    private var waitingByPid = [pid_t: [() -> Void]]()
+    private var slots = InFlightCap<pid_t, () -> Void>(limit: maxInFlightPerPid)
 
-    private enum Phase {
-        case executing
-        case retrying
-    }
-
-    private struct KeyState {
-        let generation: UInt64
-        var phase: Phase = .executing
-        var retryCount = 0
-        var pendingBlock: (() throws -> Void)?
-        var pendingPid: pid_t?
-        var pendingContext: String?
-        var pendingScan = false
-        var cancelRetries = false
+    private struct Call {
+        let block: () throws -> Void
+        let pid: pid_t?
+        let context: String
+        let scan: Bool
+        let onGiveUp: (() -> Void)?
     }
 
     /// **The three lanes are separated by QoS, not only by width.** An AX call is a synchronous Mach send,
@@ -65,54 +55,51 @@ class AXCallScheduler {
         // The bursty periodic inventory: below the event-read lane on purpose, which is what actually keeps
         // it from starving a summon's reads.
         axQueryScanQueue = LabeledOperationQueue("axQueryScan", .userInitiated, 6)
-        // `.utility` because every call on it is a retry against an app that has already blown the 1s
-        // messaging timeout, on a 200ms-5s backoff: nobody is waiting on any one of them, and donating
+        // `.utility` because every call on it is a retry on a 200ms-5s backoff, nearly always against an app
+        // that has already blown the 1s messaging timeout: nobody is waiting on any one of them, and donating
         // user-interactive to a wedged app only asks it to beach-ball at high priority.
         axQueryRetryQueue = LabeledOperationQueue("axQueryRetry", .utility, 6)
     }
 
     /// Run an outgoing AX call, retrying with backoff if the app is unresponsive. `scan: true` routes the
     /// first attempt to the isolated scan pool so a bulk re-scan can't starve event-driven reads. No
-    /// throttling — coalesce at the call site if the input self-floods.
-    func schedule(key: String, context: String = "", pid: pid_t? = nil, scan: Bool = false, block: @escaping () throws -> Void) {
+    /// throttling — coalesce at the call site if the input self-floods. A request on a key in backoff starts
+    /// at once rather than behind the old call's delayed retry, unless its app is quarantined
+    /// (`AxCallBook.request`).
+    ///
+    /// `onGiveUp` runs on the worker thread when the call ends with no answer after the whole retry budget.
+    /// A call replaced by a newer request on its key, or dropped with its process, never reports.
+    func schedule(key: String, context: String = "", pid: pid_t? = nil, scan: Bool = false,
+                  onGiveUp: (() -> Void)? = nil, block: @escaping () throws -> Void) {
+        let call = Call(block: block, pid: pid, context: context, scan: scan, onGiveUp: onGiveUp)
         lock.lock()
-        guard var state = keyStates[key] else {
-            nextGeneration += 1
-            let state = KeyState(generation: nextGeneration)
-            keyStates[key] = state
-            lock.unlock()
-            submitToQueue(key: key, generation: state.generation, pid: pid, scan: scan, context: context, block: block)
-            return
-        }
-        state.pendingBlock = block
-        state.pendingPid = pid
-        state.pendingContext = context
-        state.pendingScan = scan
-        if state.phase == .retrying { state.cancelRetries = true }
-        keyStates[key] = state
+        let quarantined = pid.map { unresponsivePids.contains($0) } ?? false
+        let start = book.request(key, call, pid: pid, quarantined: quarantined)
         lock.unlock()
+        if let start { submitToQueue(start) }
     }
 
     func removeEntry(key: String) {
         lock.lock()
-        keyStates[key] = nil
+        book.remove(key: key)
         lock.unlock()
     }
 
     func removeEntries(withPrefix prefix: String) {
         lock.lock()
-        for key in keyStates.keys where key.hasPrefix(prefix) {
-            keyStates[key] = nil
-        }
+        book.remove(withPrefix: prefix)
         lock.unlock()
     }
 
-    func removeUnresponsivePid(_ pid: pid_t) {
+    /// The process ended: lift its quarantine, free its slots, and release every key addressed to it
+    /// (`AxCallBook.processExited`).
+    func processExited(_ pid: pid_t) {
         lock.lock()
         unresponsivePids.remove(pid)
-        inFlightByPid[pid] = nil
-        waitingByPid[pid] = nil
+        slots.removeOwner(pid)
+        let restarts = book.processExited(pid)
         lock.unlock()
+        restarts.forEach(submitToQueue)
     }
 
     /// An unresponsive app goes to the retry lane whatever the caller asked for, scan work included, so a
@@ -128,21 +115,13 @@ class AXCallScheduler {
     }
 
     /// Take one of this pid's `maxInFlightPerPid` slots and run `submit`, or park `submit` until a slot frees.
-    /// Parking here rather than inside the operation is the whole point: a queued closure costs nothing,
-    /// whereas an operation that blocks waiting for a slot would be occupying the worker it is waiting for.
     /// A call with no pid is unattributable and is never capped.
     private func acquireSlot(_ pid: pid_t?, _ submit: @escaping () -> Void) {
         guard let pid else { return submit() }
         lock.lock()
-        let inFlight = inFlightByPid[pid] ?? 0
-        guard inFlight < Self.maxInFlightPerPid else {
-            waitingByPid[pid, default: []].append(submit)
-            lock.unlock()
-            return
-        }
-        inFlightByPid[pid] = inFlight + 1
+        let admitted = slots.admit(submit, for: pid)
         lock.unlock()
-        submit()
+        if admitted { submit() }
     }
 
     /// Give the slot back and start the next call waiting on it. Called on EVERY exit from an attempt,
@@ -152,117 +131,70 @@ class AXCallScheduler {
     private func releaseSlot(_ pid: pid_t?) {
         guard let pid else { return }
         lock.lock()
-        let remaining = (inFlightByPid[pid] ?? 1) - 1
-        inFlightByPid[pid] = remaining > 0 ? remaining : nil
-        var next: (() -> Void)?
-        if var waiting = waitingByPid[pid], !waiting.isEmpty {
-            next = waiting.removeFirst()
-            waitingByPid[pid] = waiting.isEmpty ? nil : waiting
-            inFlightByPid[pid] = (inFlightByPid[pid] ?? 0) + 1
-        }
+        let next = slots.finished(pid)
         lock.unlock()
         next?()
     }
 
-    private func submitToQueue(key: String, generation: UInt64, pid: pid_t?, scan: Bool, context: String, block: @escaping () throws -> Void) {
-        acquireSlot(pid) { [self] in
-            queueForPid(pid, scan: scan).addOperation { [self] in
-                attemptBlock(key: key, generation: generation, pid: pid, context: context, retryStartTime: DispatchTime.now().uptimeNanoseconds, block: block)
+    private func submitToQueue(_ start: AxCallBook<Call>.Start) {
+        acquireSlot(start.call.pid) { [self] in
+            queueForPid(start.call.pid, scan: start.call.scan).addOperation { [self] in
+                attemptBlock(start, retryStartTime: DispatchTime.now().uptimeNanoseconds)
             }
         }
     }
 
-    private func attemptBlock(key: String, generation: UInt64, pid: pid_t?, context: String, retryStartTime: UInt64, block: @escaping () throws -> Void) {
+    private func attemptBlock(_ start: AxCallBook<Call>.Start, retryStartTime: UInt64) {
+        let (key, generation) = (start.key, start.generation)
         lock.lock()
-        guard let initialState = keyStates[key], initialState.generation == generation else {
-            lock.unlock()
-            releaseSlot(pid)
-            return
-        }
-        if initialState.cancelRetries {
-            lock.unlock()
-            releaseSlot(pid)
-            onComplete(key: key, generation: generation, resetRetryCount: false)
-            return
-        }
+        let current = book.attemptBegins(key, generation, start.call)
         lock.unlock()
+        guard let call = current else { return releaseSlot(start.call.pid) }
         var outcome: Error?
-        do { try block() } catch { outcome = error }
+        do { try call.block() } catch { outcome = error }
         lock.lock()
-        guard var state = keyStates[key], state.generation == generation else {
+        // the pid's quarantine as this outcome leaves it
+        let quarantined = call.pid.map { pid in
+            outcome.map { RetryPolicy.marksUnresponsive($0) || unresponsivePids.contains(pid) } ?? false
+        } ?? false
+        guard let state = book.attemptEnded(key, generation, quarantined: quarantined) else {
             lock.unlock()
-            releaseSlot(pid)
+            return releaseSlot(call.pid)
+        }
+        if let pid = call.pid {
+            if quarantined { unresponsivePids.insert(pid) } else { unresponsivePids.remove(pid) }
+        }
+        let step = RetryPolicy.step(after: outcome, elapsedNs: DispatchTime.now().uptimeNanoseconds - retryStartTime,
+                                    retryCount: state.retryCount, hasPending: state.hasPending)
+        guard case let .retry(delayNs) = step else {
+            let next = book.finish(key, generation)
+            lock.unlock()
+            if step == .giveUp {
+                Logger.warning {
+                    "AX call timed out after \(RetryPolicy.giveUpAfterNs / 1_000_000_000)s. \(key) \(call.context)"
+                }
+                // **The quarantine is NOT lifted here.** Giving up on one call says nothing about the app except
+                // that it spent 60s not answering; clearing the flag would declare a permanently-wedged app healthy
+                // every 60s and send its next burst of reads back onto the shared lane, starving every other app.
+                // Only a call that SUCCEEDS releases a pid; until then it stays on the quarantine lane, which
+                // refuses nothing and costs a recovered app one slow call.
+                call.onGiveUp?()
+            }
+            releaseSlot(call.pid)
+            if let next { submitToQueue(next) }
             return
         }
-        guard let failure = outcome else {
-            if let pid { unresponsivePids.remove(pid) }
-            lock.unlock()
-            releaseSlot(pid)
-            onComplete(key: key, generation: generation)
-            return
-        }
-        // `.noAnswer` is permanent for this call — a dead element, an attribute the app does not implement,
-        // an app refusing the API. Retrying re-asks a question that cannot be answered, and quarantining the
-        // app for it would push a process that answers everything else onto the slow lane.
-        if case AxError.noAnswer = failure {
-            lock.unlock()
-            releaseSlot(pid)
-            onComplete(key: key, generation: generation)
-            return
-        }
-        if let pid { unresponsivePids.insert(pid) }
-        if RetryPolicy.shouldGiveUp(elapsedSinceStartNs: DispatchTime.now().uptimeNanoseconds - retryStartTime) {
-            lock.unlock()
-            Logger.warning { "AX call timed out after \(RetryPolicy.giveUpAfterNs / 1_000_000_000)s. \(key) \(context)" }
-            // **The quarantine is NOT lifted here.** Giving up on one call says nothing about the app except
-            // that it spent 60s not answering; clearing the flag would declare a permanently-wedged app healthy
-            // every 60s and send its next burst of reads back onto the shared lane, starving every other app.
-            // Only a call that SUCCEEDS releases a pid; until then it stays on the quarantine lane, which
-            // refuses nothing and costs a recovered app one slow call.
-            releaseSlot(pid)
-            onComplete(key: key, generation: generation)
-            return
-        }
-        state.phase = .retrying
-        let delayNs = RetryPolicy.backoffDelayNs(retryCount: state.retryCount)
-        state.retryCount += 1
-        keyStates[key] = state
+        book.waitToRetry(key, generation)
         lock.unlock()
-        Logger.debug { "Retrying AX call in \(delayNs / 1_000_000)ms. \(key) \(context)" }
-        releaseSlot(pid)
+        Logger.debug { "Retrying AX call in \(delayNs / 1_000_000)ms. \(key) \(call.context)" }
+        releaseSlot(call.pid)
         axQueryRetryQueue.addOperationAfter(deadline: .now() + .nanoseconds(Int(delayNs))) { [self] in
-            acquireSlot(pid) { [self] in
+            acquireSlot(call.pid) { [self] in
                 axQueryRetryQueue.addOperation { [self] in
-                    attemptBlock(key: key, generation: generation, pid: pid, context: context, retryStartTime: retryStartTime, block: block)
+                    attemptBlock(AxCallBook<Call>.Start(key: key, generation: generation, call: call),
+                                 retryStartTime: retryStartTime)
                 }
             }
         }
     }
-
-    private func onComplete(key: String, generation: UInt64, resetRetryCount: Bool = true) {
-        lock.lock()
-        guard var state = keyStates[key], state.generation == generation else {
-            lock.unlock()
-            return
-        }
-        guard let block = state.pendingBlock else {
-            keyStates[key] = nil
-            lock.unlock()
-            return
-        }
-        let pid = state.pendingPid
-        let context = state.pendingContext ?? ""
-        let scan = state.pendingScan
-        state.pendingBlock = nil
-        state.pendingPid = nil
-        state.pendingContext = nil
-        state.pendingScan = false
-        state.cancelRetries = false
-        if resetRetryCount { state.retryCount = 0 }
-        state.phase = .executing
-        keyStates[key] = state
-        lock.unlock()
-        submitToQueue(key: key, generation: generation, pid: pid, scan: scan, context: context, block: block)
-    }
 }
-

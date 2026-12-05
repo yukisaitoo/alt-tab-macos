@@ -6,11 +6,11 @@ final class AttentionDriverTests: XCTestCase {
     private let otherPid: pid_t = 20
 
     /// Every wid belongs to `pid` and stands for itself, unless a test says otherwise.
-    private func context(representatives: [CGWindowID: CGWindowID] = [:],
+    private func context(representatives: [CGWindowID: CGWindowID] = [:], untracked: Set<CGWindowID> = [],
                          answerPending: Set<pid_t> = []) -> AttentionDriver.Context {
         AttentionDriver.Context(
             generation: { ProcessGeneration(pid: $0, generation: 1) },
-            representativeOf: { representatives[$0] ?? $0 },
+            representativeOf: { untracked.contains($0) ? nil : representatives[$0] ?? $0 },
             frontmostPid: { nil },
             answerPending: { answerPending.contains($0) })
     }
@@ -82,7 +82,8 @@ final class AttentionDriverTests: XCTestCase {
         var driver = AttentionDriver()
         activated(&driver, pid)
         let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())!
-        XCTAssertEqual(driver.decideDirected(pid: pid, wid: 2,
+        let click = driver.stampDirected()
+        XCTAssertEqual(driver.decideDirected(pid: pid, wid: 2, sequence: click,
             context: context()).wid, 2)
         let late = driver.decideSemantic(offer, context: context())
         XCTAssertNil(late.wid)
@@ -127,14 +128,50 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertNil(outcome.readPid)
     }
 
+    /// A cached fact whose window no longer has a tracked representative is erased on activation, and the
+    /// activation is factless again: it asks for a read instead of fronting a wid the reducer cannot apply.
+    func testAnActivationOnAnUntrackedCachedWindowReadsInstead() {
+        var driver = AttentionDriver()
+        activated(&driver, pid)
+        _ = driver.decide(.axFocusedWindowRead(pid: pid, wid: 5, viaActivationRead: true), context: context())
+        activated(&driver, otherPid)
+        let outcome = driver.decide(.appActivated(pid: pid, now: 2), context: context(untracked: [5]))
+        XCTAssertNil(outcome.wid)
+        XCTAssertEqual(outcome.readPid, pid)
+        XCTAssertNil(driver.attention.focusedWindow[ProcessGeneration(pid: pid, generation: 1)])
+    }
+
     /// The click names both levels at once, so it fronts a window of an app that has not activated yet. This
     /// is the only source that survives an app too busy to answer.
     func testAClickFrontsItsWindowWithoutWaitingForTheActivation() {
         var driver = AttentionDriver()
         activated(&driver, pid)
-        let outcome = driver.decideDirected(pid: otherPid, wid: 9,
+        let click = driver.stampDirected()
+        let outcome = driver.decideDirected(pid: otherPid, wid: 9, sequence: click,
             context: context())
         XCTAssertEqual(outcome.wid, 9)
+    }
+
+    /// The click arrived first but waited for its window's discovery, and the app answered meanwhile: the
+    /// answer is the newer evidence and stands.
+    func testAClickThatWaitedForDiscoveryLosesToTheAnswerTheAppGaveAfterIt() {
+        var driver = AttentionDriver()
+        activated(&driver, pid)
+        let click = driver.stampDirected()
+        let offer = driver.offerSemantic(pid: pid, wid: 2, context: context())!
+        XCTAssertTrue(driver.takeSettled(offer))
+        XCTAssertEqual(driver.decideSemantic(offer, context: context()).wid, 2)
+        XCTAssertNil(driver.decideDirected(pid: pid, wid: 1, sequence: click, context: context()).wid)
+        XCTAssertEqual(driver.attention.visibleFront?.wid, 2)
+    }
+
+    /// The fact names the window the app named; the tile standing for it is looked up when the context is read,
+    /// so a regroup since then is followed.
+    func testTheCurrentContextFollowsARegroupSinceTheAnswer() {
+        var driver = AttentionDriver()
+        activated(&driver, pid)
+        _ = driver.decide(.axFocusedWindowRead(pid: pid, wid: 5, viaActivationRead: false), context: context())
+        XCTAssertEqual(driver.currentUserContext(context(representatives: [5: 7])).wid, 7)
     }
 
     /// #6055: AltTab's own switch names nothing. When the focus did not take, no activation follows, and the
@@ -188,8 +225,8 @@ final class AttentionDriverTests: XCTestCase {
 
     // MARK: settling an app's answers
 
-    /// #5974: Chrome raises its four windows 29ms apart while already frontmost, answering once per window,
-    /// and ends on the window it started on. Every timer fires, and only the last answer gets through.
+    /// #5974: Chrome raises its four windows while already frontmost, answering once per window, and ends on
+    /// the window it started on. Every timer fires, and only the last answer gets through.
     func testARunOfAnswersCommitsOnceWithTheLastWindow() {
         var driver = AttentionDriver()
         let offers = [CGWindowID(1), 2, 3, 1].map { driver.offerSemantic(pid: pid, wid: $0, context: context())! }
@@ -224,13 +261,6 @@ final class AttentionDriverTests: XCTestCase {
 
     // MARK: process generations
 
-    /// An app already running when AltTab started must not answer as a stale generation.
-    func testUnseenPidIsRegisteredBeforeItsEvent() {
-        var driver = AttentionDriver()
-        let outcome = driver.decide(.appActivated(pid: pid, now: 0), context: context())
-        XCTAssertEqual(outcome.readPid, pid)
-    }
-
     /// A relaunched pid does not inherit the dead process's facts.
     func testRelaunchedPidDoesNotInheritTheDeadProcessesFact() {
         var driver = AttentionDriver()
@@ -260,6 +290,14 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertEqual(driver.attention.visibleFront?.wid, 3)
     }
 
+    /// A failed read releases its in-flight slot, so the next factless activation asks again.
+    func testAFailedReadLetsTheNextFactlessActivationReadAgain() {
+        var driver = AttentionDriver()
+        XCTAssertEqual(driver.decide(.appActivated(pid: pid, now: 0), context: context()).readPid, pid)
+        _ = driver.decide(.axFocusedWindowReadFailed(pid: pid), context: context())
+        XCTAssertEqual(driver.decide(.appActivated(pid: pid, now: 1), context: context()).readPid, pid)
+    }
+
     /// A failed factless read is forgotten, and once the app later supplies a fact its next activation does
     /// not spend another IPC verifying the fact it just supplied.
     func testAFailedReadDoesNotCauseAnotherReadAfterTheAppAnswers() {
@@ -286,8 +324,8 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertEqual(next.readPid, pid)
     }
 
-    /// The observer already knows which process posted the notification. A recycled or not-yet-tracked wid
-    /// must not be attributed through the current window table.
+    /// The answer is attributed to the pid the observer reported. This holds by construction (the driver
+    /// takes no wid-to-pid lookup), so a recycled or not-yet-tracked wid cannot re-attribute it.
     func testSemanticAnswerUsesTheProvidersPid() {
         var driver = AttentionDriver()
         activated(&driver, otherPid)

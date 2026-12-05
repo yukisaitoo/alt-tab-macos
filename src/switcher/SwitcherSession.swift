@@ -15,9 +15,12 @@ final class SwitcherSession {
     var isFirstSummon: Bool = true
     var forceDoNothingOnRelease: Bool = false
 
-    /// `systemUptime` at which `TilesPanel.show()` ordered the panel front this summon: the key-repeat grace
+    /// `systemUptime` at which `TilesPanel.reveal()` made the panel visible this summon: the key-repeat grace
     /// anchor that cannot go missing.
     var panelShownAt: TimeInterval?
+    /// The window whose capture the summon waits for before showing the panel, and since when
+    /// (`App.revealPanelAfterCapture`).
+    var awaitedThumbnail: (wid: CGWindowID, since: TimeInterval)?
 
     var selectedIndex: Int = 0
     var hoveredIndex: Int?

@@ -16,9 +16,9 @@ top-right, `currentX` tracks the tile's *trailing* edge, and the frame's origin 
   is how one multi-line window title moved every other window's thumbnail (#6010).
 - **`maxY` always counts at least one row**, even with no tiles, because the panel reserves a row's height
   before it knows what is in it.
-- **`maxX` is not updated by a tile that opens a row.** Row 1 fills to within one tile of `widthMax` before it
-  wraps, so no later row can be wider. The exception is a single tile wider than the whole grid: it wraps on
-  the first step and leaves `maxX` at 0, and the panel falls back to its minimum width.
+- **`maxX` counts every tile, a row's opener included.** When rows hold one tile each (the per-app window
+  panel on a narrow screen), a later tile can be wider than row 1's. A tile wider than the whole grid makes
+  `maxX` exceed `widthMax`; the caller clamps it.
 - **`rows` always holds at least one row**, and a first tile wider than the grid leaves row 0 empty (it wraps
   before it is placed). `TilesView.centerRows` and `TilesView.nextRow` both skip empty rows.
 - **A row is centered only when it is narrower than the space it is given.** A full row's offset is zero, never

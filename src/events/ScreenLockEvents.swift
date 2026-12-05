@@ -2,7 +2,7 @@ import Cocoa
 
 class ScreenLockEvents {
     // Written on main (notifications + startup). Also read off main by the capture guards on the
-    // concurrent screenshotsQueue — a benign Bool read, same as App.isTerminating / SwitcherSession.isActive
+    // concurrent screenshotsQueue — a benign Bool read, same as SwitcherSession.isActive
     // in those closures.
     static var isScreenLocked = false
 
@@ -19,8 +19,12 @@ class ScreenLockEvents {
     }
 
     /// Any process can post this notification, so the session is asked to confirm, once more a second later in
-    /// case it lags. A fake lock would otherwise stop thumbnail captures until the next unlock. Unlock stays
-    /// trusted: a fake one only triggers the recovery below, while ignoring a real one could leave taps disabled.
+    /// case it lags. A fake lock would otherwise stop thumbnail captures until the next unlock.
+    ///
+    /// Unlock stays trusted, which has a cost: a fake one posted while the screen is locked clears
+    /// `isScreenLocked` until the next lock, so liveness probes, surface acquisitions and captures run against
+    /// the locked screen again (#6021, #6031). Confirming it the same way would instead risk keeping the flag,
+    /// and all of that work, off after a REAL unlock if the session flag lags there too, which is unmeasured.
     @objc private static func handleLocked() {
         Logger.info { "" }
         if sessionIsLocked() { isScreenLocked = true; return }

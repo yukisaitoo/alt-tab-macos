@@ -3,7 +3,7 @@ import Carbon.HIToolbox.Events
 import ShortcutRecorder
 
 class KeyRepeatTimer {
-    static var timer = DispatchSource.makeTimerSource(queue: BackgroundWork.repeatingKeyQueue.strongUnderlyingQueue)
+    static let timer = DispatchSource.makeTimerSource(queue: BackgroundWork.repeatingKeyQueue.strongUnderlyingQueue)
     static var timerIsSuspended = true
     static var currentTimerShortcutName: String?
     /// `systemUptime` when the current timer was armed, and its initial-delay — captured so `handleEvent` can
@@ -38,15 +38,15 @@ class KeyRepeatTimer {
     private static func startTimerForRepeatingKey(_ atShortcut: ATShortcut, _ block: @escaping () -> Void) {
         guard timerIsSuspended && atShortcut.state != .up && (atShortcut.scope == .local || !holdModifierIsReleased()) else { return }
         currentTimerShortcutName = atShortcut.id
-        // The fallbacks are macOS's own defaults, for a machine that has never had these set.
-        // Read per arm, but served from the cache after the first time, so a change made in System Settings
-        // mid-session isn't picked up until relaunch.
-        let repeatRate = ticksToSeconds(CachedUserDefaults.globalString("KeyRepeat") ?? "6")
-        let initialDelay = ticksToSeconds(CachedUserDefaults.globalString("InitialKeyRepeat") ?? "25")
+        // The fallbacks are macOS's own defaults, for a machine that has never had these set or holds one that
+        // isn't a number (`defaults write -g KeyRepeat -string fast`).
+        // Read per arm from the cache, which `SystemKeyRepeatEvents` clears when the user changes either setting.
+        let repeatRate = ticksToSeconds(CachedUserDefaults.globalString("KeyRepeat"), fallback: 6)
+        let initialDelay = ticksToSeconds(CachedUserDefaults.globalString("InitialKeyRepeat"), fallback: 25)
         armedAt = ProcessInfo.processInfo.systemUptime
         currentInitialDelay = initialDelay
         currentRepeatRate = repeatRate
-        Logger.debug { "\(currentTimerShortcutName) repeatRate:\(repeatRate)s initialDelay:\(initialDelay)s" }
+        Logger.debug { "\(atShortcut.id) repeatRate:\(repeatRate)s initialDelay:\(initialDelay)s" }
         scheduleTick(initialDelay)
         timer.setEventHandler { handleEvent(atShortcut, block) }
         timer.resume()
@@ -75,8 +75,9 @@ class KeyRepeatTimer {
                 return
             }
             let now = ProcessInfo.processInfo.systemUptime
+            let panelShownAt = SwitcherSession.current?.panelShownAt
             if KeyRepeatTimerTestable.shouldApplyArtificialRepeat(now: now, firedAt: firedAt,
-                armedAt: armedAt, panelShownAt: SwitcherSession.current?.panelShownAt, initialDelay: currentInitialDelay,
+                armedAt: armedAt, panelShownAt: panelShownAt, initialDelay: currentInitialDelay,
                 repeatRate: currentRepeatRate) {
                 block()
             } else {
@@ -84,7 +85,7 @@ class KeyRepeatTimer {
                 // it), or this tick reached main too late to stand for a key still held. Logged because the
                 // symptom of applying it anyway is a selection that walked several tiles on its own, and
                 // nothing in a capture said the app had been unable to answer in between.
-                Logger.debug { "skipped repeat late:\(String(format: "%.3f", now - firedAt))s" }
+                Logger.debug { "skipped repeat waited:\(String(format: "%.3f", now - firedAt))s sinceShown:\(panelShownAt.map { String(format: "%.3f", now - $0) } ?? "nil")s" }
             }
             scheduleNextTick(atShortcut.id)
         }
@@ -115,10 +116,10 @@ class KeyRepeatTimer {
     }
 
     // NSEvent.keyRepeatInterval exists, but it doesn't seem to update when System Settings are updated, or when the user runs `defaults write -g KeyRepeat X`
-    // On the other side, defaults.string(forKey: "KeyRepeat") always reflects the current value correctly
-    private static func ticksToSeconds(_ appleNumber: String) -> Double {
+    // so the rates come from the global defaults instead
+    private static func ticksToSeconds(_ appleNumber: String?, fallback: Double) -> Double {
         // These numbers are "ticks". Apple has hardcoded that 60 ticks == 1s
         // It has stayed like this on recent macOS releases, and is the same on high refresh-rate monitors (e.g. 120 FPS)
-        return Double(appleNumber)! / 60
+        return (appleNumber.flatMap(Double.init) ?? fallback) / 60
     }
 }

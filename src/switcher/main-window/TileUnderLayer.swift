@@ -20,19 +20,13 @@ class TileUnderLayer: CALayer {
         updateLayer(hoveredLayer, for: hoveredView, isFocused: false)
     }
 
+    /// A tile with a zero frame is filtered out of this render (`TilesView.fillTiles`), so it gets no highlight.
     private func updateLayer(_ highlightLayer: CALayer, for view: TileView?, isFocused: Bool) {
         guard let view, view.frame != .zero else {
             highlightLayer.isHidden = true
             return
         }
-        let hf = view.highlightFrame
-        let rect = CGRect(
-            x: view.frame.origin.x + hf.origin.x,
-            y: view.frame.origin.y + hf.origin.y,
-            width: hf.width,
-            height: hf.height
-        )
-        highlightLayer.frame = rect
+        highlightLayer.frame = view.highlightFrame.offsetBy(dx: view.frame.minX, dy: view.frame.minY)
         highlightLayer.cornerRadius = Appearance.cellCornerRadius
         highlightLayer.cornerCurve = NativeLook.cornerCurve
         highlightLayer.backgroundColor = isFocused ? NativeLook.selectionFill(isDark: Appearance.isDark) : NativeLook.hoverFill(isDark: Appearance.isDark)

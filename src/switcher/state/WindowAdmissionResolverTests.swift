@@ -49,11 +49,17 @@ final class WindowAdmissionResolverTests: XCTestCase {
         physical(wid: 160, y: 122, width: 2560, height: 1318, isVisible: isVisible, isFullscreen: true)
     }
 
-    /// Accessibility cannot describe the strip, and clicking into it named it on attention: it showed as a
-    /// second, short-lived Chrome tile, preselected.
+    /// Accessibility cannot describe the strip, and clicking into it names it on attention. It stands for its
+    /// content window, not for a tile of its own.
     func testExactAttentionTakesAnUndescribedFullscreenToolbarForItsWindow() {
         XCTAssertEqual(WindowAdmissionResolver.resolve(chromeToolbar(), nil, evidence: .attention,
             describedSiblings: [chromeContent()]), .represent(parentWid: 160, .fullscreenChrome))
+    }
+
+    /// A strip that is not ordered in is not on the fullscreen window's shown Space, so it is not its toolbar.
+    func testExactAttentionAdmitsAnOrderedOutStripOverAFullscreenWindow() {
+        XCTAssertEqual(WindowAdmissionResolver.resolve(chromeToolbar(isVisible: false), nil, evidence: .attention,
+            describedSiblings: [chromeContent()]), .destination(.exactAttention))
     }
 
     /// A window AppKit lets onto a fullscreen Space reads Space mask 0x40 there, so the strip may not carry
@@ -91,6 +97,18 @@ final class WindowAdmissionResolverTests: XCTestCase {
             describedSiblings: [left]), .destination(.exactAttention))
     }
 
+    /// A window opened over a fullscreen window (Settings, About) is named on attention before accessibility
+    /// describes it. It overlaps the fullscreen window too, but it is no toolbar strip, and neither is a
+    /// full-width surface lower down.
+    func testExactAttentionAdmitsAnUndescribedWindowOpenedOverAFullscreenWindow() {
+        let settings = physical(wid: 3, y: 520, width: 600, height: 400)
+        XCTAssertEqual(WindowAdmissionResolver.resolve(settings, nil, evidence: .attention,
+            describedSiblings: [chromeContent()]), .destination(.exactAttention))
+        let banner = physical(wid: 4, y: 900, width: 2560, height: 150)
+        XCTAssertEqual(WindowAdmissionResolver.resolve(banner, nil, evidence: .attention,
+            describedSiblings: [chromeContent()]), .destination(.exactAttention))
+    }
+
     /// Once described, the surface is judged on what accessibility says about it, like any other.
     func testFullscreenToolbarRuleOnlyAppliesToAnUndescribedSurface() {
         XCTAssertEqual(WindowAdmissionResolver.resolve(chromeToolbar(), semantic(), evidence: .attention,
@@ -113,7 +131,7 @@ final class WindowAdmissionResolverTests: XCTestCase {
 
     /// The same HUD at the ORDINARY window level, once accessibility has described it. Placement cannot
     /// separate it from a window any more, so the app's own answer has to: a group is not a destination
-    /// however the focus reached it. Without this, attention outranked the refusal for the life of the wid.
+    /// however the focus reached it, for as long as the wid lives.
     func testExactAttentionDoesNotSurviveANonWindowRole() {
         let s = semantic(title: "Recording", subrole: kAXUnknownSubrole, role: kAXGroupRole)
         XCTAssertEqual(WindowAdmissionResolver.resolve(physical(width: 720, height: 84), s,
@@ -207,6 +225,12 @@ final class WindowAdmissionResolverTests: XCTestCase {
             .reject(.auxiliarySurface))
     }
 
+    /// Little Arc's window reports `AXSystemDialog` (#6092).
+    func testSystemDialogIsRejected() {
+        XCTAssertEqual(WindowAdmissionResolver.resolve(physical(), semantic(subrole: kAXSystemDialogSubrole)),
+            .reject(.auxiliarySurface))
+    }
+
     func testMainFloatingPanelIsRejected() {
         XCTAssertEqual(WindowAdmissionResolver.resolve(physical(), semantic(subrole: kAXFloatingWindowSubrole, isMain: true)),
             .reject(.auxiliarySurface))
@@ -262,6 +286,12 @@ final class WindowAdmissionResolverTests: XCTestCase {
     func testSmallNonZeroLevelAndAttachedSurfacesSkipOrdinaryAcquisition() {
         XCTAssertFalse(WindowAdmissionResolver.shouldAcquireSemantics(physical(width: 20, height: 20, level: 3)))
         XCTAssertFalse(WindowAdmissionResolver.shouldAcquireSemantics(physical(parentWid: 2)))
+    }
+
+    /// QSpace's replacement desktop (#6125): placement rejects it whatever AX says, so acquiring it is waste.
+    func testASubstantialDesktopLayerSurfaceSkipsAcquisition() {
+        XCTAssertFalse(WindowAdmissionResolver.shouldAcquireSemantics(
+            physical(width: 1280, height: 832, level: -2147483623)))
     }
 
     func testMutableEvidenceIsReevaluatedWithoutLatching() {

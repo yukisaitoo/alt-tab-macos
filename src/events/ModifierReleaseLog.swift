@@ -31,7 +31,7 @@ import ShortcutRecorder
 /// Carbon can also overtake the tap's key-down callback. A claim made while its modifiers are physically
 /// held consumes that late callback instead of leaving it available to poison the next gesture.
 enum ModifierReleaseLog {
-    struct Chord: Hashable {
+    struct Chord: Equatable {
         let keyCode: UInt32
         let modifiers: CarbonModifierFlags
 
@@ -58,7 +58,7 @@ enum ModifierReleaseLog {
     private static var inputs = [Input]()
     // Expiry callbacks outlive registration changes, so sequence identities must not be reused.
     private static var sequence: UInt64 = 0
-    private static var claimsAwaitingKeyDown = [Chord: Int]()
+    private static var pendingClaims = 0
     private static var latestModifiers: CarbonModifierFlags = 0
     /// The chord Carbon can report: the registered `nextWindowShortcut`.
     private static var switchingChord: Chord?
@@ -79,7 +79,7 @@ enum ModifierReleaseLog {
         defer { lock.unlock() }
         latestModifiers = modifiers
         appendLocked(.flags(sequence: nextSequence(), modifiers: modifiers))
-        if modifiers == 0 { claimsAwaitingKeyDown.removeAll(keepingCapacity: true) }
+        if modifiers == 0 { pendingClaims = 0 }
     }
 
     /// Returns the sequence of the recorded key-down, nil when nothing was recorded.
@@ -90,8 +90,8 @@ enum ModifierReleaseLog {
         lock.lock()
         defer { lock.unlock() }
         guard chord == switchingChord else { return nil }
-        if let count = claimsAwaitingKeyDown[chord], count > 0 {
-            claimsAwaitingKeyDown[chord] = count == 1 ? nil : count - 1
+        if pendingClaims > 0 {
+            pendingClaims -= 1
             return nil
         }
         let keySequence = nextSequence()
@@ -110,6 +110,13 @@ enum ModifierReleaseLog {
         }
     }
 
+    /// Whether main ran an expiry wait's end more than half a second late. Main then stalled again during the
+    /// wait, and a hotkey queued behind that stall may not have been claimed yet, so the wait starts over
+    /// rather than forgetting its key-down. The half second is well above the 10% leeway the OS gives a 1s timer.
+    static func expiryWasOverrun(deadlineNs: UInt64, firedNs: UInt64) -> Bool {
+        firedNs > deadlineNs + 500_000_000
+    }
+
     /// Claims the oldest physical key-down matching this Carbon hotkey. A release after a later switch key
     /// belongs to that later selection, so the search stops at the next recorded key-down, which is always
     /// the switching chord. This is what keeps two Tab taps under one held modifier as one session
@@ -121,8 +128,8 @@ enum ModifierReleaseLog {
             if case let .keyDown(_, candidate, claimed) = input { return !claimed && candidate == chord }
             return false
         }), case let .keyDown(keySequence, _, _) = inputs[index] else {
-            if latestModifiers == (latestModifiers | chord.modifiers) {
-                claimsAwaitingKeyDown[chord, default: 0] += 1
+            if chord == switchingChord, latestModifiers == (latestModifiers | chord.modifiers) {
+                pendingClaims += 1
             }
             return false
         }
@@ -165,7 +172,7 @@ enum ModifierReleaseLog {
 
     private static func resetLocked() {
         inputs.removeAll(keepingCapacity: true)
-        claimsAwaitingKeyDown.removeAll(keepingCapacity: true)
+        pendingClaims = 0
         latestModifiers = 0
     }
 }

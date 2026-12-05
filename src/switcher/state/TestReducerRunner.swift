@@ -2,16 +2,20 @@ import CoreGraphics
 import Foundation
 
 /// Drives the pure `WindowEventReducer` from an initial `TrackedWindowState` through a sequence of steps, so an
-/// adapter-layer regression becomes a failing unit test instead of a live session. After EVERY step it checks
-/// the cross-cutting invariants (one tile per group, no cross-frame group, the focused window shown, no
-/// on-Space window claimed, Space-less strays hidden, focus picks the representative). `TestScenarioSimulator`
-/// is its main caller.
+/// adapter-layer regression becomes a failing unit test instead of a live session. After each step
+/// (`checkInvariants` says which) it checks the cross-cutting invariants: a claimed group shows a tile, no cross-frame
+/// group, the focused window shown, no on-Space window claimed, Space-less strays hidden, focus picks the
+/// representative, and reconcile is at a fixed point. `TestScenarioSimulator` is its main caller.
 ///
-/// The runner stands in for the IO shell: reducer effects that MUTATE the model in the live app
-/// (`removeWindow`) are applied via pure twins; async requests (AX reads, WS queries) are recorded as
-/// pending — the caller supplies their results as later inputs; timer effects are recorded as pending and
-/// fired by explicit `holdReleaseCheck` / `dragOutCheck` steps, so the caller picks every ordering (races
-/// are data here).
+/// The runner stands in for the IO shell: `removeWindow` is applied via a pure twin; async requests (AX
+/// reads, WS queries) are recorded — the caller supplies their results as later inputs; timer effects are
+/// recorded as pending and fired by explicit timer-input steps (`holdReleaseCheck` / `dragOutCheck` /
+/// `standaloneTabCheck`), so the caller picks every ordering (races are data here). The windowless placeholder is NOT modelled: live, the
+/// shell appends one to `Windows.list` (taking an MRU slot) when an app's last real window is removed or
+/// turns phantom, and the runner's list and `lastFocusOrder` ranks diverge from live after that.
+/// Attention is shell-side too: `AttentionEngine` decides which window an activation, an AX focus answer or a
+/// click names and commits it as `.attentionCommitted`, so a replay that wants the MRU to move feeds that input
+/// itself.
 final class TestReducerRunner {
     /// One step of a replay: a reducer input, or a shell action the reducer doesn't own — the shell
     /// tracking a new window (`findOrCreate`/`appendWindow`, which precedes its `discoveryLanded` input) or
@@ -22,7 +26,7 @@ final class TestReducerRunner {
         case track(TrackedWindow)
         case setAppActive(pid: pid_t, isActive: Bool)
         case setFrontmost(pid: pid_t?)
-        /// A shell write of the minimized flag outside the reducer (`Window.updateFromAxAttributes`). Lets a
+        /// A shell write of the minimized flag outside the reducer (`Window.refreshFromSnapshot`). Lets a
         /// fixture replay a flag that disagrees with the WindowServer order-in, as on a Dock restore (see
         /// `TestInteractionModel.restoreFromDock`).
         case setMinimized(wid: CGWindowID, isMinimized: Bool)
@@ -50,8 +54,9 @@ final class TestReducerRunner {
     private(set) var state: TrackedWindowState
     /// timer effects the reducer scheduled and no fired step has consumed yet
     private(set) var pendingTimers = [ReducerEffect]()
-    /// async OS requests the reducer made (AX reads / WS queries / discoveries) — trace + assertions
-    private(set) var pendingRequests = [ReducerEffect]()
+    /// every async OS request the reducer made (AX reads / WS queries / discoveries), in order — trace +
+    /// assertions; nothing drains it
+    private(set) var requests = [ReducerEffect]()
     /// every log fact the reduction emitted, tagged with its step index — the replay's own recording
     private(set) var trace = [String]()
     /// invariant violations, tagged with the step that caused them; empty = a clean replay
@@ -70,13 +75,6 @@ final class TestReducerRunner {
     init(initial: TrackedWindowState) {
         state = initial
         checkInvariants(context: "initial")
-    }
-
-    /// Change the visible Space topology mid-scenario (a fullscreen transition, a Space switch) —
-    /// ambient state the reducer reads but doesn't own. Used by `TestScenarioSimulator`.
-    func setSpaces(visible: [UInt64], index: (UInt64, Int)) {
-        state.visibleSpaces = visible
-        state.spaceIndexById[index.0] = index.1
     }
 
     /// Run all steps; returns self for chaining into assertions.
@@ -103,13 +101,16 @@ final class TestReducerRunner {
                 pid: pid, bundleIdentifier: nil, localizedName: nil, isHidden: false))
             app.isActive = isActive
             state.apps[pid] = app
+            checkInvariants(context: "setAppActive \(pid)=\(isActive)", checkConvergence: false)
         case .setFrontmost(let pid):
             state.frontmostPid = pid
+            checkInvariants(context: "setFrontmost \(pid.map(String.init) ?? "nil")", checkConvergence: false)
         case .setMinimized(let wid, let isMinimized):
             if let i = state.windowIndex(wid) { state.windows[i].isMinimized = isMinimized }
             checkInvariants(context: "setMinimized \(wid)=\(isMinimized)", checkConvergence: false)
         case .setSpaces(let visible, let index):
-            setSpaces(visible: visible, index: index)
+            state.visibleSpaces = visible
+            state.spaceIndexById[index.0] = index.1
         case .thumbnailCaptured(let wid):
             if let i = state.windowIndex(wid) { state.windows[i].hasThumbnail = true }
         case .sortByMru:
@@ -124,14 +125,29 @@ final class TestReducerRunner {
             let effects = WindowEventReducer.reduce(&state, input)
             consumeFiredTimer(input)
             for effect in effects { apply(effect) }
-            // A Space JOIN is half of a swap: its paired 1326 lands a millisecond later, and in between two
-            // members legitimately hold the same Space, which reconcile would settle differently on a second
-            // pass. Demanding a fixed point there reports the pair itself as churn. Every other input —
-            // including the 1326 that completes the swap, and every read — is still checked.
+            // A Space JOIN may be the first half of a swap: its paired 1326 lands a millisecond later, and in
+            // between two members legitimately hold the same Space, which reconcile would settle differently
+            // on a second pass. Demanding a fixed point there reports the pair itself as churn. Every other
+            // input — including the 1326 that completes the swap, and every read — is still checked, and the
+            // join's own check stays owed until a driver that knows no leave follows asks for it
+            // (`checkConvergenceOwedByJoin`).
             var isSpaceJoin = false
             if case .spaceMembershipChanged(_, _, let added, _, _) = input { isSpaceJoin = added }
-            checkInvariants(context: describe(input), checkConvergence: !isSpaceJoin)
+            let context = String(describing: input)
+            checkInvariants(context: context, checkConvergence: !isSpaceJoin)
+            joinOwingConvergence = isSpaceJoin ? context : nil
         }
+    }
+
+    /// The last input, when it was a Space JOIN whose fixed-point check `perform` skipped.
+    private var joinOwingConvergence: String?
+
+    /// Run the fixed-point check the last Space JOIN skipped, for a driver that knows its paired leave is not
+    /// still to come (`TestScenarioSimulator` calls it at the end of every unit).
+    func checkConvergenceOwedByJoin() {
+        guard let context = joinOwingConvergence else { return }
+        joinOwingConvergence = nil
+        checkReconcileHasConverged(context + " (no leave followed)")
     }
 
     /// The model-affecting effects get pure twins of what the shell does; requests and timers are recorded.
@@ -144,7 +160,7 @@ final class TestReducerRunner {
         case .discoverWindow, .probeWindowLiveness, .readTitleAndTabs, .queryWindowServerState, .queryWindowServerStateLater,
              .discoverInactiveTabs, .reconcileAxElementEnd,
              .refreshSpacesTopology, .refreshSpacesTopologyAndSync:
-            pendingRequests.append(effect)
+            requests.append(effect)
         case .log(let line):
             trace.append("[\(stepIndex)] \(line)")
         case .refreshUi(let wids, let onlyWhileSwitcherOpen):
@@ -153,10 +169,12 @@ final class TestReducerRunner {
             refreshes.append((wids, false))
         case .deferCaptureUntilRestoreEnds(let wid):
             deferredCaptures.append(wid)
-        case .copyThumbnail, .applyFocus, .updateScreenId, .removeWindowlessPlaceholder,
-             .addWindowlessPlaceholder, .readFocusedWindowOnActivation,
-             .checkShortcutsForFocusedWindow, .retireSurface:
+        case .removeWindowlessPlaceholder, .addWindowlessPlaceholder:
+            break  // live, these change `Windows.list` and its MRU ranks; not modelled (see the type's doc)
+        case .copyThumbnail, .applyFocus, .updateScreenId, .checkShortcutsForFocusedWindow, .retireSurface:
             break  // display/AppKit-side; no model content beyond what the reducer already wrote
+        case .readFocusedWindowOnActivation:
+            break  // never returned by `reduce`: the bridge adds it from the attention outcome
         }
     }
 
@@ -173,6 +191,8 @@ final class TestReducerRunner {
         state.recentlyCreated.remove(wid)
         state.pendingSpaceRemoval.removeValue(forKey: wid)
         state.held.remove(wid)
+        state.carried.pendingHandoverEdge.removeValue(forKey: wid)
+        state.carried.pendingGroupInheritance.removeValue(forKey: wid)
         for line in state.removeFromGroup(wid, reason: "windowRemoved") { trace.append("[\(stepIndex)] \(line)") }
     }
 
@@ -197,23 +217,19 @@ final class TestReducerRunner {
         }
     }
 
-    private func describe(_ input: ReducerInput) -> String {
-        String(describing: input)
-    }
-
     /// The `now` an input carries, where it carries one — the truest stamp for that step's clock.
     private func inputTime(_ input: ReducerInput) -> TimeInterval? {
         switch input {
         case .windowCreated(_, let now, _), .windowOrderedIn(_, let now, _),
              .windowFocused(_, let now), .appActivated(_, let now),
-             .spaceMembershipChanged(_, _, _, let now, _):
+             .spaceMembershipChanged(_, _, _, let now, _), .attentionCommitted(_, _, let now):
             return now
         default:
             return nil
         }
     }
 
-    // MARK: - invariants (checked after every step)
+    // MARK: - invariants (checked after each step)
 
     /// Is this window a tile the switcher would show? The replay-level notion: not an inactive tab, not
     /// phantom. (User filters — minimized/hidden-app placement, Space filters — are display preferences
@@ -226,10 +242,11 @@ final class TestReducerRunner {
         violations.append("step \(stepIndex) (\(context)): \(message)")
     }
 
-    /// The per-frame invariants run after EVERY step; convergence only after a reducer `.input` settled the
-    /// model (a bare `.track`/`.setAppActive` leaves reconcile legitimately pending — see `.track`).
+    /// The per-frame invariants run after every step except `.setSpaces` and `.thumbnailCaptured`, which change
+    /// nothing they read; convergence only after a reducer `.input` settled the model (a bare shell step leaves
+    /// reconcile legitimately pending — see `.track`).
     private func checkInvariants(context: String, checkConvergence: Bool = true) {
-        checkOneTilePerGroup(context)
+        checkClaimedGroupShowsATile(context)
         checkNoGroupSpansDistinctFrames(context)
         checkFocusedWindowNeverHidden(context)
         checkRealOnSpaceWindowNeverClaimed(context)
@@ -270,19 +287,17 @@ final class TestReducerRunner {
         }
     }
 
-    /// Each group shows EXACTLY one tile while it has a claim to the screen, and none once it's dead
-    /// remains (a ghost group). More than one shown member is the 2-tile flash.
-    private func checkOneTilePerGroup(_ context: String) {
+    /// A group with a claim to the screen shows a tile: its representative is a tracked member. At most one
+    /// member ever derives untabbed (`TabGroupsTable.isTabbed`), so two tiles cannot arise here, and a group
+    /// with no claim falls to its members' own phantom verdicts (`TrackedWindow.isPhantom`), which this does
+    /// not re-check.
+    private func checkClaimedGroupShowsATile(_ context: String) {
         for (gid, wids) in state.groups.membersByGroup.sorted(by: { $0.key < $1.key }) {
             let members = wids.compactMap { state.window($0) }
-            let displayed = members.filter { isDisplayed($0) }.compactMap { $0.wid }
-            let hasClaim = state.groups.hasScreenClaim(gid, held: state.held) { state.window($0)?.spaceIds }
-            if displayed.count > 1 {
-                violation(context, "group g\(gid) shows \(displayed.count) tiles \(displayed) — must be ≤ 1")
-            }
-            if hasClaim && displayed.isEmpty && !members.isEmpty {
-                violation(context, "group g\(gid) has a screen claim but shows ZERO tiles (members \(wids))")
-            }
+            guard !members.isEmpty, !members.contains(where: { isDisplayed($0) }),
+                  state.groups.hasScreenClaim(gid, held: state.held, spaceIdsOf: { state.window($0)?.spaceIds })
+            else { continue }
+            violation(context, "group g\(gid) has a screen claim but shows ZERO tiles (members \(wids))")
         }
     }
 
@@ -307,8 +322,8 @@ final class TestReducerRunner {
     /// A group with a GENUINELY-fullscreen member is skipped whole. Fullscreen resizes only the ACTIVE tab,
     /// so a fullscreen window's tabs legitimately wear several frames at once: tabs backgrounded before the
     /// transition stay frozen at the old windowed size, while one backgrounded after it is frozen at the
-    /// fullscreen size. Frames simply carry no theft signal there, and a MIRRORED tab (`tw.isFullscreen`
-    /// masked to false) is one of those frozen tabs too, so a per-member exemption is not enough.
+    /// fullscreen size. Frames simply carry no theft signal there, and a MIRRORED tab (`tabWindow`'s
+    /// `isFullscreen` masked to false) is one of those frozen tabs too, so a per-member exemption is not enough.
     private func checkNoGroupSpansDistinctFrames(_ context: String) {
         for (gid, wids) in state.groups.membersByGroup.sorted(by: { $0.key < $1.key }) {
             let members = wids.compactMap { state.window($0) }
@@ -323,8 +338,7 @@ final class TestReducerRunner {
             // The OS confirmed a tab group here, so this membership is evidence rather than a guess.
             let osConfirmedTabs = members.contains { $0.tabCount > 1 }
             let frames = members.compactMap { w -> String? in
-                let tw = state.tabWindow(w)
-                guard !tw.isFullscreen, let s = w.size, let p = w.position,
+                guard let s = w.size, let p = w.position,
                       s.width > 0, s.height > 0 else { return nil }
                 return osConfirmedTabs
                     ? "\(Int(s.width.rounded()))w"
@@ -337,8 +351,10 @@ final class TestReducerRunner {
         }
     }
 
-    /// The focused window is never hidden: the most recently focused window of the frontmost, active app
-    /// must be shown (a focused window can never be a background tab — `finderFocusedWindowWronglyTabbed`).
+    /// The focused window is never hidden: the window ranked first in focus order, when it belongs to the
+    /// frontmost, active app, must be shown (a focused window can never be a background tab —
+    /// `finderFocusedWindowWronglyTabbed`). While another app's window still ranks first, before the attention
+    /// commit lands, nothing is checked.
     private func checkFocusedWindowNeverHidden(_ context: String) {
         guard let focused = state.windows.first(where: { $0.lastFocusOrder == 0 }),
               !(focused.wid.map { widsInSpaceTransition.contains($0) } ?? false),

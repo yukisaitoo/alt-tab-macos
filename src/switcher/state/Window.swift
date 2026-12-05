@@ -13,19 +13,16 @@ class Window {
     /// construction; a field-by-field copy cannot promise that.
     ///
     /// Two of its fields must never be read off it directly: `cgsPhantomLatch` holds only the latched CGS
-    /// verdict (the user-facing value is the derived `isPhantom` below), and `hasThumbnail` mirrors pixels
-    /// this class owns. Kernels receive `state`, which patches the derived values in.
+    /// verdict (the user-facing value is the derived `isPhantom` below), and `hasThumbnail` mirrors
+    /// `thumbnail`. Kernels receive `state`, which patches the derived values in.
     var tracked: TrackedWindow
     /// Canonical data record this window exposes to the switcher's logic kernels (see `WindowState`), with
-    /// the derived facts (`isTabbed`, `isPhantom`, the tab hold) patched in. The subscript below forwards
-    /// every `TrackedWindow` field by name — `window.title` / `window.isFullscreen` / `window.spaceIds` /
-    /// etc. — so call sites stay unchanged without per-property boilerplate on this class.
+    /// the derived facts (`isTabbed`, `isPhantom`, the tab hold) patched in.
     var state: WindowState {
         var s = tracked.storedWindowState
         s.isTabbed = isTabbed
         s.isPhantom = isPhantom
         s.isHeldVisibleForTab = cgWindowId.map { Windows.windowsHeldVisibleForTab.contains($0) } ?? false
-        s.axStatus = axStatus
         return s
     }
     /// `TrackedWindow.wid`, under the name the shell has always called it.
@@ -34,7 +31,9 @@ class Window {
         set { tracked.wid = newValue }
     }
     /// Shell-owned, so deliberately NOT in `tracked`: it records how this destination was acquired (AX vs
-    /// attention), which no reducer rule or kernel decides on. Patched into `state` for the kernels.
+    /// attention), which no reducer rule or kernel decides on. Defaults to `.axVerified` because every window
+    /// that comes through the ordinary discovery path was discriminated against real AX attributes before it
+    /// was constructed.
     var axStatus = AxSemanticStatus.axVerified
     /// The pixels are shell-owned; `tracked.hasThumbnail` is the reducer's view of them, so it mirrors this.
     var thumbnail: CALayerContents? {
@@ -52,7 +51,7 @@ class Window {
         guard let position = self.position, let size = self.size else { return nil }
         return CGRect(origin: position, size: size)
     }
-    var icon: CGImage? { get { application.icon } }
+    var icon: CGImage? { application.icon }
     var shouldShowTheUser = true
     /// DERIVED from the `TabGroups` registry (the single owner of group membership): the ordered members of
     /// this window's group, or nil when it's in none. The registry can't hold a group of one, so the
@@ -63,8 +62,8 @@ class Window {
     /// the registry exists to kill — a focused window flagged tabbed and hidden with nothing to correct it,
     /// members disagreeing on who is visible. Get-only, so no call site can write it back.
     var isTabbed: Bool { cgWindowId.map { TabGroups.isTabbed($0) } ?? false }
-    var isHidden: Bool { get { application.isHidden } }
-    var dockLabel: String? { get { application.dockLabel } }
+    var isHidden: Bool { application.isHidden }
+    var dockLabel: String? { application.dockLabel }
     var screenId: ScreenUuid?
     var axUiElement: AXUIElement?
     /// Behavioral evidence is independent from AX availability. Once exact attention names this destination,
@@ -79,41 +78,41 @@ class Window {
     var axTitleIsEmpty = false
 
     /// Forwards every `TrackedWindow` field by name — `window.title` resolves to the backing record,
-    /// `window.isFullscreen = true` writes through. The explicit `isTabbed` / `isPhantom` /
-    /// `cgsPhantomLatch` / `tabbedSiblingWids` members shadow this for the derived facts, so those can't be
-    /// read stale or written at all.
+    /// `window.isFullscreen = true` writes through, so call sites need no per-property boilerplate here. The
+    /// get-only `cgsPhantomLatch` member shadows its field, so the shell cannot write it. `isTabbed`,
+    /// `isPhantom` and `tabbedSiblingWids` are derived from the registries and have no `TrackedWindow` field.
     subscript<T>(dynamicMember keyPath: WritableKeyPath<TrackedWindow, T>) -> T {
         get { tracked[keyPath: keyPath] }
         set { tracked[keyPath: keyPath] = newValue }
     }
 
     /// Take the reduced record whole — the write half of the bridge (`TrackedWindowStateBridge.apply`).
-    /// `hasThumbnail` is the one field re-derived instead of adopted: the pixels are shell-owned, and the
-    /// reducer setting it true states an INTENT that the `copyThumbnail` effect fulfils after this runs, and
-    /// may not (the source window can be gone by then).
+    /// `hasThumbnail` is the one field re-derived instead of adopted (see `thumbnail`): the reducer setting it
+    /// true states an INTENT that the `copyThumbnail` effect fulfils after this runs, and may not (the source
+    /// window can be gone by then).
     func adopt(_ record: TrackedWindow) {
         tracked = record
         tracked.hasThumbnail = thumbnail != nil
     }
 
     /// `axUiElement` is optional for an exact-attention destination whose app has not answered yet.
-    init(_ axUiElement: AXUIElement?, _ application: Application, _ wid: CGWindowID, _ title: String?, _ isFullscreen: Bool?, _ isMinimized: Bool?, _ position: CGPoint?, _ size: CGSize?, _ axStatus: AxSemanticStatus = .axVerified, _ admissionEvidence: WindowAdmissionEvidence = .discovery) {
+    init(_ axUiElement: AXUIElement?, _ application: Application, _ wid: CGWindowID, _ title: String?, _ isFullscreen: Bool, _ isMinimized: Bool, _ position: CGPoint?, _ size: CGSize?, _ axStatus: AxSemanticStatus, _ admissionEvidence: WindowAdmissionEvidence) {
         tracked = TrackedWindow(id: "wid-\(wid)", wid: wid, pid: application.pid,
             spaceIds: [CGSSpaceID.max], spaceIndexes: [SpaceIndex.max])
         self.axUiElement = axUiElement
         self.admissionEvidence = admissionEvidence
-        semanticSurface = nil
         self.application = application
         self.axStatus = axStatus
         self.lifecycle = axUiElement == nil ? .unverified : .alive
+        refreshFromSnapshot(title, size, position, isFullscreen, isMinimized)
         // Default a new window to the current Space rather than fetching its Space here: that fetch is a
         // blocking CGS call and `Window.init` runs on the main thread (#5721). A brand-new window is on the
         // current Space ~always; the rare exception (an app restoring a window onto another Space) is
-        // corrected off-main by Applications.syncSpacesState.
+        // corrected off-main by Applications.syncSpacesState. It runs after the geometry is set: without
+        // "Displays have separate Spaces", position and size are what pick the window's screen.
         setSpacesAndScreen([Spaces.currentSpaceId])
-        updateFromAxAttributes(title, size, position, isFullscreen, isMinimized)
         mirrorAxElementForDestroyMatching()
-        debugId = "\(self.application.debugId) (wid:\(cgWindowId) title:\(self.title))"
+        debugId = "\(self.application.debugId) (wid:\(wid) title:\(self.title))"
         Window.globalCreationCounter += 1
         self.creationOrder = Window.globalCreationCounter
         application.removeWindowlessAppWindow()
@@ -132,7 +131,6 @@ class Window {
         tracked = TrackedWindow(id: "pid-\(application.pid)", wid: nil, pid: application.pid,
             spaceIds: [CGSSpaceID.max], spaceIndexes: [SpaceIndex.max], isWindowlessApp: true)
         admissionEvidence = .discovery
-        semanticSurface = nil
         self.application = application
         self.title = bestEffortTitle(nil)
         Window.globalCreationCounter += 1
@@ -149,12 +147,13 @@ class Window {
         Logger.debug { self.debugId }
     }
 
-    func updateFromAxAttributes(_ title: String?, _ size: CGSize?, _ position: CGPoint?, _ isFullscreen: Bool?, _ isMinimized: Bool?) {
+    /// The AX title and the WindowServer snapshot's geometry and flags, as discovery read them.
+    func refreshFromSnapshot(_ title: String?, _ size: CGSize?, _ position: CGPoint?, _ isFullscreen: Bool, _ isMinimized: Bool) {
         self.title = bestEffortTitle(title)
         self.size = size
         self.position = position
-        self.isFullscreen = isFullscreen ?? false
-        self.isMinimized = isMinimized ?? false
+        self.isFullscreen = isFullscreen
+        self.isMinimized = isMinimized
         self.isFullscreenMirrored = false
     }
 
@@ -175,7 +174,6 @@ class Window {
         return otherWindowAxUiElement == axUiElement || (cgWindowId != nil && cgWindowId != CGWindowID(bitPattern: -1) && otherWindowWid == cgWindowId)
     }
 
-
     /// Swap this window's cached AXUIElement for a fresher one (same wid). Some apps silently rebuild a
     /// window's accessibility node, invalidating our ref (#5586), so on-demand reads + the window actions
     /// would hit a dead node; swap in the freshly-resolved element.
@@ -194,39 +192,38 @@ class Window {
         AxObserverRegistry.noteTrackedElement(pid: application.pid, wid: wid, element: axUiElement)
     }
 
-    /// Re-resolve a window's current AXUIElement by matching its wid against the app's live windows, to
-    /// recover when the cached ref went stale. Makes AX IPC calls — invoke off the main thread.
-    private static func refreshedAxElement(_ wid: CGWindowID, _ pid: pid_t) -> AXUIElement? {
-        WindowElementAcquisition.element(for: wid, pid: pid, route: .otherSpaceViaBruteForce)
-    }
-
     func refreshThumbnail(_ screenshot: CALayerContents, _ area: CGRect?) {
         // a frame the OS drew mid-animation is much smaller than this window: keep the previous thumbnail,
         // stale but correct, while another capture is asked for (`WindowThumbnails.acceptCapture`)
         guard WindowThumbnails.acceptCapture(self, screenshot) else { return }
+        let replacesPlaceholder = thumbnail == nil
         thumbnail = screenshot
         capturedArea = area
-        if !SwitcherSession.isActive || !shouldShowTheUser { return }
+        guard SwitcherSession.isActive, shouldShowTheUser else { return }
+        let isAwaited = SwitcherSession.current?.awaitedThumbnail?.wid == cgWindowId
         if let shownArea = thumbnailArea,
            let view = (TilesView.recycledViews.first { $0.window_?.cgWindowId == cgWindowId }) {
             if !view.thumbnail.isHidden {
                 let thumbnailSize = TileView.thumbnailSize(shownArea.size, false)
                 let newSize = thumbnailSize.width != view.thumbnail.frame.width || thumbnailSize.height != view.thumbnail.frame.height
                 view.thumbnail.updateContents(screenshot, thumbnailSize)
-                // if the thumbnail size has changed, we need to refresh the open UI
-                if newSize {
-                    App.refreshOpenUiAfterExternalEvent([])
+                // a new size relayouts the tiles; before the reveal it must land in the same frame. So does a
+                // first capture: the placeholder it replaces was laid out without the shadow.
+                if newSize || replacesPlaceholder {
+                    App.refreshOpenUiAfterExternalEvent([], immediately: isAwaited)
                 }
             }
         }
+        if isAwaited, let cgWindowId { App.thumbnailArrived(cgWindowId) }
     }
 
+    /// Closing presses the window's AX close button, so it needs an element too; see `canBeMinDeminOrFullscreened`.
     func canBeClosed() -> Bool {
-        return !self.isWindowlessApp
+        return !self.isWindowlessApp && (axUiElement != nil || altTabWindow() != nil)
     }
 
     func close() {
-        if !canBeClosed() {
+        guard canBeClosed() else {
             NSSound.beep()
             return
         }
@@ -236,11 +233,12 @@ class Window {
         }
         guard let element = axUiElement else { return }
         let wasFullscreen = self.isFullscreen
-        BackgroundWork.accessibilityCommandsQueue.addOperation {
+        let pid = application.pid
+        BackgroundWork.addCommand(pid: pid) {
             if wasFullscreen {
                 try? element.setAttribute(kAXFullscreenAttribute, false)
-                // minimizing is ignored if sent immediatly; we wait for the de-fullscreen animation to be over
-                BackgroundWork.accessibilityCommandsQueue.addOperationAfter(deadline: .now() + .seconds(1)) {
+                // wait for the fullscreen exit animation to finish before pressing close
+                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) {
                     if let closeButton_ = try? element.attributes([kAXCloseButtonAttribute]).closeButton {
                         try? closeButton_.performAction(kAXPressAction)
                     }
@@ -279,12 +277,13 @@ class Window {
         guard let element = axUiElement else { return }
         let wasFullscreen = self.isFullscreen
         let wasMinimized = self.isMinimized
-        BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
+        let pid = application.pid
+        BackgroundWork.addCommand(pid: pid) { [weak self] in
             guard let self else { return }
             if wasFullscreen {
                 try? element.setAttribute(kAXFullscreenAttribute, false)
                 // AX ignores minimizing during the fullscreen exit animation.
-                BackgroundWork.accessibilityCommandsQueue.addOperationAfter(deadline: .now() + .seconds(1)) { [weak self] in
+                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) { [weak self] in
                     guard self != nil else { return }
                     try? element.setAttribute(kAXMinimizedAttribute, true)
                 }
@@ -305,7 +304,7 @@ class Window {
         }
         guard let element = axUiElement else { return }
         let wasFullscreen = self.isFullscreen
-        BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
+        BackgroundWork.addCommand(pid: application.pid) { [weak self] in
             guard self != nil else { return }
             try? element.setAttribute(kAXFullscreenAttribute, !wasFullscreen)
         }
@@ -338,14 +337,14 @@ class Window {
             // but quickly switches back to another window in that space
             // You can reproduce this buggy behaviour by clicking on the dock icon, proving it's an OS bug
             let originSpaceId = Spaces.currentSpaceId
+            // The window order is NOT moved here. It moves when the OS reports the focus (#6055).
+            let generation = FocusIntents.shared.request(wid: cgWindowId!, pid: application.pid)
+            Windows.promoteAttentionEvidence(cgWindowId!)
             // Only repair the origin Space (step 4) when we KNOW the target is on another Space. Empty spaceIds
             // means "Space unknown": the window was missing from the last CGS map (Slack windows drop out of it,
             // and it goes stale after sleep/monitor changes until syncSpacesState re-queries). Treating unknown
             // as cross-Space ran SLSSpaceSetFrontPSN on the CURRENT Space, re-fronting the previous app and
             // undoing the raise while the window stayed key (#5586, the Slack-after-sleep variant).
-            // The window order is NOT moved here. It moves when the OS reports the focus (#6055).
-            let generation = FocusIntents.shared.request(wid: cgWindowId!, pid: application.pid)
-            Windows.promoteAttentionEvidence(cgWindowId!)
             let targetMaybeCrossSpace = !self.spaceIds.isEmpty && !self.spaceIds.contains(originSpaceId)
             let originFrontPid = targetMaybeCrossSpace
                 ? NSWorkspace.shared.frontmostApplication.flatMap(Applications.knownPid) : nil
@@ -395,12 +394,9 @@ class Window {
         restoreOriginSpaceFront(originSpaceId, originFrontPid, target.pid)
         repairIfSuperseded(generation, target.wid)
         guard FocusIntents.shared.mayProceed(generation) else { return }
-        hearWhereFocusLanded(target.pid)
+        FocusIntents.shared.noteAsked(generation)
+        DispatchQueue.main.async { WindowServerEvents.readFocusedWindowAfterFocusing(target.pid) }
         verifyNotCovered(target, generation)
-    }
-
-    private func hearWhereFocusLanded(_ pid: pid_t) {
-        DispatchQueue.main.async { WindowServerEvents.readFocusedWindowAfterFocusing(pid) }
     }
 
     /// Steps 1 to 3 can all report success and still leave the previous app's window over the target (#6064).
@@ -417,15 +413,12 @@ class Window {
                 let surfaces = Self.onScreenSurfaces()
                 let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
                 let current = FocusIntents.shared.mayProceed(generation)
-                guard FocusOutcomePolicy.needsRaise(target.wid, target.pid, frontPid, current, surfaces) else { return }
-                self.enqueueFocusVerification(target, generation, deadline: deadline)
+                guard FocusOutcomePolicy.needsRaise(target.wid, target.pid, frontPid: frontPid, current: current,
+                    surfaces: surfaces) else { return }
+                BackgroundWork.addCommand(pid: target.pid) { [weak self] in
+                    self?.raiseIfStillFocused(target, generation, deadline: deadline)
+                }
             }
-        }
-    }
-
-    private func enqueueFocusVerification(_ target: FocusTarget, _ generation: FocusGeneration, deadline: TimeInterval) {
-        BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
-            self?.raiseIfStillFocused(target, generation, deadline: deadline)
         }
     }
 
@@ -473,12 +466,14 @@ class Window {
     /// 1.25s more.
     private func raiseHealingStaleElement(_ target: FocusTarget, _ generation: FocusGeneration) {
         if let element = target.element, raise(element, generation) { return }
-        guard FocusIntents.shared.mayProceed(generation), let fresh = Self.refreshedAxElement(target.wid, target.pid) else { return }
+        // re-resolve the live element by matching the wid against the app's windows: AX IPC, off main
+        guard FocusIntents.shared.mayProceed(generation), let fresh = WindowElementAcquisition.element(
+            for: target.wid, pid: target.pid, route: .otherSpaceViaBruteForce) else { return }
         _ = raise(fresh, generation)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.axUiElement != fresh else { return }
             self.rebindAxElement(fresh)
-            Windows.promoteVerified(self.cgWindowId ?? 0)
+            Windows.promoteVerified(target.wid)
         }
     }
 
@@ -572,21 +567,19 @@ class Window {
     func isOnScreen(_ screen: NSScreen) -> Bool {
         if NSScreen.screensHaveSeparateSpaces {
             if let screenUuid = screen.cachedUuid(), let screenSpaces = Spaces.screenSpacesMap[screenUuid] {
-                return screenSpaces.contains { screenSpace in self.spaceIds.contains { $0 == screenSpace } }
+                return screenSpaces.contains { self.spaceIds.contains($0) }
             }
         } else {
-            let referenceWindow = referenceWindowForTabbedWindow()
-            if let topLeftCorner = referenceWindow?.position, let size = referenceWindow?.size {
+            if let windowRect = referenceWindowForTabbedWindow()?.frame {
                 var screenFrameInQuartzCoordinates = screen.frame
                 screenFrameInQuartzCoordinates.origin.y = NSMaxY(NSScreen.screens[0].frame) - NSMaxY(screen.frame)
-                let windowRect = CGRect(origin: topLeftCorner, size: size)
                 return windowRect.intersects(screenFrameInQuartzCoordinates)
             }
         }
         return true
     }
 
-    func referenceWindowForTabbedWindow() -> Window? {
+    private func referenceWindowForTabbedWindow() -> Window? {
         // if the window is tabbed, we can't know its position/size before it's focused, so we use the currently
         // visible window-tab. Its data will match the tabbed window's
         // fallback to the focusedWindow

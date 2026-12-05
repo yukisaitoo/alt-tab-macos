@@ -8,19 +8,12 @@ private struct SettingsSectionDefinition {
     let builder: () -> NSView
 }
 
-private final class SettingsSection {
+private struct SettingsSection {
     let id: String
     let title: String
     let icon: NSImage
     /// The page shown in the content pane while this section is selected.
     let page: NSView
-
-    init(_ id: String, _ title: String, _ icon: NSImage, _ page: NSView) {
-        self.id = id
-        self.title = title
-        self.icon = icon
-        self.page = page
-    }
 }
 
 /// A standard source-list cell: AppKit styles the title for the selection through `textField`; the icon is a
@@ -78,19 +71,18 @@ class SettingsWindow: NSWindow {
     static let contentWidth = CGFloat(600)
     /// Gutter between a page's edges and its grouped tables.
     static let sectionContentHorizontalMargin = CGFloat(20)
-    static let sidebarWidth = CGFloat(185)
+    private static let sidebarWidth = CGFloat(185)
     private static let pageTopPadding = CGFloat(8)
     private static let headingSpacing = CGFloat(10)
     private static let pageBottomPadding = CGFloat(20)
     private static let minWindowHeight = CGFloat(400)
     private static let defaultWindowHeight = CGFloat(600)
     private static let logoIconSize = NSSize(width: 32, height: 32)
-    static let sidebarHorizontalPadding = CGFloat(10)
-    static let sidebarIconSize = CGFloat(20)
-    /// Padding inside the row's cell view between the cell's leading edge and the icon.
-    /// `NSTableView.style = .sourceList` already inserts the cell content into its rounded
-    /// highlight pill, so we only add a small visual breathing-room here.
-    static let sidebarItemContentInset = CGFloat(4)
+    private static let sidebarHorizontalPadding = CGFloat(10)
+    fileprivate static let sidebarIconSize = CGFloat(20)
+    /// The sidebar cell's horizontal inset, before its icon and after its title. The `.sourceList` style already
+    /// places the cell inside the row's highlight pill. The logo uses it too, so it lines up with the icons.
+    fileprivate static let sidebarItemContentInset = CGFloat(4)
     static var shared: SettingsWindow!
 
     override var canBecomeKey: Bool { SecondaryWindows.canBecomeKey }
@@ -101,6 +93,11 @@ class SettingsWindow: NSWindow {
     private let sidebarScrollView = NSScrollView()
     private let sidebarTableView = SidebarTableView()
     private let rightScrollView = NSScrollView()
+
+    /// Settings keeps overlay scrollers: its pages are laid out at a fixed width, and a legacy scroller would squeeze
+    /// them by its 17pt. AppKit restyles every scroll view when "Show scroll bars" changes, so `SystemScrollerStyleEvents`
+    /// calls this again then.
+    func forceOverlayScrollers() { [sidebarScrollView, rightScrollView].forEach { $0.scrollerStyle = .overlay } }
     private var sections = [SettingsSection]()
     private var selectedSectionId: String?
     private var liveResizeOriginX: CGFloat?
@@ -216,6 +213,8 @@ class SettingsWindow: NSWindow {
         sidebarTableView.focusRingType = .none
         sidebarTableView.usesAlternatingRowBackgroundColors = false
         sidebarTableView.style = .sourceList
+        // like System Settings: a click on blank space or a Cmd-click keeps the open section highlighted
+        sidebarTableView.allowsEmptySelection = false
         sidebarTableView.delegate = self
         sidebarTableView.dataSource = self
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(rawValue: "SettingsSidebarColumn"))
@@ -227,7 +226,7 @@ class SettingsWindow: NSWindow {
         NSLayoutConstraint.activate([
             sidebarScrollView.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 14),
             // Flush to the sidebar edges: the `.sourceList` style already insets the row highlight
-            // pill by ~10pt, so insetting the scroll view would push the highlight too far in.
+            // pill, so insetting the scroll view would push the highlight too far in.
             sidebarScrollView.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             sidebarScrollView.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
             sidebarScrollView.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -10),
@@ -276,7 +275,7 @@ class SettingsWindow: NSWindow {
             content.trailingAnchor.constraint(lessThanOrEqualTo: page.trailingAnchor, constant: -Self.sectionContentHorizontalMargin),
             content.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -Self.pageBottomPadding),
         ])
-        sections.append(SettingsSection(definition.id, definition.title, Self.sidebarIcon(definition.symbolName, definition.color), page))
+        sections.append(SettingsSection(id: definition.id, title: definition.title, icon: Self.sidebarIcon(definition.symbolName, definition.color), page: page))
     }
 
     func navigateToSection(_ sectionId: String) {
@@ -316,7 +315,7 @@ extension SettingsWindow: NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard inLiveResize, let liveResizeOriginX else { return }
-        guard abs(frame.origin.x - liveResizeOriginX) > 0 else { return }
+        guard frame.origin.x != liveResizeOriginX else { return }
         setFrameOrigin(NSPoint(x: liveResizeOriginX, y: frame.origin.y))
     }
 
@@ -327,9 +326,10 @@ extension SettingsWindow: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         // Defer to the next runloop tick: tearing down view trees, removing observers,
         // and dropping the last strong ref to `self` while AppKit is still inside its own
-        // close machinery causes objc_release crashes on re-entry.
+        // close machinery causes objc_release crashes on re-entry. A Settings command queued behind the close
+        // (Cmd-W then Cmd-,) can show this same window again before the block runs; it must then keep its state.
         DispatchQueue.main.async { [weak self] in
-            guard let self, SettingsWindow.shared === self else { return }
+            guard let self, SettingsWindow.shared === self, !self.isVisible else { return }
             ControlsTab.cleanup()
             GeneralTab.cleanup()
             ExceptionsTab.cleanup()
@@ -356,8 +356,9 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = sidebarTableView.selectedRow
-        guard row >= 0, row < sections.count else { return }
+        guard row >= 0 else { return }
         let section = sections[row]
+        // `selectSection`'s own `selectRowIndexes` lands here too, and goes on to show the page itself
         if selectedSectionId == section.id { return }
         selectSection(section, selectInSidebar: false)
     }

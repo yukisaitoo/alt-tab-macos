@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 
-set -exu
+set -eu
+# the helper paths below, and the temporary key files, are relative to the repo root
+cd "$(dirname "$0")/../.."
 
 certificateFile="codesign"
 certificatePassword=$(openssl rand -base64 12)
 certificateName="Local Self-Signed"
 
-# a second certificate with the same name makes the identity ambiguous for codesign
-if security find-certificate -c "$certificateName" > /dev/null 2>&1; then
-  set +x
+# a second certificate with the same name makes the identity ambiguous for codesign. `-c` matches any name
+# that CONTAINS the string, so the exact label is checked.
+if security find-certificate -a -c "$certificateName" 2>/dev/null | grep -Fq "\"labl\"<blob>=\"$certificateName\""; then
   if security find-identity -v -p codesigning | grep -Fq "\"$certificateName\""; then
     echo "A \"$certificateName\" certificate is already set up; nothing to do."
     exit 0

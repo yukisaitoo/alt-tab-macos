@@ -4,7 +4,8 @@ import CoreGraphics
 /// rather than by name. `kCGWindowName` would name them outright (`ExposeShieldWindow`, `Spaces Bar`,
 /// `ShowDesktopOverlay`) but it is gated on Screen Recording, which a user running without thumbnails may
 /// never have granted, and a detector that reads "no gesture is ever up" for those users is worse than
-/// none. Owner name, level and bounds are not gated. Its Stage Manager and highlight surfaces are at 0 to 2.
+/// none. Owner name, level and bounds are not gated. Its other surfaces ordinarily sit at levels 0 to 2; see
+/// the Stage Manager note on `exposeShieldLevel` for the exceptions.
 enum MissionControlOverlay {
     struct Surface {
         let ownerName: String?
@@ -27,7 +28,9 @@ enum MissionControlOverlay {
     ///
     /// Show Desktop is the one it hides: with Stage Manager on, macOS draws no `ShowDesktopOverlay` at all
     /// and reveals the desktop by removing the event shield instead, so `.showDesktop` never fires there.
-    /// Both readers treat `.showDesktop` exactly as `.inactive`, so nothing downstream changes.
+    /// `focusSelectedWindow` and `updatesBeforeShowing` treat `.showDesktop` as `.inactive`, so nothing changes
+    /// for them; `DockPreviews` suppresses previews during `.showDesktop`, so with Stage Manager on, Dock
+    /// previews stay available during Show Desktop.
     static let exposeShieldLevel = 19
     static let showDesktopOverlayLevel = 18
     static let spacesBarLevel = 14
@@ -51,8 +54,8 @@ enum MissionControlOverlay {
         return hasShowDesktop ? .showDesktop : .none
     }
 
-    /// Sizes only: CG bounds are top-left based and NSScreen frames bottom-left based, and a shield that
-    /// covers a screen has at least that screen's size wherever it sits.
+    /// Sizes only: a shield that covers a screen has at least that screen's size wherever it sits, so display
+    /// origins are not needed.
     private static func coversAScreen(_ bounds: CGRect?, _ screenSizes: [CGSize]) -> Bool {
         guard let bounds else { return false }
         return screenSizes.contains { bounds.width >= $0.width && bounds.height >= $0.height }

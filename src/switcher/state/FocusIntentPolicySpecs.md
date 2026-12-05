@@ -52,7 +52,12 @@ order that claims the switch succeeded (#6055).
 
 A request also records that AltTab is now waiting to hear where focus landed, until the read answers for that
 app (`heardBack`) or `repairHorizon` passes — an operation that bailed before its read never answers at all.
-It has one reader, and that reader does not write the order from the request either. Attention leaves the
+The horizon counts from the operation's last z-order touch or from its read, whichever is later, not from the
+request: the read goes out only after steps that can each block for the 1s AX timeout, so for a busy app a
+horizon counted from the request would expire before or during its own read. A raise that times out touches
+nothing, which is why the read restarts it too. An operation that bails before touching anything expires from
+its request.
+Its readers go through `awaitedAnswer`, and none writes the order from the request either. Attention leaves the
 app's cached answer out of the activation this focus provokes: the cached answer is about the window being
 LEFT, so fronting it walks that window to the top of the order until the real answer lands (16ms median,
 181ms at the 75th percentile, measured over a full pass) and then leaves it sitting one tile from the next
@@ -103,3 +108,22 @@ name the target as the focused window of the frontmost app. Native clicks and Cm
 AltTab generation, so the generation alone is insufficient. An unknown focused window or an execution
 more than one second after verification was scheduled cancels the repair. The freshly read element is
 raised once; there is no stale-element retry that could outlive that check.
+
+## Known gaps
+
+Left as is: each needs two switches into the same app, or a race measured in one WindowServer round trip, and
+no report shows one happening.
+
+- A repair's own read is not awaited. Once the current switch's read has answered, nothing is, so a repair
+  read that lands before the app has moved its key window is believed. When the stale and the current switch
+  aim at two windows of the same app, the window the stale operation raised can sit above the repaired one in
+  the order until the app posts a focus change.
+- A read names only the app, not the request it answers. A "no focused window" answer to an older switch into
+  an app, landing after a newer switch into the same app was requested, ends the newer switch's wait, so the
+  newer switch's own read is believed even if it is early.
+- A repair is neither checked nor stamped. A newer request whose front-switch reaches the WindowServer between
+  `finish` returning and the repair's own front-switch leaves the menu bar on the repaired app, and nothing
+  repairs that.
+- A focus still waiting for a free worker on `accessibilityCommandsQueue` is dropped if its window leaves the
+  model before the operation starts (`Window.focus()` holds it weakly); the switcher then closes on its
+  fallback timer without fronting anything.

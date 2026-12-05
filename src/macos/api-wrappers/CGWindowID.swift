@@ -1,13 +1,10 @@
 import Cocoa
 
 extension CGWindowID {
+    /// A synchronous WindowServer round trip.
     func title() -> String? {
-        cgProperty("kCGSWindowTitle", String.self)
-    }
-
-    private func cgProperty<T>(_ key: String, _ type: T.Type) -> T? {
         var value: AnyObject?
-        CGSCopyWindowProperty(CGS_CONNECTION, self, key as CFString, &value)
-        return value as? T
+        CGSCopyWindowProperty(CGS_CONNECTION, self, "kCGSWindowTitle" as CFString, &value)
+        return value as? String
     }
 }

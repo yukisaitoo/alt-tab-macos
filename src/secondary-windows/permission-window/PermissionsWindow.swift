@@ -1,8 +1,8 @@
 import Cocoa
 
 /// The first screen a new user sees. It walks the two macOS permissions one step at a time (see
-/// `PermissionFlow`); its bottom bar's button grants the next permission. Reopened later from Settings
-/// (General → Troubleshooting) with nothing left to resolve, grant becomes close.
+/// `PermissionFlow`); its bottom bar's button grants the next permission. Reopened later (from Settings or the
+/// menubar callout) with nothing left to resolve, grant becomes close.
 ///
 /// There is deliberately no close box: closing quits AltTab, and users take a close box for "I'll deal
 /// with this later". Losing the titlebar means losing the drag handle too, hence `isMovableByWindowBackground`.
@@ -10,8 +10,6 @@ class PermissionsWindow: NSWindow {
     static let contentWidth = CGFloat(440)
     static let contentInset = CGFloat(22)
     static var shared: PermissionsWindow!
-    /// Whether this launch displayed the permissions flow.
-    static private(set) var wasWalkedThisLaunch = false
     override var canBecomeKey: Bool { SecondaryWindows.canBecomeKey }
 
     private var accessibilityView: PermissionView!
@@ -25,27 +23,29 @@ class PermissionsWindow: NSWindow {
         setupWindow()
         setupView()
         Self.shared = self
-        Self.updatePermissionViews()
     }
 
+    /// After each permission check. tccd posts for any app's change, so a hidden window waits for `show` to render.
     static func updatePermissionViews() {
-        guard let window = Self.shared else { return }
-        window.render(AccessibilityPermission.status, ScreenRecordingPermission.status)
+        guard let window = Self.shared, window.isVisible else { return }
+        window.render()
     }
 
     /// "Grant permission" next to "Skipped", also reached from the menubar callout: the window shows Screen Recording
     /// live again, and macOS asks, or opens the pane if it already did.
     static func grantScreenRecording() {
+        ScreenRecordingPermission.unwaive()
         App.showPermissionsWindow()
         ScreenRecordingPermission.request()
-        ScreenRecordingPermission.unwaive()
     }
 
+    /// Shows the window, or brings it forward when it is open behind another window.
     static func show() {
-        guard !Self.shared.isVisible else { return }
-        Logger.debug { "" }
-        wasWalkedThisLaunch = true
-        Self.shared.center()
+        Self.shared.render()
+        if !Self.shared.isVisible {
+            Logger.debug { "" }
+            Self.shared.center()
+        }
         App.shared.activate(ignoringOtherApps: true)
         Self.shared.makeKeyAndOrderFront(nil)
     }
@@ -138,10 +138,7 @@ class PermissionsWindow: NSWindow {
         spacer.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
-        let bar = PermissionsBottomBar(views: [spacer, waiveView, primaryButton])
-        // The spacer is the gap: the stack's spacing after it made the bar wider than the window
-        bar.setCustomSpacing(0, after: spacer)
-        return bar
+        return PermissionsBottomBar(views: [spacer, waiveView, primaryButton])
     }
 
     /// "Continue without thumbnails", with what it costs written underneath. Deliberately not a
@@ -168,15 +165,23 @@ class PermissionsWindow: NSWindow {
         return stack
     }
 
+    /// What the window shows and acts on; see `PermissionFlow.shownScreenRecording`.
+    private static func statuses() -> (accessibility: PermissionStatus, screenRecording: PermissionStatus) {
+        (AccessibilityPermission.status,
+         PermissionFlow.shownScreenRecording(ScreenRecordingPermission.status, skipPreference: Preferences.screenRecordingPermissionSkipped))
+    }
+
     private func performPrimaryAction() {
-        switch PermissionFlow.primaryAction(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) {
+        let (accessibility, screenRecording) = Self.statuses()
+        switch PermissionFlow.primaryAction(accessibility: accessibility, screenRecording: screenRecording) {
             case .grant: grantLiveStep()
             case .close: close()
         }
     }
 
     private func grantLiveStep() {
-        guard let step = PermissionFlow.liveStep(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) else { return }
+        let (accessibility, screenRecording) = Self.statuses()
+        guard let step = PermissionFlow.liveStep(accessibility: accessibility, screenRecording: screenRecording) else { return }
         Logger.debug { "\(step)" }
         switch step {
             case .accessibility: AccessibilityPermission.request()
@@ -184,17 +189,26 @@ class PermissionsWindow: NSWindow {
         }
     }
 
-    private func render(_ accessibility: PermissionStatus, _ screenRecording: PermissionStatus) {
+    private func render() {
+        let (accessibility, screenRecording) = Self.statuses()
         accessibilityView.update(PermissionFlow.state(of: .accessibility, accessibility: accessibility, screenRecording: screenRecording), accessibility,
-            offersGrantAfterSkip: PermissionFlow.offersGrantAfterSkip(.accessibility, accessibility: accessibility, screenRecording: screenRecording))
+            offersGrantAfterSkip: false)
         screenRecordingView.update(PermissionFlow.state(of: .screenRecording, accessibility: accessibility, screenRecording: screenRecording), screenRecording,
-            offersGrantAfterSkip: PermissionFlow.offersGrantAfterSkip(.screenRecording, accessibility: accessibility, screenRecording: screenRecording))
+            offersGrantAfterSkip: PermissionFlow.offersGrantAfterSkip(accessibility: accessibility, screenRecording: screenRecording))
         waiveView.isHidden = !PermissionFlow.showsWaiveOption(accessibility: accessibility, screenRecording: screenRecording)
         primaryButton.title = PermissionFlow.primaryAction(accessibility: accessibility, screenRecording: screenRecording) == .close
             ? NSLocalizedString("Close", comment: "Permissions window button")
             : NSLocalizedString("Grant permission", comment: "Permissions window button")
+        fitContent()
+    }
+
+    /// Keeps the top edge where it is, so the header stays put while the steps below it change. Resizes only on a
+    /// change: a window resize can be a round trip to WindowServer.
+    private func fitContent() {
         contentView!.layoutSubtreeIfNeeded()
-        setContentSize(contentView!.fittingSize)
+        let size = frameRect(forContentRect: NSRect(origin: .zero, size: contentView!.fittingSize)).size
+        guard size != frame.size else { return }
+        setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
     override func close() {
@@ -215,7 +229,7 @@ extension PermissionsWindow: NSWindowDelegate {
 }
 
 /// The bar holding the window's action: a hairline above it and a recessed fill, so it reads as window
-/// chrome rather than as part of the steps.
+/// chrome rather than as part of the steps. Its first view is a spacer that is the gap before the others.
 private class PermissionsBottomBar: NSView {
     private let stack: NSStackView
 
@@ -227,6 +241,8 @@ private class PermissionsBottomBar: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.alignment = .centerY
         stack.spacing = 16
+        // the stack's spacing after the spacer made the bar wider than the window
+        stack.setCustomSpacing(0, after: views[0])
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -234,10 +250,6 @@ private class PermissionsBottomBar: NSView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
         ])
-    }
-
-    func setCustomSpacing(_ spacing: CGFloat, after view: NSView) {
-        stack.setCustomSpacing(spacing, after: view)
     }
 
     required init?(coder: NSCoder) {

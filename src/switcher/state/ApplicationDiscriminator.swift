@@ -1,8 +1,6 @@
 class ApplicationDiscriminator {
     static func isActualApplication(_ processIdentifier: pid_t, _ bundleIdentifier: String?,
                                     evidence: ApplicationAdmissionEvidence = .discovery) -> Bool {
-        // an app can start with .activationPolicy == .prohibited, then transition to != .prohibited later
-        // an app can be both activationPolicy == .accessory and XPC (e.g. com.apple.dock.etci)
         let isZombie = processIdentifier.isZombie()
         guard !isZombie else {
             Logger.debug { logTemplate("zombie process", processIdentifier, bundleIdentifier) }
@@ -32,27 +30,20 @@ class ApplicationDiscriminator {
     /// short-circuits `.discovery`, so without this every `.attention` lookup for a pid already classified
     /// pays two Carbon IPCs again. Memoised per pid, guarded by the bundle id for the same reason
     /// `RefusedApplication` is: macOS reuses pids, and an answer that outlived its process would classify the
-    /// process that inherited the number. Entries are dropped in `Applications.removeRunningApplications`.
+    /// process that inherited the number. Entries are dropped in `Applications.removeRunningApplications` when
+    /// the exiting process still reports its pid; one reporting -1 keeps its entry, and a process reusing the
+    /// pid with the same bundle id (nil included) inherits its answer.
     ///
     /// Locked, not main-thread-confined: `isActualApplication` is called off-main from `ProcessCallScheduler`
     /// (the discovery sweep) AND on main from `Applications.findOrCreate` (the AX/WindowServer new-pid path).
-    private static var xpcByPid = [pid_t: (bundleId: String?, isXpc: Bool)]()
-    private static let xpcLock: UnsafeMutablePointer<os_unfair_lock> = {
-        let p = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-        p.initialize(to: os_unfair_lock())
-        return p
-    }()
+    private static let xpcByPid = ConcurrentMap<pid_t, (bundleId: String?, isXpc: Bool)>()
 
     static func forgetProcess(_ processIdentifier: pid_t) {
-        os_unfair_lock_lock(xpcLock)
-        xpcByPid[processIdentifier] = nil
-        os_unfair_lock_unlock(xpcLock)
+        xpcByPid.withLock { $0[processIdentifier] = nil }
     }
 
     private static func isNotXpc(_ processIdentifier: pid_t, _ bundleIdentifier: String?) -> Bool {
-        os_unfair_lock_lock(xpcLock)
-        let memo = xpcByPid[processIdentifier]
-        os_unfair_lock_unlock(xpcLock)
+        let memo = xpcByPid.withLock { $0[processIdentifier] }
         if let memo, memo.bundleId == bundleIdentifier { return !memo.isXpc }
         // these private APIs are more reliable than Bundle.init? as it can return nil (e.g. for com.apple.dock.etci)
         var psn = ProcessSerialNumber()
@@ -60,9 +51,7 @@ class ApplicationDiscriminator {
         var info = ProcessInfoRec()
         GetProcessInformation(&psn, &info)
         let notXpc = String(info.processType) != "XPC!"
-        os_unfair_lock_lock(xpcLock)
-        xpcByPid[processIdentifier] = (bundleIdentifier, !notXpc)
-        os_unfair_lock_unlock(xpcLock)
+        xpcByPid.withLock { $0[processIdentifier] = (bundleIdentifier, !notXpc) }
         return notXpc
     }
 

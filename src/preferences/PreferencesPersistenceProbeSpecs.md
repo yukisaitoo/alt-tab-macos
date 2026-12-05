@@ -9,9 +9,9 @@ into a `Verdict`: `.ok`, or `.broken` naming the offending paths.
   return is documented-unreliable; and a cross-launch canary can't tell a first launch from a broken store.
 - **Two definitive break conditions:** the plist is a symlink (dotfile-sync tools such as Mackup; cfprefsd won't
   persist through it), or it exists and isn't writable by us (a `root`-owned plist after a `sudo` launch).
-- **Fail-safe.** Nothing else is flagged: an absent plist (a fresh install, or before cfprefsd first writes), a
-  writable regular file, or a stat failure is `.ok`. A false positive is a maddening dialog on a healthy machine.
-- **Absent is never broken**, whatever `isWritable` the shell passed. This keeps first-launch users quiet.
+- **Fail-safe.** Nothing else is flagged: an absent plist (a fresh install, or before cfprefsd first writes)
+  whatever `isWritable` the shell passed, a writable regular file, or a stat failure is `.ok`. A false positive is a
+  maddening dialog on a healthy machine.
 - **Symlink wins over writability.** A symlinked plist is reported as symlinked only: the link's own permissions
   are irrelevant, and its fix (stop syncing it) differs from the ownership fix.
 - **Reported separately.** `.broken` carries a symlinked list and an unwritable list, so the dialog gives the

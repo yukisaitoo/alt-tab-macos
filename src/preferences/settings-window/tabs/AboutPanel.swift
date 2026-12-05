@@ -5,7 +5,6 @@ import Cocoa
 /// `SecondaryWindows.canBecomeKey`, so it could take key focus if left open while the switcher hides.
 enum AboutPanel {
     private(set) static var window: NSWindow?
-    private static var closeObserver: NSObjectProtocol?
 
     /// `.version` is blanked: both version keys hold the same number, which would read "11.10.2 (11.10.2)".
     /// Found as the window the first call creates, not as the key window: opened from the menubar, AltTab
@@ -20,7 +19,7 @@ enum AboutPanel {
 
     /// The panel is AppKit's, so AltTab hides itself from its close notification, as its own windows do in `close()`.
     private static func observeClose(_ panel: NSWindow) {
-        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
+        _ = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
             panel.hideAppIfLastWindowIsClosed()
         }
     }

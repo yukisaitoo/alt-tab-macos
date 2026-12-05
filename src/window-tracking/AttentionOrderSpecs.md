@@ -1,7 +1,7 @@
 # What may move the window order — Specs
 
 One engine decides which window the user is looking at: `AttentionModel`, fed by `AttentionDriver`, driven by
-`AttentionEngine`. There is no second engine, no mode, and no runtime switch.
+`AttentionEngine`.
 
 The order is where the rule is enforced, but it binds every statement AltTab makes about where the user is:
 the drawn list, which tile is preselected, what a tile says. Reading it as "the stored order only" is what
@@ -22,7 +22,8 @@ lets AltTab's own request back in through some other surface.
                                                                      │
                                             WindowEventReducer.applyFocusAndBump ─→ the order
 
-    WindowServer destroy / confirmed-dead ─→ windowInvalidated ─→ erase matching cached fact only
+    WindowServer destroy / confirmed-dead, or an activation whose cached
+    wid has no tracked representative ─→ windowInvalidated ─→ erase matching cached fact only
 
 - **`AttentionModel`** is the pure kernel and holds the two levels (`AttentionModelSpecs.md`).
 - **`AttentionDriver`** translates the reducer's vocabulary into the model's, and allocates arrival

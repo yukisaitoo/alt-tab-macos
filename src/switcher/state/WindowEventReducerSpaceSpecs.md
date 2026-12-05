@@ -7,9 +7,8 @@ the 1329/1401 burst) and `spaceChangeSettled` (its trailing edge, 250ms later), 
 applied. Specs + Tests without a same-named kernel, like `WindowEventReducerPhantom`: the subject is which
 effects each branch emits, not a pure function of its own.
 
-Driven through `WindowEventReducer.reduce` directly. The replay harness cannot judge this — it records both
-branches' requests into the same `pendingRequests` bucket and swallows `.refreshUi` entirely as display-side,
-so a scenario replay sees no difference between the two.
+Driven through `WindowEventReducer.reduce` directly: the subject is the exact effect list each branch returns,
+which a direct call asserts with exact equality.
 
 ## The split (#5864)
 
@@ -82,8 +81,24 @@ Both have live counterparts: an abandoned swipe, and three overlapping swipes.
 ## Whole topology snapshots apply in issue order
 
 Space queries run on a concurrent lane. Each receives a `QueryIssueOrder` token before leaving main, and only
-the newest issued answer may replace `Spaces` topology. A response cannot become newer merely by reaching main
+the newest issued answer may replace `Spaces` topology (the token's own tests are in
+`window-tracking/TrackingTypesTests.swift`). A response cannot become newer merely by reaching main
 last. Every reactive topology read advances the fence, including the leading edge of a later Space transition.
+
+Known gap: the fence covers the whole `.spacesSynced` answer, not only its topology, so a topology-only read
+issued while `Applications.syncSpacesState` is in flight drops that sync's per-window map too. The transition
+paths re-run the sync on their trailing edge, within ~250ms; a screen-parameter change schedules no sync, so
+windows keep their previous Space ids until the next summon or Space switch. Delivering the map anyway is not
+a fix: syncs run on a concurrent lane, so an older map could land after a newer one.
+
+## `Spaces.currentSpaceId` follows `NSScreen.main`
+
+`currentSpaceId` is the current Space of the display `NSScreen.main` names. Per the AppKit behaviour noted at
+`Screens.active()` (not measured here), that is the primary display while a fullscreen app is active on another
+display, so with two displays it can name the primary display's Space while the user is in a fullscreen Space
+on the secondary. Its readers carry that gap: `Window.init`'s default Space (corrected when discovery or
+`syncSpacesState` lands), the focus path's origin Space for the cross-Space repair, and the app-only fallback of
+the shortcut-exception fullscreen check. A reader that needs what is on screen uses `visibleSpaces`.
 
 ## A window admitted on attention learns its Space when its discovery lands
 

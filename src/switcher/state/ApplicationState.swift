@@ -1,9 +1,10 @@
 import Foundation
 
 /// The canonical, test-constructible data record of an `Application`. Plain value type, no OS handles
-/// — held as a stored `var state: ApplicationState` on the live `Application` class (mutated in place
-/// when KVO / AX notifications fire), and constructed directly in tests. The switcher's logic kernels
-/// take `ApplicationState` instead of `Application`, so they're hostless / AppKit-free.
+/// — held as a stored `var state: ApplicationState` on the live `Application` class, and constructed
+/// directly in tests. `pid`, `bundleIdentifier` and `localizedName` are snapshots taken at creation;
+/// `isHidden` follows the NSWorkspace hide/unhide notifications (`WindowServerEvents`). The switcher's
+/// logic kernels take `ApplicationState` instead of `Application`, so they're hostless / AppKit-free.
 struct ApplicationState: Equatable {
     var pid: pid_t
     var bundleIdentifier: String?
@@ -32,9 +33,8 @@ enum ApplicationAdmissionResolver {
     /// The process that draws the desktop chrome on macOS 13+: the wallpaper, the Stage Manager strip and
     /// the Mission Control overlays. It owns no window a user can switch to, so nothing about it is worth
     /// an accessibility observer or an acquisition scan, and a click on its surfaces (the desktop) names no
-    /// window. It answers accessibility with nothing, so without this rule every inventory pass spent three
-    /// 250ms brute-force scans on its wallpaper surface alone, whose size passes the physical gate and whose
-    /// level does not reject it (`WindowAdmissionResolver.shouldAcquireSemantics`).
+    /// window. It answers accessibility with nothing, so without this rule an inventory pass that sends its
+    /// wallpaper surface to acquisition spends three 250ms brute-force scans on it alone.
     static let windowManagerBundleId = "com.apple.WindowManager"
 
     static func accepts(isXpc: Bool, isZombie: Bool, isKnownUserFacingException: Bool,

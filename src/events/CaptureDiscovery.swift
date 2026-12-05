@@ -59,3 +59,63 @@ struct CaptureDiscovery<Value> {
         return drained
     }
 }
+
+/// **Wids a completed discovery covered but didn't list**, so each refresh that includes one doesn't start a
+/// new full discovery for it (an app can mark a window not shareable, and SCShareableContent then never lists
+/// it). Remembered for `retryNs`, never for good: a window can be listed later. Caller holds the discovery lock.
+struct UnlistedWindows {
+    let retryNs: UInt64
+    private var retryAt = [UInt32: UInt64]()
+
+    init(retryNs: UInt64) {
+        self.retryNs = retryNs
+    }
+
+    /// Also drops every expired entry, which bounds the table to the misses of the last `retryNs`.
+    mutating func note(_ wids: [UInt32], nowNs: UInt64) {
+        retryAt = retryAt.filter { $0.value > nowNs }
+        for wid in wids { retryAt[wid] = nowNs + retryNs }
+    }
+
+    func contains(_ wid: UInt32, nowNs: UInt64) -> Bool {
+        (retryAt[wid] ?? 0) > nowNs
+    }
+}
+
+/// **The capture requests the quit drain waits for** (`ActiveWindowCaptures.outstandingCount`, #5106): every request sent
+/// and not answered, and one the watchdog gave up on only until `abandonedCountsForNs` after it did. A late
+/// answer to an abandoned request can still come, and a quit then is what #5106 is about; one that never comes
+/// would otherwise make every later quit wait out the whole drain. Caller holds the gate's lock.
+struct OutstandingCaptures {
+    let abandonedCountsForNs: UInt64
+    private var lastId: UInt64 = 0
+    private var live = Set<UInt64>()
+    private var abandonedAt = [UInt64: UInt64]()
+
+    init(abandonedCountsForNs: UInt64) {
+        self.abandonedCountsForNs = abandonedCountsForNs
+    }
+
+    mutating func sent() -> UInt64 {
+        lastId += 1
+        live.insert(lastId)
+        return lastId
+    }
+
+    /// Also drops the abandoned requests that no longer count, which bounds the table.
+    mutating func abandon(_ id: UInt64, nowNs: UInt64) {
+        guard live.remove(id) != nil else { return }
+        abandonedAt = abandonedAt.filter { $0.value + abandonedCountsForNs > nowNs }
+        abandonedAt[id] = nowNs
+    }
+
+    /// Safe to call more than once, and after `abandon`.
+    mutating func answered(_ id: UInt64) {
+        live.remove(id)
+        abandonedAt[id] = nil
+    }
+
+    func count(nowNs: UInt64) -> Int {
+        live.count + abandonedAt.values.filter { $0 + abandonedCountsForNs > nowNs }.count
+    }
+}

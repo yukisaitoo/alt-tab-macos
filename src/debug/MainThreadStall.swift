@@ -1,7 +1,7 @@
 import Foundation
 
-/// Names the main-thread step that stalled. #5981 was a 3.0s freeze that had to be inferred from the gap
-/// between two log timestamps, because nothing recorded which step ate it.
+/// Names the main-thread step that stalled, so a freeze in a log points at a function instead of at the gap
+/// between two timestamps.
 ///
 /// `step()` at the top of a main-thread function closes the previous step and opens this one. A step is
 /// only ever reported if it ran longer than `thresholdInMs`, so a healthy pass costs one clock read and
@@ -13,7 +13,8 @@ import Foundation
 /// returns is therefore attributed to the callee. Close enough to name a culprit, and it keeps the call
 /// site to one line.
 enum MainThreadStall {
-    /// One frame at 60Hz. Under it the step cannot have been seen, so it is not worth a line.
+    /// Noise floor: one frame at 60Hz. Shorter steps are not reported, though on a 120Hz display they can
+    /// already cost a frame.
     static let thresholdInMs = 16.0
     private static var openFile: String?
     private static var openFunction = ""
