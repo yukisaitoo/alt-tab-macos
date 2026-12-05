@@ -14,14 +14,13 @@ final class ExceptionEntryTests: XCTestCase {
         XCTAssertTrue(try decode(#"{"bundleIdentifier":"com.a","hide":"0","ignore":"0","hideDockPreview":true}"#).hideDockPreview)
     }
 
-    func testASingleTitlePatternReadsAsAList() throws {
-        XCTAssertEqual(try decode(#"{"bundleIdentifier":"com.a","hide":"3","ignore":"0","windowTitleContains":"Debug"}"#).windowTitleContains,
-                       ["Debug"])
+    func testARetiredHideValueReadsAsDontHideAndKeepsTheOtherRules() throws {
+        let e = try decode(#"{"bundleIdentifier":"com.a","hide":"3","ignore":"2","windowTitleContains":["Debug"],"hideDockPreview":true}"#)
+        XCTAssertEqual(e, ExceptionEntry(bundleIdentifier: "com.a", hide: .none, ignore: .whenFullscreen, hideDockPreview: true))
     }
 
     func testAnEntrySurvivesASaveAndRead() throws {
-        let e = ExceptionEntry(bundleIdentifier: "com.a", hide: .windowTitleContains, ignore: .whenFullscreen,
-                               windowTitleContains: ["x", "y"], hideDockPreview: true)
+        let e = ExceptionEntry(bundleIdentifier: "com.a", hide: .always, ignore: .whenFullscreen, hideDockPreview: true)
         XCTAssertEqual(try JSONDecoder().decode(ExceptionEntry.self, from: JSONEncoder().encode(e)), e)
     }
 }

@@ -5,7 +5,6 @@ enum ExceptionHidePreference: String, Codable, CaseIterable {
     case none = "0"
     case always = "1"
     case whenNoOpenWindow = "2"
-    case windowTitleContains = "3"
 }
 
 enum ExceptionIgnorePreference: String, Codable, CaseIterable {

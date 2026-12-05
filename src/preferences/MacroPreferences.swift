@@ -151,19 +151,18 @@ enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
     }
 }
 
-/// Stored by raw value in the exceptions JSON, so the raw values must not change.
+/// Stored by raw value in the exceptions JSON, so the raw values must not change. `"3"` is retired: older saves
+/// still hold it (read as `.none` by `ExceptionEntry`), so a new case must not reuse it.
 enum ExceptionHidePreference: String, CaseIterable, MacroPreference, Codable {
     case none = "0"
     case always = "1"
     case whenNoOpenWindow = "2"
-    case windowTitleContains = "3"
 
     var localizedString: LocalizedString {
         switch self {
             case .none: return NSLocalizedString("Don't hide", comment: "")
             case .always: return NSLocalizedString("Always", comment: "")
             case .whenNoOpenWindow: return NSLocalizedString("When no open window", comment: "")
-            case .windowTitleContains: return NSLocalizedString("Window title contains", comment: "")
         }
     }
 }

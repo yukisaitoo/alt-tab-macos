@@ -21,8 +21,7 @@ enum WindowFilterResolver {
                            exceptions: [ExceptionEntry] = [],
                            isOnPreferredScreen: @autoclosure () -> Bool) -> Bool {
         !s.isPhantom &&
-            // Asking for the active app overrides the Exceptions list's blanket hide rules (#5810); see
-            // `ExceptionMatcher.hidesWindow`.
+            // Asking for the active app overrides the Exceptions list's hide rules; see `ExceptionMatcher.hidesWindow`.
             !ExceptionMatcher.hidesWindow(s, app, exceptions: exceptions,
                 activeAppOverride: onlyFrontmostApp && frontmostPid == app.pid) &&
             !(onlyFrontmostApp && frontmostPid != app.pid) &&

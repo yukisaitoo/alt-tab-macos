@@ -16,11 +16,11 @@ All share a **bundle-id gate**: an exception applies to an app iff it *covers* t
 ## Behavior & edge cases
 
 - **Hide rules**: `.none` never hides; `.always` always hides; `.whenNoOpenWindow` hides only the
-  windowless placeholder row; `.windowTitleContains` hides when any non-empty pattern is a substring of
-  the window title (nil / empty / empty-string patterns never match).
-- **Active-app override (#5810)**: when `activeAppOverride` is set (filter is "Active app" and this is
-  the active app), the blanket `.always` / `.whenNoOpenWindow` rules are ignored — the shortcut intent
-  beats the Exceptions list. The narrower `.windowTitleContains` still fires (it hides only some windows).
+  windowless placeholder row.
+- **Retired hide value**: the old window-title rule's saved value `"3"` reads as `.none`, and the entry
+  keeps its other rules. Any other unknown hide value makes the entry unreadable, so it is skipped.
+- **Active-app override**: when `activeAppOverride` is set (filter is "Active app" and this is the active
+  app), no hide rule applies: the shortcut intent beats the Exceptions list.
 - **Ignore rules**: `.always` disables shortcuts whenever the app is frontmost; `.whenFullscreen` only
   while the app is in a fullscreen context (see Fullscreen context below); `.none` never.
 - **Bundle-id gate**: an entry covers the bundle id equal to it and every id under it at a component boundary:

@@ -1,10 +1,8 @@
 import XCTest
 
 final class ExceptionRowSummaryTests: XCTestCase {
-    private func summary(_ hide: ExceptionHidePreference, _ ignore: ExceptionIgnorePreference, titles: [String]? = nil,
-                         dock: Bool = false) -> String {
-        ExceptionRowSummary.text(ExceptionEntry(bundleIdentifier: "com.foo", hide: hide, ignore: ignore, windowTitleContains: titles,
-                                                hideDockPreview: dock),
+    private func summary(_ hide: ExceptionHidePreference, _ ignore: ExceptionIgnorePreference, dock: Bool = false) -> String {
+        ExceptionRowSummary.text(ExceptionEntry(bundleIdentifier: "com.foo", hide: hide, ignore: ignore, hideDockPreview: dock),
                                  hide: "Hide", ignore: "Ignore", dockPreview: "Dock")
     }
 
@@ -21,12 +19,6 @@ final class ExceptionRowSummaryTests: XCTestCase {
 
     func testNoRuleGivesAnEmptySummary() {
         XCTAssertEqual(summary(.none, .none), "")
-    }
-
-    func testATitleRuleWithoutANonEmptyPatternIsLeftOut() {
-        XCTAssertEqual(summary(.windowTitleContains, .none, titles: nil), "")
-        XCTAssertEqual(summary(.windowTitleContains, .whenFullscreen, titles: [""]), "Ignore")
-        XCTAssertEqual(summary(.windowTitleContains, .none, titles: ["Debug"]), "Hide")
     }
 }
 

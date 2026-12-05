@@ -10,8 +10,8 @@ import XCTest
 final class ExceptionMatcherTests: XCTestCase {
 
     private func entry(_ bundle: String, hide: ExceptionHidePreference = .none,
-                       ignore: ExceptionIgnorePreference = .none, titles: [String]? = nil, dock: Bool = false) -> ExceptionEntry {
-        ExceptionEntry(bundleIdentifier: bundle, hide: hide, ignore: ignore, windowTitleContains: titles, hideDockPreview: dock)
+                       ignore: ExceptionIgnorePreference = .none, dock: Bool = false) -> ExceptionEntry {
+        ExceptionEntry(bundleIdentifier: bundle, hide: hide, ignore: ignore, hideDockPreview: dock)
     }
 
     private func ws(title: String = "", isWindowlessApp: Bool = false) -> WindowState {
@@ -37,35 +37,6 @@ final class ExceptionMatcherTests: XCTestCase {
     func testHideWhenNoOpenWindowMatchesWindowlessOnly() {
         XCTAssertTrue(ExceptionMatcher.hideMatches(entry("x", hide: .whenNoOpenWindow), ws(isWindowlessApp: true)))
         XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .whenNoOpenWindow), ws(isWindowlessApp: false)))
-    }
-
-    func testHideWindowTitleContainsMatchesSubstring() {
-        XCTAssertTrue(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: ["Inspector"]),
-                                                   ws(title: "Web Inspector")))
-    }
-
-    func testHideWindowTitleContainsNoMatch() {
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: ["Inspector"]),
-                                                    ws(title: "Main Window")))
-    }
-
-    func testHideWindowTitleContainsNilOrEmptyPatternsNeverMatch() {
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: nil), ws(title: "Main")))
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: []), ws(title: "Main")))
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: [""]), ws(title: "Main")))
-    }
-
-    func testHideAlwaysIgnoredWithActiveAppOverride() {
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .always), ws(title: "t"), activeAppOverride: true))
-    }
-
-    func testHideWhenNoOpenWindowIgnoredWithActiveAppOverride() {
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .whenNoOpenWindow), ws(isWindowlessApp: true), activeAppOverride: true))
-    }
-
-    func testHideWindowTitleContainsStillFiresWithActiveAppOverride() {
-        XCTAssertTrue(ExceptionMatcher.hideMatches(entry("x", hide: .windowTitleContains, titles: ["Inspector"]),
-                                                   ws(title: "Web Inspector"), activeAppOverride: true))
     }
 
     // MARK: - B. hidesWindow (bundle-id prefix gate + hide rule)
@@ -105,10 +76,9 @@ final class ExceptionMatcherTests: XCTestCase {
                                                     exceptions: [entry("com.foo", hide: .always)], activeAppOverride: true))
     }
 
-    func testActiveAppOverrideStillHidesByWindowTitle() {
-        XCTAssertTrue(ExceptionMatcher.hidesWindow(ws(title: "Web Inspector"), appState(bundleId: "com.foo.bar"),
-                                                   exceptions: [entry("com.foo", hide: .windowTitleContains, titles: ["Inspector"])],
-                                                   activeAppOverride: true))
+    func testActiveAppOverrideIgnoresWhenNoOpenWindowHide() {
+        XCTAssertFalse(ExceptionMatcher.hidesWindow(ws(isWindowlessApp: true), appState(bundleId: "com.foo"),
+                                                    exceptions: [entry("com.foo", hide: .whenNoOpenWindow)], activeAppOverride: true))
     }
 
     // MARK: - C. disablesShortcuts (bundle-id prefix gate + ignore rule)

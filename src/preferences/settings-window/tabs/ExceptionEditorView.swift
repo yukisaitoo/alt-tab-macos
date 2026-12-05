@@ -1,7 +1,7 @@
 import Cocoa
 
 class ExceptionEditorView: NSView {
-    private var entry: ExceptionEntry = ExceptionEntry(bundleIdentifier: "", hide: .none, ignore: .none, windowTitleContains: nil)
+    private var entry: ExceptionEntry = ExceptionEntry(bundleIdentifier: "", hide: .none, ignore: .none)
     private var onChange: ((ExceptionEntry) -> Void)?
     /// The Bundle ID field's finished edit goes to the list, which checks it against the other entries and answers
     /// with `revertBundleId`, `acceptBundleId` or a new selection.
@@ -14,8 +14,6 @@ class ExceptionEditorView: NSView {
     private let hideDropdown = PopupButtonLikeSystemSettings()
     private let ignoreDropdown = PopupButtonLikeSystemSettings()
     private let dockPreviewSwitch = NSSwitch()
-    private lazy var patternsRow = makePatternsRow()
-    private let patternsListStack = NSStackView()
 
     init() {
         super.init(frame: .zero)
@@ -83,14 +81,10 @@ class ExceptionEditorView: NSView {
         rows.translatesAutoresizingMaskIntoConstraints = false
         let bundleRow = makeBundleIdRow()
         let hideRow = makeHideRow()
-        let patternsRow = self.patternsRow
         let ignoreRow = makeIgnoreRow()
         let dockPreviewRow = makeDockPreviewRow()
         addToGroup(rows, view: bundleRow, addSeparator: false)
         addToGroup(rows, view: hideRow, addSeparator: true)
-        rows.addArrangedSubview(patternsRow)
-        patternsRow.leadingAnchor.constraint(equalTo: rows.leadingAnchor).isActive = true
-        patternsRow.trailingAnchor.constraint(equalTo: rows.trailingAnchor).isActive = true
         addToGroup(rows, view: ignoreRow, addSeparator: true)
         addToGroup(rows, view: dockPreviewRow, addSeparator: true)
         // The card is a background sibling (not the rows' container) so the stack drives its size.
@@ -170,64 +164,6 @@ class ExceptionEditorView: NSView {
         return makeRow(label: label, control: dockPreviewSwitch)
     }
 
-    private func makePatternsRow() -> NSStackView {
-        patternsListStack.orientation = .vertical
-        patternsListStack.alignment = .leading
-        patternsListStack.spacing = 4
-        patternsListStack.translatesAutoresizingMaskIntoConstraints = false
-        let addButton = NSButton(title: NSLocalizedString("Add a pattern", comment: ""), target: self, action: #selector(addPatternTapped))
-        addButton.bezelStyle = .recessed
-        addButton.translatesAutoresizingMaskIntoConstraints = false
-        addButton.image = NSImage.fromSymbol(.plus, pointSize: 11)
-        addButton.imagePosition = .imageLeading
-        let column = NSStackView(views: [patternsListStack, addButton])
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 8
-        column.translatesAutoresizingMaskIntoConstraints = false
-        // Indent under "Hide windows" to signify the hierarchy.
-        column.edgeInsets = NSEdgeInsets(top: 4, left: TableGroupView.padding + 24, bottom: 12, right: TableGroupView.padding)
-        return column
-    }
-
-    private func rebuildPatternsList() {
-        patternsListStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let initial = entry.windowTitleContains ?? []
-        if initial.isEmpty {
-            patternsListStack.addArrangedSubview(makePatternFieldRow(initial: ""))
-        } else {
-            for p in initial {
-                patternsListStack.addArrangedSubview(makePatternFieldRow(initial: p))
-            }
-        }
-    }
-
-    private func makePatternFieldRow(initial: String) -> NSStackView {
-        let field = NSTextField(string: initial)
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.placeholderString = NSLocalizedString("e.g. Debug", comment: "")
-        field.delegate = self
-        field.usesSingleLineMode = true
-        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
-        let removeButton = NSButton()
-        removeButton.translatesAutoresizingMaskIntoConstraints = false
-        removeButton.bezelStyle = .circular
-        removeButton.isBordered = false
-        removeButton.image = NSImage.fromSymbol(.minusCircleFill, pointSize: 14)
-        removeButton.contentTintColor = .tertiaryLabelColor
-        removeButton.imagePosition = .imageOnly
-        removeButton.target = self
-        removeButton.action = #selector(removePatternTapped(_:))
-        removeButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
-        removeButton.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        let row = NSStackView(views: [field, removeButton])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 6
-        row.translatesAutoresizingMaskIntoConstraints = false
-        return row
-    }
-
     private func makeRow(label: NSTextField, control: NSView, controlMinWidth: CGFloat = 0) -> NSView {
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
@@ -265,8 +201,6 @@ class ExceptionEditorView: NSView {
         hideDropdown.selectItem(at: entry.hide.index)
         ignoreDropdown.selectItem(at: entry.ignore.index)
         dockPreviewSwitch.state = entry.hideDockPreview ? .on : .off
-        rebuildPatternsList()
-        updatePatternsVisibility()
     }
 
     /// The app's name and icon from `ExceptionsTab`'s cache, or the bundle ID and the generic icon until it resolves
@@ -294,7 +228,6 @@ class ExceptionEditorView: NSView {
 
     @objc private func hideChanged(_ sender: NSPopUpButton) {
         entry.hide = ExceptionHidePreference.allCases[sender.indexOfSelectedItem]
-        updatePatternsVisibility()
         emitChange()
     }
 
@@ -308,63 +241,8 @@ class ExceptionEditorView: NSView {
         emitChange()
     }
 
-    @objc private func addPatternTapped() {
-        let row = makePatternFieldRow(initial: "")
-        patternsListStack.addArrangedSubview(row)
-        if let field = row.arrangedSubviews.first as? NSTextField {
-            field.window?.makeFirstResponder(field)
-        }
-        commitPatterns()
-    }
-
-    @objc private func removePatternTapped(_ sender: NSButton) {
-        // the button sits in its row (`makePatternFieldRow`), an arranged subview of `patternsListStack`
-        sender.superview?.removeFromSuperview()
-        if patternsListStack.arrangedSubviews.isEmpty {
-            patternsListStack.addArrangedSubview(makePatternFieldRow(initial: ""))
-        }
-        commitPatterns()
-    }
-
-    private func commitPatterns() {
-        let patterns = patternsListStack.arrangedSubviews.compactMap { row -> String? in
-            guard let stack = row as? NSStackView, let field = stack.arrangedSubviews.first as? NSTextField else { return nil }
-            let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty ? nil : value
-        }
-        let newPatterns = patterns.isEmpty ? nil : patterns
-        // leaving a field, or adding an empty row, changes nothing worth saving
-        guard newPatterns != entry.windowTitleContains else { return }
-        entry.windowTitleContains = newPatterns
-        emitChange()
-    }
-
-    private func updatePatternsVisibility() {
-        let show = entry.hide == .windowTitleContains
-        patternsRow.isHidden = !show
-    }
-
     private func emitChange() {
         onChange?(entry)
     }
 }
 
-extension ExceptionEditorView: NSTextFieldDelegate {
-    func controlTextDidEndEditing(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField else { return }
-        // Only pattern fields have this delegate. The walk up to `patternsListStack` skips one that
-        // `rebuildPatternsList` has already removed.
-        if isPatternField(field) {
-            commitPatterns()
-        }
-    }
-
-    private func isPatternField(_ field: NSTextField) -> Bool {
-        var view: NSView? = field
-        while let v = view {
-            if v === patternsListStack { return true }
-            view = v.superview
-        }
-        return false
-    }
-}
