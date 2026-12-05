@@ -10,14 +10,18 @@ the per-app window panel in `src/app-windows-panel/`), Settings trimmed to what 
 
 Check `git status` and `git log -1` first: the owner commits, sometimes with an earlier suggested message.
 
-The full-review follow-up and the cleanup round are committed (`6fe90836`). **Uncommitted (2026-12-03):** fresh previews on summon,
-suggested message "Open the switcher and Dock previews on fresh screenshots". Captures go in tile order (front
-window first, `CaptureOrder`); Cmd+Tab orders the switcher front and key at alpha 0 and `TilesPanel.reveal()` shows
-it once the front window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). A crossfade for later captures was
-tried and rejected by the owner (2026-12-04): new captures just replace the image. The Dock panel does the same: ordered front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in
-once its shown windows' captures land, at most 100ms (`AppWindowsPanel.fadeInAfterCaptures`). Rules in `WindowCaptureEventsSpecs.md` "Summon". The debug log line
-`show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went. Build, 1,055 tests, Release
-compile, Opus review (its ⌘W-during-the-wait finding fixed by taking key focus at the press), installed.
+**Fresh previews on summon** (committed in `5846313a`): captures go in tile order (front window first,
+`CaptureOrder`); Cmd+Tab orders the switcher front and key at alpha 0 and `TilesPanel.reveal()` shows it once the
+front window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). The Dock panel does the same: ordered
+front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in once its shown windows' captures land, at most
+100ms (`AppWindowsPanel.fadeInAfterCaptures`). A crossfade for later captures was tried and rejected by the owner
+(2026-12-04): new captures just replace the image. Rules in `WindowCaptureEventsSpecs.md` "Summon"; the debug log
+line `show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went.
+
+**Uncommitted (2026-12-05):** Dock previews hug portrait windows (a FaceTime call left empty space beside its
+thumbnail). The 240pt minimum panel width and its centring are gone; the minimum tile width is the title row's
+buttons and icon (86pt), so a narrow window's title truncates. Suggested message: "Fit Dock previews to portrait
+windows like FaceTime calls". Build and 1,191 tests pass, installed; not checked on screen.
 
 **Not verified on screen (saved for one owner check at the end; the owner prefers not to test until then):** the
 real keys; clicking a switcher tile and its window buttons (gray at rest, coloured on the selected or hovered tile);

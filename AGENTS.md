@@ -8,20 +8,14 @@
 - Favor low latency and responsiveness. Reuse objects, avoid wasting memory or I/O. Use observer APIs; don't poll.
 
 # Main-thread IPC
-Ordinary AppKit calls can be a synchronous XPC round trip: `searchField.stringValue = ""` froze a user's main thread for 3.0s (#5981) by resigning first responder. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process. Evidence and audited call sites: `src/main-thread-ipc.md`.
+Ordinary AppKit calls can be a synchronous XPC round trip: `searchField.stringValue = ""` froze a user's main thread for 3.0s by resigning first responder. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process. Evidence and audited call sites: `src/main-thread-ipc.md`.
 - `NSResponder`/`NSCell` subclasses and `NSTextInputContext` are main-thread-only (AppKit asserts it), so the levers are ordering and deferral, not the off-main schedulers. `NSWorkspace` and `NSRunningApplication` are documented thread-safe and may run off-main; don't move them back.
 - On the latency-critical paths (summoning, a keystroke while cycling, dismissal with focus), put the visible work first and the bookkeeping after it.
 - A CoreAnimation transaction commits when the runloop turn ends, so `alphaValue`/`orderOut` don't reach the screen before that. Defer anything that can stall with `DispatchQueue.main.async` and re-check the state in the block.
 - `MainThreadStall.step()` at the top of a main-thread function names it in the log when it runs long. Measure with it rather than guessing.
 
 # Comments
-A wrong comment costs several times more than a missing one, for humans and agents alike. So write for low drift, not for low line count. A correct, non-obvious comment can be as long as it needs to be.
-- Comment what the code cannot show: OS/API behaviour (macOS, CGS, SkyLight, AppKit), measured timings, private-API notes, invariants, and why a guard that looks removable isn't. Prefer measured evidence over recollection.
-- Don't comment what the code already says. Don't narrate history: no "this used to be X", no reverted approaches, no commentary on earlier comments. If a past bug is the reason a constraint exists, name the test that pins it instead.
-- State each rule once, at the widest scope it applies to. Restating it further down is what makes two copies drift apart.
-- One intent per comment, and keep it short. Split a paragraph that mixes a rule, its history, and an aside.
-- When you change code, re-read the comments around it. Updating them is part of the change, not a follow-up.
-- Run `/rework-comments` to audit or rework comments across a file, a folder, or all of `src/`.
+The general rules are in the user-level instructions. In this repo, the outside-world facts worth a comment are macOS, CGS, SkyLight and AppKit behaviour; prefer measured evidence over recollection.
 
 # Workflow
 - After a change, run `bash ai/build.sh` (the app) and `bash ai/test.sh` (unit tests). Run both: the `unit-tests` target has its own source list and never builds the app target.

@@ -27,8 +27,16 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
 
     // MARK: - B. Tile width
 
-    func testNarrowThumbnailGetsTheMinimumTileWidth() {
-        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 90), AppWindowsPanelLayout.minTileWidth + 2 * AppWindowsPanelLayout.tileInset)
+    func testVeryNarrowThumbnailGetsTheMinimumTileWidth() {
+        XCTAssertEqual(AppWindowsPanelLayout.minTileWidth, 86)
+        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 50), AppWindowsPanelLayout.minTileWidth + 2 * AppWindowsPanelLayout.tileInset)
+    }
+
+    /// A FaceTime call's window is portrait: its thumbnail is 108pt wide, and the tile only adds its insets.
+    func testPortraitThumbnailSetsTheTileWidth() {
+        let thumbnail = AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 600, height: 1000))
+        XCTAssertEqual(thumbnail.width, 108)
+        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: thumbnail.width), 108 + 2 * AppWindowsPanelLayout.tileInset)
     }
 
     func testWideThumbnailSetsTheTileWidth() {
@@ -132,15 +140,16 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
         XCTAssertEqual(grid.hiddenCount, 3)
     }
 
-    /// With room for one row, the one window kept (292pt) and the label (172pt) share it only in 8 + 292 + 8 + 172 + 8
-    /// = 488pt of grid: 80% of a 610pt screen. Below that the label takes a second row.
+    /// With room for one row, the one window kept (292pt) and the label (98pt) share it only in 8 + 292 + 8 + 98 + 8
+    /// = 414pt of grid: 80% of a 517.5pt screen. Below that the label takes a second row.
     func testNarrowScreenWithRoomForOneRowPutsTheLabelOnASecondRow() {
-        let narrow = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 487, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(AppWindowsPanelLayout.overflowTileWidth, 98)
+        let narrow = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 413, heightMax: heightFor(rows: 1))
         XCTAssertEqual(narrow.layout.rows, [[0], [1]])
         XCTAssertEqual(narrow.shownCount, 1)
         XCTAssertEqual(narrow.hiddenCount, 1)
         XCTAssertEqual(narrow.layout.maxY, heightFor(rows: 2))
-        let wide = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 610 * AppWindowsPanelLayout.maxWidthRatio, heightMax: heightFor(rows: 1))
+        let wide = AppWindowsPanelLayout.grid(widths: [292, 292], widthMax: 518 * AppWindowsPanelLayout.maxWidthRatio, heightMax: heightFor(rows: 1))
         XCTAssertEqual(wide.layout.rows, [[0, 1]])
     }
 
@@ -177,16 +186,11 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(origin.y + grid.layout.maxY, visible.maxY)
     }
 
-    /// One portrait window: its 172pt tile ends at 188pt, so the 240pt panel puts it 26pt in from each side.
-    func testAGridNarrowerThanThePanelIsCentered() {
-        let grid = AppWindowsPanelLayout.grid(widths: [172], widthMax: gridWidth, heightMax: heightFor(rows: 1))
-        XCTAssertEqual(grid.layout.maxX, AppWindowsPanelLayout.minPanelWidth)
-        XCTAssertEqual(grid.layout.origins, [CGPoint(x: 34, y: 8)])
-    }
-
-    func testAGridAtLeastAsWideAsThePanelIsNotMoved() {
-        let grid = AppWindowsPanelLayout.grid(widths: [tile, 172], widthMax: gridWidth, heightMax: heightFor(rows: 1))
-        XCTAssertEqual(grid.layout.origins, [CGPoint(x: 8, y: 8), CGPoint(x: 8 + tile + 8, y: 8)])
+    /// One portrait window: the panel is its 120pt tile plus the grid padding, with no margin beside it.
+    func testOnePortraitWindowPanelHugsItsTile() {
+        let grid = AppWindowsPanelLayout.grid(widths: [120], widthMax: gridWidth, heightMax: heightFor(rows: 1))
+        XCTAssertEqual(grid.layout.maxX, 8 + 120 + 8)
+        XCTAssertEqual(grid.layout.origins, [CGPoint(x: 8, y: 8)])
     }
 
     func testSideDocksAndCenteredUseTheWholeHeight() {
