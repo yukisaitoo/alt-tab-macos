@@ -16,6 +16,7 @@ class Applications {
     static let dockBadgeThrottler = Throttler(delayInMs: 1000)
     // ≤1 thumbnail capture per window per 200ms
     static let screenshotThrottler = ThrottlerWithKey(delayInMs: 200)
+    static func screenshotThrottleKey(_ wid: CGWindowID) -> String { "capture-wid-\(wid)" }
     /// Wids the OS confirmed closed while CGS still lists them: by the liveness probe's second opinion
     /// (`confirmAbsentFromApp`) or by the AX-end reconciliation (`commitAxElementEnd`).
     /// CGS keeps a closed wid in its all-Space list for seconds, and some apps (Slack) keep handing back a

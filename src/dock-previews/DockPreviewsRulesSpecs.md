@@ -44,8 +44,11 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
 
 ### Settings and lifecycle
 - General → Dock previews: an on/off switch (on by default) and which Spaces' windows to list.
-- The list is subscribed when the Dock is discovered (also after a Dock restart) and checked every 5s while
-  previews are on; a rebuilt list (display or Dock-setting changes, wake) is subscribed again.
+- The list is subscribed when the Dock is discovered (also after a Dock restart). While previews are on it is
+  re-checked on every app activation, and on Dock launch, wake and screen change both at once and 3s later
+  (the Dock may still be building its list), never on a repeating timer; a rebuilt list (display or
+  Dock-setting changes, wake) is subscribed again. A Dock-setting change is picked up at the next activation,
+  usually leaving System Settings.
 
 ## Checking
 

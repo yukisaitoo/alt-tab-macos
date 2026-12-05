@@ -423,8 +423,6 @@ class App: ExceptionGuardApplication {
         // With the other taps, not with `WindowServerEvents`: it needs Accessibility (`tapCreate` returns nil
         // without it) and the input-devices runloop, neither of which exists before this point.
         WindowAttentionEvents.observe()
-        // Needs the AX runloop `BackgroundWork.start()` created, so it cannot go with the launch-time setup.
-        AxObserverRegistry.shared.startRecoveryTicks()
         PreferencesEvents.initialize()
         #if DEBUG
         BenchmarkRunner.startIfNeeded()
@@ -477,7 +475,6 @@ extension App: NSApplicationDelegate {
         // independent of whether the user has granted AX.
         WindowServerEvents.observe()
         AXUIElement.setGlobalTimeout()
-        PreferencesPersistenceCheck.runInBackground()
         SystemPermissions.ensurePermissionsAreGranted()
     }
 

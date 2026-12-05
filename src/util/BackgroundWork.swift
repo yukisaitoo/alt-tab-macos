@@ -109,7 +109,7 @@ class BackgroundWork {
         ///
         /// A `CFRunLoopTimer` defaults to ZERO tolerance, i.e. it demands its own exact wakeup and the OS
         /// can't batch it with anything else. Nothing scheduled here is a deadline a user waits on — it is
-        /// AX retry backoff and the 30s recovery tick, all of it aimed at apps that are already not
+        /// AX retry backoff, all of it aimed at apps that are already not
         /// answering — so give it the same 10% the OS applies to `dispatch_after` on its own.
         func asyncAfter(_ seconds: Double, _ block: @escaping () -> Void) {
             let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + seconds, 0, 0, 0) { _ in

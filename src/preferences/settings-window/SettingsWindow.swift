@@ -331,7 +331,6 @@ extension SettingsWindow: NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, SettingsWindow.shared === self, !self.isVisible else { return }
             ControlsTab.cleanup()
-            GeneralTab.cleanup()
             ExceptionsTab.cleanup()
             SettingsWindow.shared = nil
         }

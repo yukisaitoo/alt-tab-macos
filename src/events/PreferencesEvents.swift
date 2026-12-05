@@ -6,7 +6,6 @@ class PreferencesEvents {
     private static let preferencesRequiringUiReset = [
         "appearanceSize",
         "showOnScreen",
-        "showTabsAsWindows",
     ]
 
     static func initialize() {

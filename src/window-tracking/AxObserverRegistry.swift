@@ -22,7 +22,6 @@ class AxObserverRegistry {
 
     private var observers = [pid_t: ObserverEntry]()
     private var health = AxObserverHealthState()
-    private var recoveryTickArmed = false
     /// The pids whose observer currently holds a live `titleChanged` subscription. `health` belongs to the
     /// AX thread, but the decision "may this window's title read be skipped" is taken on main, on the event
     /// path, so the one bit main needs is mirrored here. An app missing from it is simply read the old way,
@@ -149,7 +148,7 @@ class AxObserverRegistry {
         }
     }
 
-    /// Bounded re-probe triggers. A timer changes HEALTH only: it can start a subscription attempt, and it
+    /// Re-probe triggers. A trigger changes HEALTH only: it can start a subscription attempt, and it
     /// can never turn an ambiguous WindowServer event into focus.
     func recover(_ pid: pid_t, _ trigger: AxRecoveryTrigger) {
         onAxThread { self.recoverOnAxThread(pid, trigger) }
@@ -163,31 +162,6 @@ class AxObserverRegistry {
         subscribeAll(process)
         publishHealth(process)
     }
-
-    /// **The sparse recovery tick.** Every other trigger needs something to happen — an activation, a wake,
-    /// an unlock. An app that was wedged and quietly starts answering again causes none of them, so without a
-    /// tick it stays quarantined until the user happens to activate it. It is armed only while something
-    /// waits out a cooldown (`awaitsRecovery`): with every app healthy, nothing wakes the CPU for it.
-    func startRecoveryTicks() {
-        onAxThread { self.armRecoveryTickIfNeeded() }
-    }
-
-    /// AX thread only, like `recoveryTickArmed`.
-    private func armRecoveryTickIfNeeded() {
-        guard !recoveryTickArmed, health.awaitsRecovery else { return }
-        recoveryTickArmed = true
-        BackgroundWork.axSemanticsThread?.asyncAfter(Self.recoveryTickInterval) {
-            self.recoveryTickArmed = false
-            self.recoverAll(.recoveryTick)
-            self.onAxThread { self.armRecoveryTickIfNeeded() }
-        }
-    }
-
-    /// A BACKSTOP, not the retry driver: every cooldown schedules its own expiry (`scheduleRetry`), and this
-    /// only catches an entry whose timer was lost. Matched to the sparse cooldown, because a shorter tick
-    /// only asks a silent app more often for the same answer, and every ask is an AX call to a process that
-    /// is not listening.
-    private static let recoveryTickInterval = Double(AxObserverRetryPolicy.default.sparseCooldown) / 1_000_000_000
 
     /// Every process at once, for a system-wide event. Cheap: `.recover` refuses anything not in an expired
     /// cooldown, so a wake costs one pass over the table and a subscription attempt only where one is owed.
@@ -242,7 +216,6 @@ class AxObserverRegistry {
 
     private func scheduleObserverCreationRetry(_ process: ProcessGeneration,
                                                _ deadline: MonotonicTimestamp) {
-        armRecoveryTickIfNeeded()
         BackgroundWork.axSemanticsThread?.asyncAfter(Self.delay(until: deadline)) {
             self.startObserverCreation(process)
         }
@@ -288,7 +261,7 @@ class AxObserverRegistry {
             observerGeneration: observerGeneration, capability, error: error, at: Self.now()))
         publishHealth(process)
         // **Rescan when an app STARTS ANSWERING, not when we ask it to.** An app that is permanently silent
-        // is asked again on every sparse retry, and firing a whole-machine rescan per attempt cost 903 of
+        // is asked again on every retry, and firing a whole-machine rescan per attempt cost 903 of
         // them in 55 minutes of ordinary use — measured, with six such apps on the machine. A rescan is only
         // owed the first time a process answers (`AxProcessObserverHealth.hasAnswered`): that is the moment
         // its windows may be acquirable at last. An observer rebuild re-subscribes an app already answering.
@@ -304,7 +277,7 @@ class AxObserverRegistry {
         }
         switch decision {
         case let .retryScheduled(at): scheduleRetry(process, at)
-        case .observerRebuildRequired, .observerRebuildDeferred: rebuild(process, decision)
+        case .observerRebuildRequired, .observerRebuildDeferred, .observerReleasedUntilTrigger: rebuild(process, decision)
         default: break
         }
     }
@@ -315,7 +288,6 @@ class AxObserverRegistry {
     /// `.cooldown` refuses `beginSubscription`, so this goes through `.recover` rather than calling
     /// `subscribe` directly.
     private func scheduleRetry(_ process: ProcessGeneration, _ deadline: MonotonicTimestamp) {
-        armRecoveryTickIfNeeded()
         BackgroundWork.axSemanticsThread?.asyncAfter(Self.delay(until: deadline)) {
             guard AxObserverHealth.reduce(&self.health, .recover(process, at: Self.now())) == .recoveryStarted
             else { return }

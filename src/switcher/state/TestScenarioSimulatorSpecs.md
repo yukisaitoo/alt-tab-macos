@@ -37,7 +37,6 @@ generated event interleavings, so a race can be reproduced without a live captur
   - `groundTruthFailures(requireCompleteGroups:)` adds a third property: every tracked tab of one window is in
     ONE group. Off by default, because the tile count is satisfied either way — an ungrouped background tab is
     Space-less, therefore phantom, therefore hidden — so the count is BLIND to whether tab detection worked.
-    "Group tabs: separate window for each tab" renders that difference to the user.
 - **`TestScenarioGenerator`** — random-but-valid scenarios from a seeded LCG, plus a delta-debug shrinker.
 
 ## The testing layers
@@ -226,7 +225,7 @@ evidence if a user could have performed it.
   of the visible Space, hold the tracked, non-tabbed wid that left the same Space within
   `recentPairingWindow`. Repro: generator seed 139 shrunk, `[newWindow, openTab(0), switchTab(0, tab: 0),
   show]` with duplicate titles, under `.swapped` with the minted exclusion removed.
-- **Storms are routing-only.** `removedFromSpaceStorm` is asserted against `WsEventRouting.action(for:)` and
+- **Storms are routing-only.** `removedFromSpaceStorm` is asserted against `WsEventRouting.notification` and
   never driven through the reducer, so a Space switch or Mission Control burst — many adds and leaves on one
   Space, where handover pairing is ambiguous — is untested end to end.
 - Gestures not modeled: drag-tab-out, window close + 804-lag timing, Space moves via Mission Control,

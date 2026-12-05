@@ -1,14 +1,11 @@
 import Cocoa
 
 class GeneralTab {
-    static var menuIconShownToggle: NSSwitch?
-
     static func initTab() -> NSView {
         let startAtLogin = TableGroupView.Row(leftTitle: NSLocalizedString("Start at login", comment: ""),
             rightViews: [LabelAndControl.makeSwitch("startAtLogin")])
-        menuIconShownToggle = LabelAndControl.makeSwitch("menubarIconShown")
         let menubarIcon = TableGroupView.Row(leftTitle: NSLocalizedString("Menubar icon", comment: ""),
-            rightViews: [menuIconShownToggle!])
+            rightViews: [LabelAndControl.makeSwitch("menubarIconShown")])
         let captureWindowsInBackground = TableGroupView.Row(leftTitle: NSLocalizedString("Capture windows in the background", comment: ""),
             subTitle: NSLocalizedString("When disabled, avoids the macOS purple screen-recording indicator, and avoids flickers when playing DRM video. Thumbnails will be less up-to-date.", comment: ""),
             rightViews: [LabelAndControl.makeSwitch("captureWindowsInBackground")])
@@ -43,10 +40,6 @@ class GeneralTab {
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Debug logs", comment: ""), rightViews: [logsButton]))
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("All settings", comment: ""), rightViews: [resetButton]))
         return table
-    }
-
-    static func cleanup() {
-        menuIconShownToggle = nil
     }
 
     static func resetPreferences() {

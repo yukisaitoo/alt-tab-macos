@@ -83,12 +83,13 @@ enum AxObserverError: Equatable {
     case failure
 }
 
-/// Where a recovery attempt came from. Only logged: every trigger respects the cooldown alike.
+/// Where a recovery attempt came from. Only logged: every trigger respects the cooldown alike. These events
+/// are the only retry drivers once a cooldown reaches the sparse cap (`AxObserverRetryPolicy`): nothing
+/// wakes on a timer for an app that never answers.
 enum AxRecoveryTrigger {
     case processBecameFrontmost
     case wake
     case unlock
-    case recoveryTick
 }
 
 struct AxProcessObserverHealth: Equatable {
@@ -96,8 +97,9 @@ struct AxProcessObserverHealth: Equatable {
     var notifications: [AxNotificationCapability: AxNotificationState]
     var observer = AxObserverInstanceState.absent
     var observerGeneration: UInt64 = 0
-    /// consecutive `cannotComplete` per capability: one capability's success never resets another's tier
-    var cannotCompleteTier = [AxNotificationCapability: Int]()
+    /// consecutive refusals (`cannotComplete` or `failure`) per capability: one capability's success never
+    /// resets another's tier
+    var refusalTier = [AxNotificationCapability: Int]()
     var observerCreationFailures = 0
     /// Rebuilds since a notification last subscribed. Past the first, a rebuild waits on the sparse schedule.
     var rebuildsWithoutAnswer = 0
@@ -122,29 +124,25 @@ struct AxObserverHealthState {
         guard let entry = entries[process.pid], entry.process == process else { return nil }
         return entry
     }
-
-    /// A capability or an observer waiting out a cooldown: the only thing the sparse recovery tick can act on.
-    var awaitsRecovery: Bool {
-        entries.values.contains { entry in
-            if case .cooldown = entry.observer { return true }
-            return entry.notifications.values.contains { if case .cooldown = $0 { return true }; return false }
-        }
-    }
 }
 
 struct AxObserverRetryPolicy {
     let shortRetryLimit: Int
     let initialRetryDelay: UInt64
     let maximumRetryDelay: UInt64
-    /// The first sparse wait, doubling up to `sparseCooldown`, so an app that starts answering again is asked
-    /// within seconds rather than after a full cooldown. Against a permanently silent app it costs a few
-    /// extra attempts in the first minute and nothing after.
+    /// The first sparse wait, doubling toward `sparseCooldown`, so an app that starts answering again is asked
+    /// within seconds.
     let initialSparseDelay: UInt64
+    /// **The end of timed retries.** A wait that would reach it schedules nothing: the cooldown is released at
+    /// once and the next `AxRecoveryTrigger` retries. With 1s doubling and 5 minutes, the timed attempts span
+    /// ~8.5 minutes: long enough for a login item still busy launching to answer on its own (its first answer
+    /// owes the rescan that acquires its windows), after which a permanently silent app costs one attempt per
+    /// activation, wake or unlock, so an idle machine with several such apps never wakes for them.
     let sparseCooldown: UInt64
 
     static let `default` = Self(shortRetryLimit: 4, initialRetryDelay: 100_000_000,
                                 maximumRetryDelay: 800_000_000, initialSparseDelay: 1_000_000_000,
-                                sparseCooldown: 30_000_000_000)
+                                sparseCooldown: 300_000_000_000)
 }
 
 enum AxObserverHealthInput {
@@ -173,9 +171,13 @@ enum AxObserverHealthDecision: Equatable {
     case capabilitySubscribed
     case capabilityUnsupported
     case retryScheduled(at: MonotonicTimestamp)
+    /// a refusal or creation failure past the timed tiers: nothing is scheduled, the next trigger retries
+    case awaitingTrigger
     case observerRebuildRequired(observerGeneration: UInt64)
     /// the observer is released now and created again once the cooldown ends (`beginObserverCreation`)
     case observerRebuildDeferred(until: MonotonicTimestamp)
+    /// the observer is released now and created again on the next trigger
+    case observerReleasedUntilTrigger
     case callbackAccepted
     case recoveryStarted
     case tornDown
@@ -232,7 +234,11 @@ enum AxObserverHealth {
             return .observerReady
         }
         entry.observerCreationFailures += 1
-        let retry = adding(sparseDelay(entry.observerCreationFailures, policy), to: time)
+        guard let retry = timedRetry(sparseDelay(entry.observerCreationFailures, policy), time, policy) else {
+            entry.observer = .cooldown(until: time)
+            state.entries[process.pid] = entry
+            return .awaitingTrigger
+        }
         entry.observer = .cooldown(until: retry)
         state.entries[process.pid] = entry
         return .observerCreationRetry(at: retry)
@@ -259,7 +265,7 @@ enum AxObserverHealth {
             entry.notifications[capability] = .subscribed
             entry.hasAnswered = true
             entry.rebuildsWithoutAnswer = 0
-            entry.cannotCompleteTier[capability] = nil
+            entry.refusalTier[capability] = nil
             state.entries[process.pid] = entry
             return .capabilitySubscribed
         case .unsupported:
@@ -267,30 +273,42 @@ enum AxObserverHealth {
             state.entries[process.pid] = entry
             return .capabilityUnsupported
         case .cannotComplete:
-            let tier = entry.cannotCompleteTier[capability, default: 0] + 1
-            entry.cannotCompleteTier[capability] = tier
+            let tier = entry.refusalTier[capability, default: 0] + 1
+            entry.refusalTier[capability] = tier
             let delay = tier > policy.shortRetryLimit
                 ? sparseDelay(tier - policy.shortRetryLimit, policy)
                 : doubling(tier, from: policy.initialRetryDelay, cap: policy.maximumRetryDelay)
-            return cooldown(&state, entry, capability, adding(delay, to: time))
+            return cooldown(&state, entry, capability, delay, time, policy)
         case .failure:
-            return cooldown(&state, entry, capability, adding(policy.sparseCooldown, to: time))
+            let tier = max(entry.refusalTier[capability, default: 0], policy.shortRetryLimit) + 1
+            entry.refusalTier[capability] = tier
+            return cooldown(&state, entry, capability, sparseDelay(tier - policy.shortRetryLimit, policy), time, policy)
         case .invalidObserver:
             return rebuild(&state, entry, time, policy)
         }
     }
 
     private static func cooldown(_ state: inout AxObserverHealthState, _ entry: AxProcessObserverHealth,
-                                 _ capability: AxNotificationCapability,
-                                 _ retry: MonotonicTimestamp) -> AxObserverHealthDecision {
+                                 _ capability: AxNotificationCapability, _ delay: UInt64,
+                                 _ time: MonotonicTimestamp,
+                                 _ policy: AxObserverRetryPolicy) -> AxObserverHealthDecision {
         var entry = entry
-        entry.notifications[capability] = .cooldown(until: retry)
+        let retry = timedRetry(delay, time, policy)
+        entry.notifications[capability] = .cooldown(until: retry ?? time)
         state.entries[entry.process.pid] = entry
+        guard let retry else { return .awaitingTrigger }
         return .retryScheduled(at: retry)
     }
 
+    /// The deadline of a timed retry, or nil once the wait reaches `sparseCooldown`, where only a trigger
+    /// retries. The caller then releases the cooldown at `time`, so that trigger is not refused.
+    private static func timedRetry(_ delay: UInt64, _ time: MonotonicTimestamp,
+                                   _ policy: AxObserverRetryPolicy) -> MonotonicTimestamp? {
+        delay < policy.sparseCooldown ? adding(delay, to: time) : nil
+    }
+
     /// Advancing the generation is what makes callbacks and results from the old observer recognisably stale.
-    /// Known-unsupported capabilities stay unsupported, and each capability keeps its `cannotComplete` tier: the
+    /// Known-unsupported capabilities stay unsupported, and each capability keeps its refusal tier: the
     /// app is as busy as it was, so a wedged notification doesn't restart at the shortest backoff.
     ///
     /// Only the first rebuild since a notification last subscribed is immediate. An app that answers every
@@ -310,9 +328,10 @@ enum AxObserverHealth {
             state.entries[entry.process.pid] = entry
             return .observerRebuildRequired(observerGeneration: entry.observerGeneration)
         }
-        let retry = adding(sparseDelay(entry.rebuildsWithoutAnswer - 1, policy), to: time)
-        entry.observer = .cooldown(until: retry)
+        let retry = timedRetry(sparseDelay(entry.rebuildsWithoutAnswer - 1, policy), time, policy)
+        entry.observer = .cooldown(until: retry ?? time)
         state.entries[entry.process.pid] = entry
+        guard let retry else { return .observerReleasedUntilTrigger }
         return .observerRebuildDeferred(until: retry)
     }
 

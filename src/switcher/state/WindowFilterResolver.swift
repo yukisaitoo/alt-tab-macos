@@ -16,7 +16,6 @@ enum WindowFilterResolver {
                            onlyVisibleSpaces: Bool = false,      // spacesToShow == .visible
                            onlyNonVisibleSpaces: Bool = false,   // spacesToShow == .nonVisible
                            onlyPreferredScreen: Bool = false,    // screensToShow == .showingAltTab
-                           separateTabs: Bool = false,           // groupTabs == .separateWindows
                            frontmostPid: pid_t? = nil,
                            visibleSpaceIds: [UInt64] = [],       // CGSSpaceID === UInt64
                            exceptions: [ExceptionEntry] = [],
@@ -38,7 +37,7 @@ enum WindowFilterResolver {
                 !(onlyVisibleSpaces && !s.isSpacelessHold && !inAnyVisibleSpace(s, visibleSpaceIds)) &&
                 !(onlyNonVisibleSpaces && (s.isSpacelessHold || inAnyVisibleSpace(s, visibleSpaceIds))) &&
                 !(onlyPreferredScreen && !s.isSpacelessHold && !isOnPreferredScreen()) &&
-                (separateTabs || !s.isTabbed))
+                !s.isTabbed)
     }
 
     private static func inAnyVisibleSpace(_ s: WindowState, _ visibleSpaceIds: [UInt64]) -> Bool {

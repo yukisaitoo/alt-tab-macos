@@ -20,7 +20,6 @@ enum DockPreviews {
     private static var dismissed: DockPreviewsRules.Hover?
     private static var checkTimer: Timer?
     private static var leaveWork: DispatchWorkItem?
-    private static var healthTimer: Timer?
     #if DEBUG
     /// Read by the snapshot mode to tell a silent Dock from a logic bug.
     static var hoverNotificationCount = 0
@@ -30,22 +29,37 @@ enum DockPreviews {
 
     /// A Dock was discovered (at launch, or after it restarted).
     static func dockLaunched() {
-        if Preferences.dockPreviews { start() }
+        guard Preferences.dockPreviews else { return }
+        start()
+        // `start` just subscribed; only the settle re-check is owed (a relaunched Dock may have no list yet).
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) { dockMayHaveRebuiltList() }
     }
 
     static func applyPreference() {
         if Preferences.dockPreviews { start() } else { stop() }
     }
 
+    /// The Dock rebuilds its icon list on display and Dock-setting changes and on wake, and the old list goes
+    /// silent without an error. Called on each of those and on every app activation: a Dock-setting change
+    /// ends with the user leaving System Settings, which activates another app. One off-main AX read of the
+    /// Dock per call, so nothing runs while the machine is idle.
+    ///
+    /// `settling`: the Dock may still be building its list when the event arrives (a relaunched Dock has none
+    /// yet, a wake or display change can rebuild it a beat later), so check once more after `settleDelay`.
+    static func dockMayHaveRebuiltList(settling: Bool = false) {
+        guard Preferences.dockPreviews else { return }
+        DockEvents.checkHoverSubscription()
+        guard settling else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) { dockMayHaveRebuiltList() }
+    }
+
+    private static let settleDelay = 3.0
+
     private static func start() {
         DockEvents.subscribeHover()
-        guard healthTimer == nil else { return }
-        healthTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in DockEvents.checkHoverSubscription() }
     }
 
     private static func stop() {
-        healthTimer?.invalidate()
-        healthTimer = nil
         showWork?.cancel()
         showWork = nil
         hoverStart = nil

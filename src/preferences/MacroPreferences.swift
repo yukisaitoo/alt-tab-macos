@@ -113,19 +113,6 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Stored under the `showTabsAsWindows` key.
-enum GroupTabsPreference: CaseIterable, MacroPreference {
-    case singleWindow
-    case separateWindows
-
-    var localizedString: LocalizedString {
-        switch self {
-            case .singleWindow: return NSLocalizedString("Show single window for all tabs", comment: "")
-            case .separateWindows: return NSLocalizedString("Show separate window for each tab", comment: "")
-        }
-    }
-}
-
 enum ShowTitlesPreference: CaseIterable, MacroPreference {
     case windowTitle
     case appName

@@ -1,9 +1,8 @@
 import Cocoa
 
-/// Pure classification of WindowServer connection-notification ids into the model action each implies, and
-/// what their payload carries. The id→meaning map was established empirically on macOS 26 (registering a
-/// wide id range, then driving window lifecycle/focus/space changes) — see `WsEventRoutingSpecs.md`. Holds
-/// no state; `WindowServerEvents` turns these decisions into model mutations.
+/// Pure decoding of WindowServer connection-notification ids. The id→meaning map was established empirically
+/// on macOS 26 (registering a wide id range, then driving window lifecycle/focus/space changes) — see
+/// `WsEventRoutingSpecs.md`. Holds no state; `WindowServerEvents.route` turns each into a reducer input.
 enum WsEventRouting {
     /// The WindowServer notifications AltTab acts on (raw ids confirmed live).
     enum Notification: UInt32, CaseIterable {
@@ -20,31 +19,8 @@ enum WsEventRouting {
         case activeSpaceChanged = 1401
     }
 
-    /// What the model should do. The wid (and Space, where applicable) come from the notify-proc payload.
-    enum Action: Equatable {
-        case acquireAndDiscriminate  // possibly-untracked wid → get its AX element + decide if it's a real window
-        case remove                  // window gone
-        case updateGeometry          // moved/resized → refresh bounds
-        case noteFocusEvent          // the WindowServer says this window came forward (808)
-        case refreshVisibility       // ordered in/out → re-read minimized/visible (minimize isn't its own event)
-        case updateSpaceMembership   // payload carries (spaceId, wid)
-        case spaceTransition         // current/active Space changed
-    }
-
     static func notification(_ raw: UInt32) -> Notification? {
         Notification(rawValue: raw)
-    }
-
-    static func action(for n: Notification) -> Action {
-        switch n {
-            case .windowCreated: return .acquireAndDiscriminate
-            case .windowDestroyed: return .remove
-            case .windowMoved, .windowResized: return .updateGeometry
-            case .windowFocused: return .noteFocusEvent
-            case .windowOrderedIn, .windowOrderedOut: return .refreshVisibility
-            case .windowAddedToSpace, .windowRemovedFromSpace: return .updateSpaceMembership
-            case .spaceCurrentChanged, .activeSpaceChanged: return .spaceTransition
-        }
     }
 }
 

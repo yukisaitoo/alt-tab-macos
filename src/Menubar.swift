@@ -6,12 +6,9 @@ class Menubar {
     /// The Screen Recording warning atop the menu: a disabled line, the grant item, a separator.
     private static var permissionCalloutMenuItems = [NSMenuItem]()
     private static let menuDelegate = MenubarMenuDelegate()
-    private static let statusItemLifecycle = StatusItemLifecycle(
-        create: makeStatusItem, update: applyIcon, observeRemoval: observeRemovalFromMenubar,
-        remove: removeStatusItem, onUserRemoval: {
-            Preferences.set("menubarIconShown", "false")
-            GeneralTab.menuIconShownToggle?.state = .off
-        })
+    /// Exists only while the icon is shown. The menu outlives it: built once, so Settings and preference
+    /// callbacks work while hidden, and a recreated item gets the same menu, Screen Recording warning included.
+    private static var statusItem: NSStatusItem?
 
     private static func addMenuItem(_ title: String, _ action: Selector, _ keyEquivalent: String, _ symbolName: String?, _ target: AnyObject? = nil) {
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: keyEquivalent)
@@ -31,7 +28,6 @@ class Menubar {
         menu.addItem(NSMenuItem.separator())
         addMenuItem(String(format: NSLocalizedString("Quit %@", comment: "%@ is AltTab"), App.name), #selector(NSApplication.terminate(_:)), "", nil) // "xmark.rectangle" is not necessary; macos automatically recognizes Quit
         isInitialized = true
-        // Applied here, while the status item is being added: StatusItemLifecycleSpecs.md says why.
         applyMenubarIconPreferences()
     }
 
@@ -62,32 +58,21 @@ class Menubar {
     }
 
     static private func applyMenubarIconPreferences() {
-        statusItemLifecycle.setVisible(Preferences.menubarIconShown)
-    }
-
-    private static func makeStatusItem() -> NSStatusItem {
+        guard Preferences.menubarIconShown else {
+            // Hidden means no status item, not `isVisible = false`: a retained hidden item was reported to
+            // intercept Apple-menu clicks on macOS 15.8.1 (#6142).
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            return
+        }
+        guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.menu = menu
-        return item
-    }
-
-    private static func removeStatusItem(_ item: NSStatusItem) {
-        // A retained hidden item was reported to intercept Apple-menu clicks on macOS 15.8.1
-        // (#6142). Remove it from NSStatusBar and release our reference when hiding it.
-        NSStatusBar.system.removeStatusItem(item)
-    }
-
-    // The user can ⌘-drag the icon off the menubar (enabled by `.removalAllowed`). When that
-    // happens, `isVisible` flips true→false and we persist the preference. Observing here in
-    // `Menubar` rather than in `GeneralTab` means we react whether or not Settings is open.
-    static private func observeRemovalFromMenubar(_ item: NSStatusItem, onRemoval: @escaping () -> Void) -> (() -> Void) {
-        item.behavior = .removalAllowed
-        let observation = item.observe(\.isVisible, options: [.old, .new]) { _, change in
-            if change.oldValue == true && change.newValue == false {
-                onRemoval()
-            }
-        }
-        return { observation.invalidate() }
+        // While the item is being created: applied later, `button.image` lands after the WindowServer has laid
+        // the menubar out at its imageless default size, and AppKit detects a layout recursion
+        // (`_NSDetectedLayoutRecursion`).
+        applyIcon(item)
+        statusItem = item
     }
 
     /// `NSStatusBar.system.thickness`: the status item working area, 22pt on every macOS so far

@@ -47,7 +47,8 @@ class Windows {
     private static var lastWindowActivityType = WindowActivityType.none
 
     static func voiceOverWindow(_ windowIndex: Int = (SwitcherSession.current?.selectedIndex ?? 0)) {
-        guard SwitcherSession.isActive && TilesPanel.shared.isKeyWindow else { return }
+        guard SwitcherSession.isActive && TilesPanel.shared.isKeyWindow
+                && NSWorkspace.shared.isVoiceOverEnabled else { return }
         // it seems that sometimes makeFirstResponder is called before the view is visible
         // and it creates a delay in showing the main window; calling it with some delay seems to work around this
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10)) {
@@ -108,7 +109,6 @@ class Windows {
             onlyVisibleSpaces: f.spacesToShow == .visible,
             onlyNonVisibleSpaces: f.spacesToShow == .nonVisible,
             onlyPreferredScreen: f.screensToShow == .showingAltTab,
-            separateTabs: f.groupTabs == .separateWindows,
             frontmostPid: Applications.frontmostPid,
             visibleSpaceIds: Spaces.visibleSpaces,
             exceptions: f.exceptions,
@@ -730,13 +730,13 @@ class Windows {
                 // per-window events that opt-in carries.
             }
         }
-        let toRemove = windows.map { $0.lastFocusOrder }
+        // By identity, not by rank: a duplicate rank, or a window that is not in the list, must never take an
+        // innocent window with it.
+        let removedIds = Set(windows.map { ObjectIdentifier($0) })
+        let removedRanks = list.filter { removedIds.contains(ObjectIdentifier($0)) }.map { $0.lastFocusOrder }
         list.removeAll { w in
-            if toRemove.contains(w.lastFocusOrder) {
-                return true
-            }
-            let howManyToShift = toRemove.reduce(0) { $1 < w.lastFocusOrder ? $0 + 1 : $0 }
-            w.lastFocusOrder -= howManyToShift
+            guard !removedIds.contains(ObjectIdentifier(w)) else { return true }
+            w.lastFocusOrder -= removedRanks.reduce(0) { $1 < w.lastFocusOrder ? $0 + 1 : $0 }
             return false
         }
         // Drop the cached `SCWindow` for any window we're removing. Otherwise the array
@@ -754,7 +754,7 @@ class Windows {
             if let wid = w.cgWindowId {
                 AXCallScheduler.shared.removeEntries(withPrefix: "wid-\(wid)-")
                 Applications.titleThrottler.removeEntry(withKey: "\(wid)-title")
-                Applications.screenshotThrottler.removeEntry(withKey: "capture-wid-\(wid)")
+                Applications.screenshotThrottler.removeEntry(withKey: Applications.screenshotThrottleKey(wid))
                 Applications.forgetTabRead(wid)
                 Applications.forgetAcquisitionFailure(wid)
                 WindowThumbnails.forgetWindow(wid)
@@ -782,7 +782,6 @@ struct WindowFilters {
     let showMinimizedWindows: ShowHowPreference
     let spacesToShow: SpacesToShowPreference
     let screensToShow: ScreensToShowPreference
-    let groupTabs: GroupTabsPreference
 
     static func snapshot() -> WindowFilters {
         WindowFilters(
@@ -793,7 +792,6 @@ struct WindowFilters {
             showFullscreenWindows: Preferences.showFullscreenWindows,
             showMinimizedWindows: Preferences.showMinimizedWindows,
             spacesToShow: Preferences.spacesToShow,
-            screensToShow: Preferences.screensToShow,
-            groupTabs: Preferences.groupTabs)
+            screensToShow: Preferences.screensToShow)
     }
 }

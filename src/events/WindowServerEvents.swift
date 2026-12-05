@@ -63,6 +63,7 @@ class WindowServerEvents {
                 // An app the user just went to is worth one more subscription attempt if its earlier ones
                 // were refused: it is demonstrably alive and it is the app whose semantics matter next.
                 AxObserverRegistry.shared.recover(pid, .processBecameFrontmost)
+                DockPreviews.dockMayHaveRebuiltList()
             }
         }
         center.addObserver(forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main) { note in
@@ -167,28 +168,29 @@ class WindowServerEvents {
     /// Runs on main.
     private static func route(_ n: WsEventRouting.Notification, _ w0: CGWindowID, _ space: CGSSpaceID,
                               _ widInSpace: CGWindowID, _ now: TimeInterval) {
-        switch WsEventRouting.action(for: n) {
-        case .noteFocusEvent:
+        switch n {
+        case .windowFocused:
             TrackedWindowStateBridge.dispatch(.windowFocused(wid: w0, now: now))
-        case .remove:
+        case .windowDestroyed:
             TrackedWindowStateBridge.dispatch(.windowDestroyed(wid: w0))
-        case .updateGeometry:
+        case .windowMoved, .windowResized:
             TrackedWindowStateBridge.dispatch(.windowMovedOrResized(wid: w0, resized: n == .windowResized,
                 inSpaceTransition: inSpaceTransition))
-        case .refreshVisibility:
-            if n == .windowOrderedOut {
-                TrackedWindowStateBridge.dispatch(.windowOrderedOut(wid: w0, inSpaceTransition: inSpaceTransition))
-            } else {
-                TrackedWindowStateBridge.dispatch(.windowOrderedIn(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
-            }
-        case .updateSpaceMembership:
+        // Minimize is not its own event: it orders out, like hiding, and the state read tells them apart.
+        case .windowOrderedOut:
+            TrackedWindowStateBridge.dispatch(.windowOrderedOut(wid: w0, inSpaceTransition: inSpaceTransition))
+        case .windowOrderedIn:
+            TrackedWindowStateBridge.dispatch(.windowOrderedIn(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
+        // The payload carries (spaceId, wid): membership is free, no query.
+        case .windowAddedToSpace, .windowRemovedFromSpace:
             guard !isOwnWindow(widInSpace) || Windows.byWindowId[widInSpace] != nil else { return }
             TrackedWindowStateBridge.dispatch(.spaceMembershipChanged(wid: widInSpace, spaceId: space,
                 added: n == .windowAddedToSpace, now: now, inSpaceTransition: inSpaceTransition))
-        case .acquireAndDiscriminate:
+        // Possibly untracked: the reducer acquires its AX element and decides whether it is a real window.
+        case .windowCreated:
             guard !isOwnWindow(w0) else { return }
             TrackedWindowStateBridge.dispatch(.windowCreated(wid: w0, now: now, inSpaceTransition: inSpaceTransition))
-        case .spaceTransition:
+        case .spaceCurrentChanged, .activeSpaceChanged:
             // 1329/1401 fire several times per transition. Debounce, then refresh topology + reconcile once
             // it settles. The half a summon can't wait 250ms for already ran on the leading edge, in `handle`.
             Logger.debug { "WS \(n) space=\(space)" }

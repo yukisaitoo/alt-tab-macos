@@ -595,7 +595,7 @@ enum WindowEventReducer {
     }
 
     /// 1325/1326 carry (spaceId, wid) in the payload, so update just that window's spaceIds — no CGS
-    /// re-query / full rescan. See the comments inline; this is `route`'s `.updateSpaceMembership` branch.
+    /// re-query / full rescan. See the comments inline; this is `route`'s Space-membership branch.
     private static func spaceMembershipChanged(_ state: inout TrackedWindowState, wid: CGWindowID, spaceId: UInt64,
                                                added: Bool, now: TimeInterval,
                                                inSpaceTransition: Bool) -> [ReducerEffect] {

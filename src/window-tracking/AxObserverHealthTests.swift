@@ -96,21 +96,32 @@ final class AxObserverHealthTests: XCTestCase {
         generation = begin(&state, process, .mainWindowChanged)
         XCTAssertEqual(complete(&state, process, generation, .mainWindowChanged, .unsupported), .capabilityUnsupported)
         XCTAssertEqual(state.entry(for: process)?.capabilities, [.focusedWindowChanged])
-        XCTAssertFalse(state.awaitsRecovery, "an unsupported notification is never retried")
         XCTAssertEqual(reduce(&state, .beginSubscription(process, .mainWindowChanged)), .ignored)
     }
 
-    func testCannotCompleteUsesShortExponentialBudgetThenSparseCooldown() {
+    func testCannotCompleteUsesShortExponentialBudgetThenSparseTimersThenWaitsForATrigger() {
         var state = state([process])
         var at: UInt64 = 0
         var deadlines = [UInt64]()
-        for _ in 0 ..< 6 {
-            guard let retry = refuse(&state, .focusedWindowChanged, at: at) else { return XCTFail("no retry") }
+        while let retry = refuse(&state, .focusedWindowChanged, at: at) {
             deadlines.append(retry)
             at = retry
         }
-        XCTAssertEqual(deadlines, [10, 30, 55, 105, 205, 305],
-                       "10, 20 short; then sparse 25, 50, 100 and capped at 100")
+        XCTAssertEqual(deadlines, [10, 30, 55, 105], "10, 20 short; then sparse 25, 50; the next wait would reach 100")
+        XCTAssertEqual(state.entry(for: process)?.notifications[.focusedWindowChanged], .cooldown(until: time(105)),
+                       "past the timed tiers the cooldown is already released, so the next trigger is not refused")
+    }
+
+    /// An app that never answers costs nothing while idle: once the waits reach the cap, no timer is owed, and
+    /// only an activation, wake or unlock (each a `.recover`) asks again, at once, and still without a timer.
+    func testPastTheTimedTiersOnlyATriggerRetries() {
+        var state = state([process])
+        var at: UInt64 = 0
+        while let retry = refuse(&state, .focusedWindowChanged, at: at) { at = retry }
+        XCTAssertEqual(reduce(&state, .recover(process, at: time(at + 1))), .recoveryStarted)
+        let generation = begin(&state, process)
+        XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .cannotComplete, at + 1),
+                       .awaitingTrigger)
     }
 
     func testCannotCompleteBudgetIsIndependentPerCapability() {
@@ -148,19 +159,26 @@ final class AxObserverHealthTests: XCTestCase {
         XCTAssertEqual(reduce(&state, .recover(process, at: time(11))), .ignored, "nothing left to release")
     }
 
-    /// Nothing in cooldown, nothing to tick for: a healthy machine schedules no recovery wake-up at all.
-    func testRecoveryTickIsOwedOnlyWhileSomethingWaitsOutACooldown() {
-        var state = state([process])
-        XCTAssertFalse(state.awaitsRecovery)
-        let generation = begin(&state, process)
-        _ = complete(&state, process, generation, .focusedWindowChanged, .cannotComplete, 0)
-        XCTAssertTrue(state.awaitsRecovery)
-        _ = reduce(&state, .recover(process, at: time(10)))
-        XCTAssertFalse(state.awaitsRecovery)
-        _ = reduce(&state, .processStarted(other))
-        _ = reduce(&state, .beginObserverCreation(other, at: time(0)))
-        _ = reduce(&state, .observerCreationResult(other, observerGeneration: 1, succeeded: false, at: time(0)))
-        XCTAssertTrue(state.awaitsRecovery, "a failed observer creation waits out a cooldown too")
+    func testObserverCreationFailuresPastTheTimedTiersWaitForATrigger() {
+        var state = AxObserverHealthState()
+        _ = reduce(&state, .processStarted(process))
+        var at: UInt64 = 0
+        var generation: UInt64 = 0
+        var decisions = [AxObserverHealthDecision]()
+        for _ in 0 ..< 3 {
+            guard case let .observerCreationStarted(next) = reduce(&state, .beginObserverCreation(process, at: time(at)))
+            else { return XCTFail("creation refused at \(at)") }
+            generation = next
+            let decision = reduce(&state, .observerCreationResult(process, observerGeneration: generation,
+                                                                  succeeded: false, at: time(at)))
+            decisions.append(decision)
+            if case let .observerCreationRetry(retry) = decision { at = retry.rawValue }
+        }
+        XCTAssertEqual(decisions, [.observerCreationRetry(at: time(25)), .observerCreationRetry(at: time(75)),
+                                   .awaitingTrigger])
+        XCTAssertEqual(reduce(&state, .beginObserverCreation(process, at: time(at))),
+                       .observerCreationStarted(observerGeneration: generation + 1),
+                       "the trigger that follows is not refused")
     }
 
     func testInvalidObserverRebuildsAndRejectsTheOldGeneration() {
@@ -229,11 +247,11 @@ final class AxObserverHealthTests: XCTestCase {
         XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .titleChanged)), .callbackAccepted)
     }
 
-    func testOtherFailuresGoStraightToTheSparseCooldown() {
+    func testOtherFailuresSkipTheShortTier() {
         var state = state([process])
         let generation = begin(&state, process)
         XCTAssertEqual(complete(&state, process, generation, .focusedWindowChanged, .failure, 5),
-                       .retryScheduled(at: time(105)))
+                       .retryScheduled(at: time(30)))
     }
 
     func testCallbackIsAcceptedOnlyForASubscribedCapability() {
@@ -242,7 +260,7 @@ final class AxObserverHealthTests: XCTestCase {
         _ = complete(&state, process, generation, .mainWindowChanged, .failure)
         XCTAssertEqual(reduce(&state, .callback(process, observerGeneration: generation, .mainWindowChanged)),
                        .ignored)
-        XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .cooldown(until: time(100)),
+        XCTAssertEqual(state.entry(for: process)?.notifications[.mainWindowChanged], .cooldown(until: time(25)),
                        "a callback for a capability in cooldown is ignored and leaves the cooldown in place")
     }
 

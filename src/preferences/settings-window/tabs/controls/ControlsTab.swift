@@ -87,9 +87,7 @@ class ControlsTab {
     }
 
     private static func makeOrderingTable() -> TableGroupView {
-        let table = TableGroupView(title: NSLocalizedString("Ordering & Grouping", comment: ""), width: SettingsWindow.contentWidth)
-        table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Group tabs", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("showTabsAsWindows", GroupTabsPreference.allCases)]))
+        let table = TableGroupView(title: NSLocalizedString("Ordering", comment: ""), width: SettingsWindow.contentWidth)
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Order windows by", comment: ""),
             rightViews: [LabelAndControl.makeDropdown("windowOrder", WindowOrderPreference.allCases)]))
         return table

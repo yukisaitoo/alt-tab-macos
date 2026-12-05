@@ -18,10 +18,37 @@ front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in once its sho
 (2026-12-04): new captures just replace the image. Rules in `WindowCaptureEventsSpecs.md` "Summon"; the debug log
 line `show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went.
 
-**Uncommitted (2026-12-05):** Dock previews hug portrait windows (a FaceTime call left empty space beside its
-thumbnail). The 240pt minimum panel width and its centring are gone; the minimum tile width is the title row's
-buttons and icon (86pt), so a narrow window's title truncates. Suggested message: "Fit Dock previews to portrait
-windows like FaceTime calls". Build and 1,191 tests pass, installed; not checked on screen.
+**Dock previews hug portrait windows** (committed in `a5ce0910`): the minimum tile width is the title row's buttons
+and icon (86pt), so a narrow window's title truncates. Not checked on screen.
+
+**Adversarial review round (2026-12-05, uncommitted).** The owner asked for a skeptical whole-project review: what can
+be cut or simplified without hurting speed or correctness. Three Opus reviewers each read one area; every bug claim
+was checked against the code (two were wrong), and each batch got an independent Opus review whose findings were fixed.
+Done:
+- Apps that never answer an AX subscription are no longer retried every 30s forever while idle: timed retries double
+  from 1s to 256s (~8.5 min, so a slow login item still answers on its own), then only activation, wake or unlock
+  retry (`AxObserverRetryPolicy`). The 30s recovery tick is gone.
+- Dock previews no longer poll the Dock every 5s: the hover subscription is re-checked on app activation, and on
+  Dock launch, wake and screen change (once more 3s later).
+- `Windows.removeWindows` removes by identity, not by MRU rank. VoiceOver focus runs only with VoiceOver on; the
+  reveal draws only shown titles.
+- Removed by owner decision: the "Group tabs" setting (one tile per tabbed window is the only behaviour), the
+  preferences symlink/writability warning, ⌘-drag removal of the menubar icon (the Settings switch stays), the
+  `WsEventRouting.Action` middle layer, the PDF diff scripts.
+- Suggested message: "Stop idle retries and Dock polling, and remove the Group tabs setting, the symlink warning and
+  ⌘-drag icon removal".
+
+Owner decisions (2026-12-05), don't re-propose: keep editable shortcuts (no fixed ⌘⇥, ShortcutRecorder stays), keep
+`ModifierReleaseLog`, keep every filter and "Order windows by" (may revisit), keep "Shortcuts when active", keep the
+custom Settings controls; a summon right after a switch keeps waiting (up to 100ms) for the new capture rather than
+revealing on the previous one, even when the throttle delays it (a reveal-early shortcut was built and reverted).
+**Tab grouping stays:** replacing it with the phantom rule (hide Space-less background tabs)
+was tested against the real captures first and fails `terminalForeignSpaceBackgroundTabs`, where five background
+tabs report a foreign Space and would show as five extra tiles. Considered and kept on the merits: the Mission
+Control background look (keeps a window-list read off main at summon and focus), the two small call schedulers, the
+adaptive repaint backoff, `WindowLifecycleState`, the Specs files that state real rules. Parked until the owner
+revisits: one simpler attention model (`src/window-tracking/Attention*`) and one AX scheduling model (two serial
+queues per app instead of `AXCallScheduler` lanes and caps).
 
 **Not verified on screen (saved for one owner check at the end; the owner prefers not to test until then):** the
 real keys; clicking a switcher tile and its window buttons (gray at rest, coloured on the selected or hovered tile);
@@ -37,7 +64,7 @@ table with keyboard, + and −; ⌘, from About or Debug Logs; a playing video's
 Reset); reopen it if the owner wants that. Dock previews pick the first instance when one app runs as two processes
 with two Dock icons.
 
-## Full-review fix round (2026-12-04/05, uncommitted)
+## Full-review fix round (2026-12-04/05, committed in 5846313a)
 
 A full review (998 confirmed findings) was worked through in five phases: the two highs, the mediums, the owner's
 decisions, the lows, then architecture/style/slop by folder. Every batch was built and tested, every risky batch got an
@@ -142,8 +169,8 @@ fails (two tiles for a 3-tab window).
   test scenario simulator (the safety net for window tracking).
 - **Removed** (find originals with `git log upstream/master -- <path>`): the paid tier, Sparkle, AppCenter,
   translations, settings export/import, preference migrations, search, window preview, drag and drop, other
-  switcher styles, extra shortcuts and Option+Tab, select-previous, vim keys, select-on-hover, cursor-follows-focus,
-  "Group apps", the under-cursor filters, Theme, animations, hide/quit buttons and quitting apps, the custom About
+  switcher styles, extra shortcuts and Option+Tab, the preferences symlink warning, ⌘-drag icon removal, select-previous, vim keys, select-on-hover, cursor-follows-focus,
+  "Group apps", the "Group tabs" setting, the under-cursor filters, Theme, animations, hide/quit buttons and quitting apps, the custom About
   window, illustrations, the welcome popover, the bundled SF Pro font, QA hooks, telemetry, the CLI.
 - **Shortcuts:** `holdShortcut` (⌘) + `nextWindowShortcut` (⇥). AltTab switches the system ⌘⇥ off while it runs
   (`ControlsTab.toggleNativeCommandTabIfNeeded`) and back on at quit and on SIGTERM/SIGINT/SIGHUP/SIGTRAP and

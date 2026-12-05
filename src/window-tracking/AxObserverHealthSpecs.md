@@ -27,20 +27,21 @@ Each notification is independently unattempted, subscribing, subscribed, unsuppo
 a deadline. Only subscribed notifications count as capabilities.
 
 - Unsupported (or not implemented) is permanent for that notification and touches nothing else.
-- Cannot-complete is a busy app. Each notification has its own tier: a short exponential backoff
-  (100ms doubling to 800ms, four tries), then a sparse tier doubling from 1s up to a 30s cooldown, where it
-  stays. One notification's success never resets another's tier. `kAXErrorAPIDisabled` counts as
+- Cannot-complete is a busy app. Each notification has its own refusal tier: a short exponential backoff
+  (100ms doubling to 800ms, four tries), then a sparse tier of timed retries doubling from 1s to 256s
+  (~8.5 minutes in all, so a login item still busy launching answers on its own). A wait that would reach 5
+  minutes schedules nothing: the cooldown is released at once and only a trigger (below) asks again. One notification's success never resets another's tier. `kAXErrorAPIDisabled` counts as
   cannot-complete: some apps answer it with Accessibility granted, and AltTab losing its own permission
   restarts the process instead.
 - An invalid element or invalid observer means the observer outlived what it named. The observer is rebuilt
   under a new generation; capabilities already known unsupported stay so, the rest are attempted again, each
   keeping its cannot-complete tier. The old observer's subscription calls not yet started are dropped.
   Only the first rebuild since a notification last subscribed is immediate; each further one releases the
-  observer and creates the next after a cooldown on the sparse schedule (1s doubling to 30s), so an app that
-  answers every new observer with an invalid element is not rebuilt as fast as it answers.
+  observer and creates the next after a cooldown on the sparse schedule (1s doubling, then trigger-only), so
+  an app that answers every new observer with an invalid element is not rebuilt as fast as it answers.
 - The registry's whole-machine rescan (with the app's acquisition give-ups forgotten) is owed only the first
   time a process answers; a rebuild re-subscribes an app that already has.
-- Any other failure goes straight to the 30s cooldown.
+- Any other failure shares the refusal tier but skips its short backoff, starting on the sparse tier.
 - A failed `AXObserverCreate` puts the observer itself in a cooldown on the sparse schedule; a success resets
   that schedule.
 
@@ -48,9 +49,10 @@ These tiers are the observer's own. The retry and quarantine rules `AXCallSchedu
 general are in `SchedulingPolicySpecs.md` (RetryPolicy).
 
 A notification's cooldown is released by `recover`, and the observer's by `beginObserverCreation`, each only
-once its deadline has passed. Each cooldown schedules its own
-release; activation of the app, wake and unlock also try, and a 30s backstop tick runs only while something
-waits out a cooldown. A released notification keeps its tier, so another refusal backs off further.
+once its deadline has passed. A timed cooldown schedules its own release. The triggers are activation of the
+app, wake and unlock; they also try, and past the timed tiers they are the only retries, so an app that never
+answers costs nothing while the machine is idle. A released notification keeps its tier, so another refusal
+backs off further.
 
 ## Generations
 

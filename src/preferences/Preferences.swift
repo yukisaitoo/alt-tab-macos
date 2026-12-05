@@ -33,7 +33,6 @@ class Preferences {
         "showFullscreenWindows": ShowHowPreference.show.indexAsString,
         "showWindowlessApps": ShowHowPreference.showAtTheEnd.indexAsString,
         "windowOrder": WindowOrderPreference.recentlyFocused.indexAsString,
-        "showTabsAsWindows": GroupTabsPreference.singleWindow.indexAsString,
     ]
 
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
@@ -70,7 +69,6 @@ class Preferences {
     static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", showFullscreenWindowsChoices) }
     static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
     static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("windowOrder", WindowOrderPreference.allCases) }
-    static var groupTabs: GroupTabsPreference { CachedUserDefaults.macroPref("showTabsAsWindows", GroupTabsPreference.allCases) }
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
 
     static func initialize() {

@@ -291,8 +291,7 @@ final class TestScenarioSimulator {
     /// window whose tabs were never linked still shows exactly one tile and passes. That makes the count
     /// property BLIND to whether tab detection worked at all, which is fine for the churn scenarios (they
     /// exist to catch tiles vanishing) and not fine for the cold-start ones (they exist to ask whether the
-    /// groups were ever learned). It is also what "Group tabs: separate window for each tab" renders from,
-    /// so a group that never forms is a user-visible defect there even when the default mode looks perfect.
+    /// groups were ever learned).
     func groundTruthFailures(requireCompleteGroups: Bool = false) -> [String] {
         var failures = runner.violations + vanishFailures + iconFlashFailures
         for w in model.world {

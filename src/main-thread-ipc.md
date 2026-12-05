@@ -54,7 +54,7 @@ Cycling with the keyboard: no step over 1ms across 25 scripted cycles. The risk 
 | `TilesPanel.orderOut` | dismissal | 3–9ms | unavoidable, visible work |
 | `KeyboardEvents.updateEscapeAbsorptionTap`: `tapIsEnabled` + `tapEnable` | dismissal | 0–8ms | in `finishHideUi` |
 | `CursorEvents.toggle`: `CGEvent.tapEnable` | summon, dismissal | under 1ms | fine |
-| `Windows.voiceOverWindow`: `makeFirstResponder(tile)` | selection change | 0.10–0.16ms (no input context on a tile) | already deferred 10ms |
+| `Windows.voiceOverWindow`: `makeFirstResponder(tile)` | each refresh | 0.10–0.16ms (no input context on a tile) | already deferred 10ms; skipped unless VoiceOver is on |
 | `Window.focus`: `NSWorkspace.shared.frontmostApplication` | dismissal, cross-Space only | 0.58ms | left on main: it must be sampled before the focus request for the #5586 origin-Space repair |
 | `Windows.updatesBeforeShowing`: `Spaces.refresh` | summon, mid-Space-transition only | 0.1ms p50 (#5864) | bounded |
 | `NSScreen.withActiveMenubar`: `CGSCopyActiveMenuBarDisplayIdentifier` | summon | one call | fine |

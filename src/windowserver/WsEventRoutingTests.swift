@@ -1,6 +1,6 @@
 import XCTest
 
-/// Pins the WindowServer notification id→action map to the ids observed on macOS 26, so a refactor that
+/// Pins the WindowServer notification ids to the ones observed on macOS 26, so a refactor that
 /// drops or renumbers a case fails here. It cannot detect a macOS that renumbers them.
 final class WsEventRoutingTests: XCTestCase {
 
@@ -26,23 +26,7 @@ final class WsEventRoutingTests: XCTestCase {
         }
     }
 
-    // MARK: - B. Action mapping
-
-    func testActionForEachNotification() {
-        XCTAssertEqual(WsEventRouting.action(for: .windowCreated), .acquireAndDiscriminate)
-        XCTAssertEqual(WsEventRouting.action(for: .windowDestroyed), .remove)
-        XCTAssertEqual(WsEventRouting.action(for: .windowMoved), .updateGeometry)
-        XCTAssertEqual(WsEventRouting.action(for: .windowResized), .updateGeometry)
-        XCTAssertEqual(WsEventRouting.action(for: .windowFocused), .noteFocusEvent)
-        XCTAssertEqual(WsEventRouting.action(for: .windowOrderedIn), .refreshVisibility)
-        XCTAssertEqual(WsEventRouting.action(for: .windowOrderedOut), .refreshVisibility)
-        XCTAssertEqual(WsEventRouting.action(for: .windowAddedToSpace), .updateSpaceMembership)
-        XCTAssertEqual(WsEventRouting.action(for: .windowRemovedFromSpace), .updateSpaceMembership)
-        XCTAssertEqual(WsEventRouting.action(for: .spaceCurrentChanged), .spaceTransition)
-        XCTAssertEqual(WsEventRouting.action(for: .activeSpaceChanged), .spaceTransition)
-    }
-
-    // MARK: - C. Ingress coalescing
+    // MARK: - B. Ingress coalescing
 
     func testGeometryBurstKeepsOnlyTheLatestEventPerWindow() {
         var ingress = WsEventIngress()

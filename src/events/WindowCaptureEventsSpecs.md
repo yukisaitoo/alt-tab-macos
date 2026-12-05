@@ -64,7 +64,8 @@ because the screenshot API fails when their Space is inactive.
   most 100ms, so keys pressed meanwhile reach it. A window that kept changing while
   the switcher was closed (a playing video) would otherwise open on the frame from the last summon and then
   jump. It shows at once when that window isn't sent for capture (windowless app, no Screen Recording, screen
-  locked, mid-restore). A partial frame that is refused doesn't count; the timeout shows it.
+  locked, mid-restore). A partial frame that is refused doesn't count; the timeout shows it. A summon right after
+  a switch still waits, though the throttle may hold its capture back: the owner prefers the wait to a frame jump.
 - Released before then, the switcher never appears; the focus still happens.
 - Captures landing after the switcher is shown replace the tile's image at once, with no transition. The Dock
   previews wait the same way (`AppWindowsPanelSpecs.md`).

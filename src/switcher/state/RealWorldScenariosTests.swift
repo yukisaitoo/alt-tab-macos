@@ -336,8 +336,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // carries a link, because the title path can't make one — every tab is titled "~" and they sit at
         // four DIFFERENT cascade positions, so `positionsCompatible` rejects each candidate. Geometry was the
         // only path left and it never even formed a cluster: `framePartitions` split the four tabs into four
-        // partitions of one. So AltTab held 4 windows, 0 groups, and hid 3 of them as phantoms — with "Group
-        // tabs: separate window for each tab" the user saw 1 tile instead of 4.
+        // partitions of one. So AltTab held 4 windows, 0 groups, and hid 3 of them as phantoms.
         //
         // The visible's own AXTabGroup says "4 tabs" and there are exactly 4 same-size candidates. That
         // accounts for every member with no room for an intruder, which is the one thing position was
@@ -558,24 +557,19 @@ final class RealWorldScenariosTests: XCTestCase {
     // MARK: - Space-transition event routing (WsEventRouting)
 
     func testRemovedFromSpaceStormRouting() {
-        // Pins the static id→action map against the ids of the real burst: every removed-from-Space (1326)
-        // routes to `.updateSpaceMembership`. What that action then does to the group is not asserted here.
-        let actions = Self.removedFromSpaceStorm.map { raw -> WsEventRouting.Action? in
-            WsEventRouting.notification(raw.id).map { WsEventRouting.action(for: $0) }
-        }
-        XCTAssertEqual(actions[0], .updateGeometry)          // 807 windowResized
-        XCTAssertEqual(actions[3], .refreshVisibility)       // 816 windowOrderedOut
-        XCTAssertEqual(actions[6], .updateSpaceMembership)   // 1326 windowRemovedFromSpace
-        XCTAssertTrue(Self.removedFromSpaceStorm.filter { $0.id == 1326 }
-            .allSatisfy { WsEventRouting.action(for: WsEventRouting.notification($0.id)!) == .updateSpaceMembership })
+        // Pins the id map against the ids of the real burst. What each event then does to the group is not
+        // asserted here.
+        let notifications = Self.removedFromSpaceStorm.map { WsEventRouting.notification($0.id) }
+        XCTAssertEqual(notifications[0], .windowResized)
+        XCTAssertEqual(notifications[3], .windowOrderedOut)
+        XCTAssertEqual(notifications[6], .windowRemovedFromSpace)
     }
 
     func testTabbedWindowMovedBetweenSpacesRouting() {
-        // Moving a tabbed window to another Space = leave (1326) + join (1325). Pins only that both ids route
-        // to `.updateSpaceMembership`; the payload and the reconcile it fires are not asserted here.
+        // Moving a tabbed window to another Space = leave (1326) + join (1325). Pins only that both ids decode
+        // to Space-membership changes; the payload and the reconcile it fires are not asserted here.
         for (id, _, _) in Self.tabbedWindowMovedBetweenSpaces {
-            let n = WsEventRouting.notification(id)!
-            XCTAssertEqual(WsEventRouting.action(for: n), .updateSpaceMembership)
+            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsEventRouting.notification(id)))
         }
     }
 
@@ -1233,7 +1227,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // for the outgoing active — both Space-membership, no focus event. Pins that the incoming tab arrives
         // via discovery, so it must be fronted explicitly (nothing else will bump its MRU).
         for e in Self.fullscreenTabSwitchEvents {
-            XCTAssertEqual(WsEventRouting.action(for: WsEventRouting.notification(e.id)!), .updateSpaceMembership)
+            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsEventRouting.notification(e.id)))
         }
         XCTAssertEqual(Self.fullscreenTabSwitchEvents.filter { $0.id == 1325 }.map { $0.wid }, [70211, 70212])
         XCTAssertEqual(Self.fullscreenTabSwitchEvents.filter { $0.id == 1326 }.map { $0.wid }, [70217])

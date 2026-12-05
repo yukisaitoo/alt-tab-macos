@@ -198,7 +198,7 @@ class WindowCaptureScreenshots {
 
     private static func oneTimeCapture(_ scWindow: SCWindow, _ request: CaptureRequest, _ source: RefreshCausedBy, _ isPrioritized: Bool) {
         let scaleFactor = request.scaleFactor
-        Applications.screenshotThrottler.throttleOrProceed(key: "capture-wid-\(scWindow.windowID)", queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) {
+        Applications.screenshotThrottler.throttleOrProceed(key: Applications.screenshotThrottleKey(scWindow.windowID), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) {
             guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, request.window != nil else { return }
             let area = captureArea(request, scWindow.windowID)
             let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, scaleFactor)
@@ -275,7 +275,7 @@ class WindowCaptureScreenshotsPrivateApi {
         for window in ordered {
             guard let wid = window.cgWindowId else { continue }
             let isPrioritized = prioritized.contains(wid)
-            Applications.screenshotThrottler.throttleOrProceed(key: "capture-wid-\(wid)", queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window] in
+            Applications.screenshotThrottler.throttleOrProceed(key: Applications.screenshotThrottleKey(wid), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window] in
                 guard source.isStillWanted else { return }
                 guard let wid = window?.cgWindowId, let cgImage = oneTimeCapture(wid) else { return }
                 guard source.isStillWanted else { return }
