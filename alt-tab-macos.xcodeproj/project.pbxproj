@@ -256,7 +256,6 @@
 		AA2026092800000000000005 /* PermissionCheckRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000004 /* PermissionCheckRetryTests.swift */; };
 		AA0200000000000000000005 /* StartupRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0200000000000000000002 /* StartupRecovery.swift */; };
 		F09DF293C9A82AE57EF81CC0 /* SegmentSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F7489556A66B4DA9624C02 /* SegmentSymbol.swift */; };
-		F07854630B193E91A6A70D68 /* ExceptionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F019946E1A6AA4A397BAF2E1 /* ExceptionModel.swift */; };
 		F094BEC5D62972A91B2D5D9A /* UiSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FA841377A192B1168AD905 /* UiSnapshots.swift */; };
 		F0AB88C04ED19EEFF3AE645C /* AppWindowsPanelLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */; };
 		F04A69FE1D67A56C4ABBAE50 /* AppWindowsPanelLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */; };
@@ -288,6 +287,10 @@
 		F0BF9BF6992EDF84A823C1D8 /* AlertSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AA513E7AC55A10C5AFC69F /* AlertSheet.swift */; };
 		F0BB090BA64FBD24067013FB /* SegmentSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F7489556A66B4DA9624C02 /* SegmentSymbol.swift */; };
 		F0D3C7EE3A32BBD793DC1E35 /* SegmentSymbolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02140393EE73ACC3D86CFFE /* SegmentSymbolTests.swift */; };
+		F03A65897D49C937F9F540D5 /* ExceptionEnums.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E15B4E859C8515E5FF9F3A /* ExceptionEnums.swift */; };
+		F05E27D13CF8129B4A64C3F4 /* ExceptionEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D854397D56A4CDA109564E /* ExceptionEntry.swift */; };
+		F016B2BDE6CA416862947FDC /* ExceptionEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D854397D56A4CDA109564E /* ExceptionEntry.swift */; };
+		F0C8C632BCDE8C10A20A338F /* ExceptionEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F080133DFC1AFF57C8F58163 /* ExceptionEntryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -523,7 +526,6 @@
 		AA2026092800000000000004 /* PermissionCheckRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionCheckRetryTests.swift; sourceTree = "<group>"; };
 		AA0200000000000000000002 /* StartupRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupRecovery.swift; sourceTree = "<group>"; };
 		F0F7489556A66B4DA9624C02 /* SegmentSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentSymbol.swift; sourceTree = "<group>"; };
-		F019946E1A6AA4A397BAF2E1 /* ExceptionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionModel.swift; sourceTree = "<group>"; };
 		F0FA841377A192B1168AD905 /* UiSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiSnapshots.swift; sourceTree = "<group>"; };
 		F0ABA0616A6894DE38409F32 /* AppWindowsPanelLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsPanelLayout.swift; sourceTree = "<group>"; };
 		F06C191408E2A337234979D2 /* AppWindowsSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowsSelection.swift; sourceTree = "<group>"; };
@@ -547,6 +549,9 @@
 		F0085F3742F327E51771829F /* SystemKeyRepeatEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemKeyRepeatEvents.swift; sourceTree = "<group>"; };
 		F0AA513E7AC55A10C5AFC69F /* AlertSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSheet.swift; sourceTree = "<group>"; };
 		F02140393EE73ACC3D86CFFE /* SegmentSymbolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentSymbolTests.swift; sourceTree = "<group>"; };
+		F0E15B4E859C8515E5FF9F3A /* ExceptionEnums.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionEnums.swift; sourceTree = "<group>"; };
+		F0D854397D56A4CDA109564E /* ExceptionEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionEntry.swift; sourceTree = "<group>"; };
+		F080133DFC1AFF57C8F58163 /* ExceptionEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionEntryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -850,6 +855,8 @@
 				F08482054D4E9FB189B9FF3B /* PreferencesResetTests.swift */,
 				F079AFFB5C331ED28F61E8DD /* LossyDecodableArray.swift */,
 				F053958CB52F72E8A96C5893 /* LossyDecodableArrayTests.swift */,
+				F0D854397D56A4CDA109564E /* ExceptionEntry.swift */,
+				F080133DFC1AFF57C8F58163 /* ExceptionEntryTests.swift */,
 			);
 			path = preferences;
 			sourceTree = "<group>";
@@ -1021,7 +1028,7 @@
 			isa = PBXGroup;
 			children = (
 				BF0C829EAA93A4C4ADB42CF8 /* Mocks.swift */,
-				F019946E1A6AA4A397BAF2E1 /* ExceptionModel.swift */,
+				F0E15B4E859C8515E5FF9F3A /* ExceptionEnums.swift */,
 			);
 			path = "_test-support";
 			sourceTree = "<group>";
@@ -1252,6 +1259,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0C8C632BCDE8C10A20A338F /* ExceptionEntryTests.swift in Sources */,
+				F016B2BDE6CA416862947FDC /* ExceptionEntry.swift in Sources */,
+				F03A65897D49C937F9F540D5 /* ExceptionEnums.swift in Sources */,
 				F0D3C7EE3A32BBD793DC1E35 /* SegmentSymbolTests.swift in Sources */,
 				F0BB090BA64FBD24067013FB /* SegmentSymbol.swift in Sources */,
 				F0F2D8820A1A47456E992A92 /* ExceptionsTabTests.swift in Sources */,
@@ -1267,7 +1277,6 @@
 				F048E35EE77F6FD95EC59521 /* AppWindowsPanelLayoutTests.swift in Sources */,
 				F097A68C238E82C87F3EA74F /* AppWindowsSelection.swift in Sources */,
 				F04A69FE1D67A56C4ABBAE50 /* AppWindowsPanelLayout.swift in Sources */,
-				F07854630B193E91A6A70D68 /* ExceptionModel.swift in Sources */,
 				5A1100000000000000030001 /* TrackingTypes.swift in Sources */,
 				5A1100000000000000030017 /* AttentionModel.swift in Sources */,
 				5A1100000000000000030006 /* AxObserverHealth.swift in Sources */,
@@ -1378,6 +1387,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F05E27D13CF8129B4A64C3F4 /* ExceptionEntry.swift in Sources */,
 				F0BF9BF6992EDF84A823C1D8 /* AlertSheet.swift in Sources */,
 				F04D7147D462DB897ABD2D8F /* SystemKeyRepeatEvents.swift in Sources */,
 				F045C0CAD3D80336D9865F65 /* ExceptionsTabTestable.swift in Sources */,

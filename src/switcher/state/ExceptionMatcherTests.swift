@@ -1,16 +1,17 @@
 import XCTest
 
-/// Pins the per-app exception matching: whether a window is hidden from the switcher (`hide` rule)
-/// and whether AltTab's shortcuts are disabled while an app is frontmost (`ignore` rule). Operates
-/// on canonical `WindowState` / `ApplicationState` records — no `Window`/`Application` references.
+/// Pins the per-app exception matching: whether a window is hidden from the switcher (`hide` rule),
+/// whether AltTab's shortcuts are disabled while an app is frontmost (`ignore` rule), and whether its Dock
+/// preview is hidden. Operates on canonical `WindowState` / `ApplicationState` records — no
+/// `Window`/`Application` references.
 ///
 /// Groups: A per-exception hide rule · B hidesWindow (gate + hide) · C disablesShortcuts (gate + ignore) ·
-/// D the bundle-id gate and the sole covered id.
+/// D the bundle-id gate and the sole covered id · E hidesDockPreview.
 final class ExceptionMatcherTests: XCTestCase {
 
     private func entry(_ bundle: String, hide: ExceptionHidePreference = .none,
-                       ignore: ExceptionIgnorePreference = .none, titles: [String]? = nil) -> ExceptionEntry {
-        ExceptionEntry(bundleIdentifier: bundle, hide: hide, ignore: ignore, windowTitleContains: titles)
+                       ignore: ExceptionIgnorePreference = .none, titles: [String]? = nil, dock: Bool = false) -> ExceptionEntry {
+        ExceptionEntry(bundleIdentifier: bundle, hide: hide, ignore: ignore, windowTitleContains: titles, hideDockPreview: dock)
     }
 
     private func ws(title: String = "", isWindowlessApp: Bool = false) -> WindowState {
@@ -174,6 +175,34 @@ final class ExceptionMatcherTests: XCTestCase {
         XCTAssertEqual(ExceptionMatcher.soleCoveredBundleId("com.foo", among: ["com.foobar", "com.foo.app", "com.foo.app"]), "com.foo.app")
         XCTAssertNil(ExceptionMatcher.soleCoveredBundleId("com.apple", among: ["com.apple.finder", "com.apple.dock"]))
         XCTAssertNil(ExceptionMatcher.soleCoveredBundleId("com.foo", among: ["com.foobar"]))
+    }
+
+    // MARK: - E. hidesDockPreview (bundle-id gate + hideDockPreview)
+
+    func testHidesDockPreviewOfACoveredAppWithTheOptionOn() {
+        XCTAssertTrue(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.apple.FaceTime", exceptions: [entry("com.apple.FaceTime", dock: true)]))
+        XCTAssertTrue(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.foo.bar", exceptions: [entry("com.foo", dock: true)]))
+    }
+
+    func testKeepsDockPreviewWhenTheOptionIsOff() {
+        XCTAssertFalse(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.foo", exceptions: [entry("com.foo", hide: .always, ignore: .always)]))
+    }
+
+    func testKeepsDockPreviewOfAnAppTheEntryDoesNotCover() {
+        XCTAssertFalse(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.foobar", exceptions: [entry("com.foo", dock: true)]))
+        XCTAssertFalse(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.foo", exceptions: [entry("", dock: true)]))
+        XCTAssertFalse(ExceptionMatcher.hidesDockPreview(bundleIdentifier: nil, exceptions: [entry("com.foo", dock: true)]))
+    }
+
+    func testAnyCoveringEntryWithTheOptionOnIsEnough() {
+        XCTAssertTrue(ExceptionMatcher.hidesDockPreview(bundleIdentifier: "com.foo.bar",
+                                                        exceptions: [entry("com.foo.bar"), entry("com.foo", dock: true)]))
+    }
+
+    func testTheDockOptionDoesNotHideWindowsOrDisableShortcuts() {
+        let e = [entry("com.foo", dock: true)]
+        XCTAssertFalse(ExceptionMatcher.hidesWindow(ws(), appState(bundleId: "com.foo"), exceptions: e))
+        XCTAssertFalse(ExceptionMatcher.disablesShortcuts(appState(bundleId: "com.foo"), isFullscreen: true, exceptions: e))
     }
 }
 

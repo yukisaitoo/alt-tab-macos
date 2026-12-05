@@ -297,9 +297,8 @@ class ExceptionsTab {
     }
 
     private static func summaryString(for entry: ExceptionEntry) -> String {
-        let format = NSLocalizedString("%@: %@", comment: "Exceptions list: a rule, then its condition, e.g. \"Hide: Always\"")
-        return ExceptionRowSummary.text(entry, hide: { String(format: format, NSLocalizedString("Hide", comment: ""), $0.localizedString) },
-                                        ignore: { String(format: format, NSLocalizedString("Ignore shortcuts", comment: ""), $0.localizedString) })
+        ExceptionRowSummary.text(entry, hide: NSLocalizedString("Hide", comment: ""), ignore: NSLocalizedString("Ignore shortcuts", comment: ""),
+                                 dockPreview: NSLocalizedString("No Dock preview", comment: "Exceptions list: the app's Dock preview is hidden"))
     }
 
     // MARK: - Table

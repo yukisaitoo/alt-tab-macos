@@ -30,11 +30,12 @@ enum ShortcutExceptionContextResolver {
     }
 }
 
-/// Matches windows/apps against the user's exception rules. Two independent, pure questions:
+/// Matches windows/apps against the user's exception rules. Three independent, pure questions:
 ///   • `hidesWindow` — should this window be hidden from the switcher? (the exception's `hide` rule)
 ///   • `disablesShortcuts` — should AltTab's global shortcuts be turned off while this app is
 ///     frontmost? (the exception's `ignore` rule)
-/// Both share the bundle-id gate `covers`. Operates on canonical `WindowState` / `ApplicationState`
+///   • `hidesDockPreview` — should hovering this app's Dock icon show nothing? (`hideDockPreview`)
+/// All share the bundle-id gate `covers`. Operates on canonical `WindowState` / `ApplicationState`
 /// records — no `Window`/`Application` references, so it tests with plain data.
 enum ExceptionMatcher {
     /// See "Bundle-id gate" in ExceptionMatcherSpecs.md.
@@ -83,5 +84,11 @@ enum ExceptionMatcher {
         return exceptions.contains { e in
             covers(e.bundleIdentifier, bundleId: id) && (e.ignore == .always || (e.ignore == .whenFullscreen && isFullscreen))
         }
+    }
+
+    /// nil bundle-id never matches.
+    static func hidesDockPreview(bundleIdentifier id: String?, exceptions: [ExceptionEntry]) -> Bool {
+        guard let id else { return false }
+        return exceptions.contains { $0.hideDockPreview && covers($0.bundleIdentifier, bundleId: id) }
     }
 }

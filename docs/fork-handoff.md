@@ -136,8 +136,8 @@ fails (two tiles for a 3-tab window).
 ## What the fork is
 
 - **Kept:** the thumbnail switcher (one style; Size Small/Medium/Large; Show titles incl. None), window tracking, the
-  Exceptions list (prefix matching on bundle ID, at a dot boundary, is intended; the Dock panel ignores the list on
-  purpose), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
+  Exceptions list (prefix matching on bundle ID, at a dot boundary, is intended; the Dock panel follows only each
+  entry's "Hide Dock preview" switch), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
   Reset (in General → Troubleshooting), `Benchmark`, `MainThreadStall`, `MainThreadWatchdog`, snapshot mode, the
   test scenario simulator (the safety net for window tracking).
 - **Removed** (find originals with `git log upstream/master -- <path>`): the paid tier, Sparkle, AppCenter,

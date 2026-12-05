@@ -13,6 +13,7 @@ class ExceptionEditorView: NSView {
     private let bundleIdField = NSTextField(string: "")
     private let hideDropdown = PopupButtonLikeSystemSettings()
     private let ignoreDropdown = PopupButtonLikeSystemSettings()
+    private let dockPreviewSwitch = NSSwitch()
     private lazy var patternsRow = makePatternsRow()
     private let patternsListStack = NSStackView()
 
@@ -84,12 +85,14 @@ class ExceptionEditorView: NSView {
         let hideRow = makeHideRow()
         let patternsRow = self.patternsRow
         let ignoreRow = makeIgnoreRow()
+        let dockPreviewRow = makeDockPreviewRow()
         addToGroup(rows, view: bundleRow, addSeparator: false)
         addToGroup(rows, view: hideRow, addSeparator: true)
         rows.addArrangedSubview(patternsRow)
         patternsRow.leadingAnchor.constraint(equalTo: rows.leadingAnchor).isActive = true
         patternsRow.trailingAnchor.constraint(equalTo: rows.trailingAnchor).isActive = true
         addToGroup(rows, view: ignoreRow, addSeparator: true)
+        addToGroup(rows, view: dockPreviewRow, addSeparator: true)
         // The card is a background sibling (not the rows' container) so the stack drives its size.
         let card = TableGroupView.makeCard()
         let group = NSView()
@@ -156,6 +159,15 @@ class ExceptionEditorView: NSView {
         ignoreDropdown.target = self
         ignoreDropdown.action = #selector(ignoreChanged(_:))
         return makeRow(label: label, control: ignoreDropdown)
+    }
+
+    private func makeDockPreviewRow() -> NSView {
+        let label = makeRowLabel(NSLocalizedString("Hide Dock preview", comment: ""))
+        dockPreviewSwitch.controlSize = .mini
+        dockPreviewSwitch.translatesAutoresizingMaskIntoConstraints = false
+        dockPreviewSwitch.target = self
+        dockPreviewSwitch.action = #selector(dockPreviewChanged(_:))
+        return makeRow(label: label, control: dockPreviewSwitch)
     }
 
     private func makePatternsRow() -> NSStackView {
@@ -252,6 +264,7 @@ class ExceptionEditorView: NSView {
         // the menus list every case in order (`makeHideRow`, `makeIgnoreRow`)
         hideDropdown.selectItem(at: entry.hide.index)
         ignoreDropdown.selectItem(at: entry.ignore.index)
+        dockPreviewSwitch.state = entry.hideDockPreview ? .on : .off
         rebuildPatternsList()
         updatePatternsVisibility()
     }
@@ -287,6 +300,11 @@ class ExceptionEditorView: NSView {
 
     @objc private func ignoreChanged(_ sender: NSPopUpButton) {
         entry.ignore = ExceptionIgnorePreference.allCases[sender.indexOfSelectedItem]
+        emitChange()
+    }
+
+    @objc private func dockPreviewChanged(_ sender: NSSwitch) {
+        entry.hideDockPreview = sender.state == .on
         emitChange()
     }
 

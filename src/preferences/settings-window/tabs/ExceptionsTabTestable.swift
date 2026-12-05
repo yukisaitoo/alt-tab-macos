@@ -1,12 +1,12 @@
 import Foundation
 
-/// The one line under each app in the Exceptions list: each rule that can act, worded by `hide` / `ignore`, joined
-/// by " • ". A window-title rule with no non-empty pattern hides nothing, so it is left out.
+/// The one line under each app in the Exceptions list: the name of each rule that can act, without its condition,
+/// joined by " • ". A window-title rule with no non-empty pattern hides nothing, so it is left out.
 enum ExceptionRowSummary {
-    static func text(_ e: ExceptionEntry, hide: (ExceptionHidePreference) -> String,
-                     ignore: (ExceptionIgnorePreference) -> String) -> String {
+    static func text(_ e: ExceptionEntry, hide: String, ignore: String, dockPreview: String) -> String {
         let hides = e.hide == .windowTitleContains ? e.windowTitleContains?.contains { !$0.isEmpty } == true : e.hide != .none
-        return ((hides ? [hide(e.hide)] : []) + (e.ignore == .none ? [] : [ignore(e.ignore)])).joined(separator: " • ")
+        return ((hides ? [hide] : []) + (e.ignore == .none ? [] : [ignore]) + (e.hideDockPreview ? [dockPreview] : []))
+            .joined(separator: " • ")
     }
 }
 

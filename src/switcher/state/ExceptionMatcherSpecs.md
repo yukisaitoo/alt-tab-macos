@@ -2,14 +2,16 @@
 
 ## Summary
 
-The Exceptions tab lets the user add per-app rules. `ExceptionMatcher` answers the two questions those
-rules drive, both pure:
+The Exceptions tab lets the user add per-app rules. `ExceptionMatcher` answers the three questions those
+rules drive, all pure:
 
 - **`hidesWindow`** — should this window be hidden from the switcher? (the exception's `hide` rule)
 - **`disablesShortcuts`** — should AltTab's global shortcuts be turned off while this app is frontmost?
   (the exception's `ignore` rule)
+- **`hidesDockPreview`** — should hovering this app's Dock icon show nothing? (the exception's
+  `hideDockPreview` switch; independent of `hide`)
 
-Both share a **bundle-id gate**: an exception applies to an app iff it *covers* the app's bundle id.
+All share a **bundle-id gate**: an exception applies to an app iff it *covers* the app's bundle id.
 
 ## Behavior & edge cases
 

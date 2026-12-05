@@ -136,7 +136,7 @@ class Preferences {
     static func defaultExceptions() -> String {
         return jsonEncode([
             ExceptionEntry(bundleIdentifier: "com.apple.finder", hide: .whenNoOpenWindow, ignore: .none),
-            ExceptionEntry(bundleIdentifier: "com.apple.FaceTime", hide: .whenNoOpenWindow, ignore: .none),
+            ExceptionEntry(bundleIdentifier: "com.apple.FaceTime", hide: .whenNoOpenWindow, ignore: .none, hideDockPreview: true),
             ExceptionEntry(bundleIdentifier: "com.apple.ScreenSharing", hide: .none, ignore: .whenFullscreen),
             ExceptionEntry(bundleIdentifier: "com.microsoft.rdc.macos", hide: .none, ignore: .whenFullscreen),
             ExceptionEntry(bundleIdentifier: "com.teamviewer.TeamViewer", hide: .none, ignore: .whenFullscreen),
@@ -282,37 +282,5 @@ class CachedUserDefaults {
         let defaultFinalValue = getterFn(defaultStringValue)!
         store(key, defaultFinalValue, seen)
         return defaultFinalValue
-    }
-}
-
-struct ExceptionEntry: Codable {
-    var bundleIdentifier: String
-    var hide: ExceptionHidePreference
-    var ignore: ExceptionIgnorePreference
-    var windowTitleContains: [String]?
-
-    init(bundleIdentifier: String, hide: ExceptionHidePreference, ignore: ExceptionIgnorePreference, windowTitleContains: [String]? = nil) {
-        self.bundleIdentifier = bundleIdentifier
-        self.hide = hide
-        self.ignore = ignore
-        self.windowTitleContains = windowTitleContains
-    }
-
-    // Permissive decoder so we can read both the legacy single-string shape
-    // (windowTitleContains: String?) and the current array shape ([String]?). Without this, a legacy
-    // entry would fail to decode and be skipped by `CachedUserDefaults.jsonArray`, and the next save
-    // from Settings would drop it with its patterns.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.bundleIdentifier = try c.decode(String.self, forKey: .bundleIdentifier)
-        self.hide = try c.decode(ExceptionHidePreference.self, forKey: .hide)
-        self.ignore = try c.decode(ExceptionIgnorePreference.self, forKey: .ignore)
-        if let array = try? c.decode([String].self, forKey: .windowTitleContains) {
-            self.windowTitleContains = array.isEmpty ? nil : array
-        } else if let string = try? c.decode(String.self, forKey: .windowTitleContains), !string.isEmpty {
-            self.windowTitleContains = [string]
-        } else {
-            self.windowTitleContains = nil
-        }
     }
 }

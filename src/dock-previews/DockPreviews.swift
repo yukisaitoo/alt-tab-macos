@@ -98,7 +98,8 @@ enum DockPreviews {
         let waited = hoverStart.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
         if generation == hoverGeneration { hoverStart = nil }
         // previews can be turned off while the read is in flight
-        guard Preferences.dockPreviews, let item, let application = application(for: item) else { return }
+        guard Preferences.dockPreviews, let item, let application = application(for: item),
+              !ExceptionMatcher.hidesDockPreview(bundleIdentifier: application.bundleIdentifier ?? item.bundleId, exceptions: Preferences.exceptions) else { return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let hover = DockPreviewsRules.Hover(pid: application.pid,
             icon: DockPreviewsRules.cocoaRect(axFrame: item.axFrame, primaryScreenHeight: primaryHeight))
