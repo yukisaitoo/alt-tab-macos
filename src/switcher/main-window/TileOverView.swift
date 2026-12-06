@@ -124,14 +124,7 @@ class TileOverView: FlippedView {
     /// action. Slots stay fixed, so a missing button leaves a gap rather than moving the others.
     static func buttonOrigins(_ window: Window, anchor: CGPoint) -> [CGPoint?] {
         buttonTypes.enumerated().map { i, type in
-            isAvailable(type, window) ? CGPoint(x: anchor.x + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: anchor.y) : nil
-        }
-    }
-
-    private static func isAvailable(_ type: TrafficLightButtonType, _ window: Window) -> Bool {
-        switch type {
-            case .close: return window.canBeClosed()
-            case .miniaturize, .fullscreen: return window.canBeMinDeminOrFullscreened()
+            window.offers(type) ? CGPoint(x: anchor.x + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: anchor.y) : nil
         }
     }
 

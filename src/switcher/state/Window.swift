@@ -214,6 +214,17 @@ class Window {
         if isAwaited, let cgWindowId { App.thumbnailArrived(cgWindowId) }
     }
 
+    /// Whether the window's tile shows this button. Display only: the commands keep their own checks, so a
+    /// shortcut still reaches a window whose tile hides the button. Buttons never read count as offered.
+    func offers(_ button: TrafficLightButtonType) -> Bool {
+        let offered = semanticSurface?.titleBarButtons ?? .all
+        switch button {
+            case .close: return canBeClosed() && offered.contains(.close)
+            case .miniaturize: return canBeMinDeminOrFullscreened() && offered.contains(.minimize)
+            case .fullscreen: return canBeMinDeminOrFullscreened() && offered.contains(.fullscreen)
+        }
+    }
+
     /// Closing presses the window's AX close button, so it needs an element too; see `canBeMinDeminOrFullscreened`.
     func canBeClosed() -> Bool {
         return !self.isWindowlessApp && (axUiElement != nil || altTabWindow() != nil)

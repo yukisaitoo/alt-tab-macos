@@ -378,12 +378,13 @@ class Applications {
             guard let app else { return }
             guard wid != TilesPanel.windowIdSnapshot else { return }
             let isSelf = app.pid == AXUIElement.currentProcessPid
-            let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute]
+            let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute] + titleBarButtonKeys
             let a = try element.attributes(keys, pid: app.pid)
-            let semantic = SemanticSurface(title: a.title, subrole: a.subrole, role: a.role, isMain: a.isMain)
+            let semantic = SemanticSurface(title: a.title, subrole: a.subrole, role: a.role, isMain: a.isMain,
+                titleBarButtons: titleBarButtons(a, element, app.pid))
             let raw = currentRaw(discoveredRaw)
-            let tabObservation: TabGroupObservation = isSelf ? .unknown : element.tabGroupObservation(pid: app.pid)
             let isFullscreen = WsWindowState.isFullscreen(raw)
+            let tabObservation: TabGroupObservation = isSelf ? .unknown : element.tabGroupObservation(pid: app.pid)
             // Both from the SAME WindowServer snapshot this discovery already holds. Minimized is the WS
             // minimized tag, not an AX read, so a busy app cannot delay it; the tag is distinct from the
             // ordered-out bit, which is also cleared for closing, app-hidden and other-Space windows.
@@ -426,6 +427,21 @@ class Applications {
                 if newlyTracked { Windows.reseedZOrderDuringStartup() }
             }
         }
+    }
+
+    /// Read with every window description (discovery and the title refresh), so the buttons follow a window
+    /// whose title bar changes.
+    private static let titleBarButtonKeys = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute,
+                                             kAXFullScreenButtonAttribute, kAXFullscreenAttribute]
+
+    /// A window that is itself fullscreen keeps all three: a dialog or panel can't be, and what a hidden title
+    /// bar reports has not been measured.
+    private static func titleBarButtons(_ a: AXAttributes, _ element: AXUIElement, _ pid: pid_t) -> TitleBarButtons {
+        guard a.isFullscreen != true else { return .all }
+        return .offered(closeButton: a.closeButton != nil, minimizeButton: a.minimizeButton != nil,
+            fullScreenButton: a.fullScreenButton != nil,
+            minimizeSettable: { element.isSettable(kAXMinimizedAttribute, pid: pid) },
+            fullScreenSettable: { element.isSettable(kAXFullscreenAttribute, pid: pid) })
     }
 
     /// **The surface is judged as it is when accessibility describes it, not as it was when the sweep listed
@@ -1120,7 +1136,7 @@ class Applications {
             // ordered-out window reports its AXTabGroup inconsistently mid-transition, and order-out never
             // changes tab membership anyway. Saves the kAXChildren IPC too.
             let readTabs = !isSelf && reconcileTabs
-            let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute]
+            let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute] + titleBarButtonKeys
             let a: AXAttributes
             do {
                 a = try axWindow.attributes(keys, pid: app.pid)
@@ -1156,7 +1172,8 @@ class Applications {
                 // raw-fact ingestion stays here (bestEffortTitle needs the CG-title fallback IPC); the
                 // tab reconcile + re-render decision is the reducer's `.titleAndTabsRead` branch
                 let newTitle = window.bestEffortTitle(title)
-                let semantic = SemanticSurface(title: newTitle, subrole: a.subrole, role: a.role, isMain: a.isMain)
+                let semantic = SemanticSurface(title: newTitle, subrole: a.subrole, role: a.role, isMain: a.isMain,
+                    titleBarButtons: titleBarButtons(a, axWindow, app.pid))
                 guard Windows.reevaluateAdmission(window, semantic) else { return }
                 let changed = window.title != newTitle
                 if changed { window.title = newTitle }

@@ -300,4 +300,17 @@ final class WindowAdmissionResolverTests: XCTestCase {
         XCTAssertEqual(WindowAdmissionResolver.resolve(p, semantic(title: nil, subrole: kAXUnknownSubrole, isMain: true)),
             .destination(.mainWindow))
     }
+
+    func testButtonsTheWindowReportsAreOfferedWithoutAskingMore() {
+        let offered = TitleBarButtons.offered(closeButton: true, minimizeButton: true, fullScreenButton: true,
+            minimizeSettable: { XCTFail("asked"); return false }, fullScreenSettable: { XCTFail("asked"); return false })
+        XCTAssertEqual(offered, .all)
+    }
+
+    func testAMissingButtonIsOfferedOnlyWhenTheWindowAcceptsTheChange() {
+        XCTAssertEqual(TitleBarButtons.offered(closeButton: false, minimizeButton: false, fullScreenButton: false,
+            minimizeSettable: { false }, fullScreenSettable: { false }), [])
+        XCTAssertEqual(TitleBarButtons.offered(closeButton: false, minimizeButton: false, fullScreenButton: false,
+            minimizeSettable: { true }, fullScreenSettable: { false }), .minimize)
+    }
 }

@@ -57,8 +57,7 @@ final class AppWindowTile: NSView {
         buttons.forEach { $0.window_ = window }
         thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? NativeLook.dimmedOpacity : 1
         thumbnailShadow.layer!.opacity = thumbnail.layer!.opacity
-        layoutContent(width, thumbnailSize)
-        refreshButtons(window)
+        layoutContent(window, width, thumbnailSize)
         refreshColors()
     }
 
@@ -92,16 +91,22 @@ final class AppWindowTile: NSView {
         thumbnail.layer!.borderWidth = showsCapture ? 0.5 : 0
     }
 
-    private func layoutContent(_ width: CGFloat, _ thumbnailSize: CGSize) {
+    /// The buttons the window offers sit at the left in their usual order, and the icon and title follow them, so a
+    /// window offering none (a dialog) starts its title at the edge.
+    private func layoutContent(_ window: Window, _ width: CGFloat, _ thumbnailSize: CGSize) {
         typealias L = AppWindowsPanelLayout
         let inset = L.tileInset
         frame.size = NSSize(width: width, height: L.tileHeight)
+        let shown = buttons.filter { window.offers($0.type) }
         let buttonY = inset + ((L.titleHeight - TrafficLightButton.size) / 2).rounded()
-        for (i, button) in buttons.enumerated() {
+        buttons.forEach { $0.isHidden = true }
+        for (i, button) in shown.enumerated() {
+            button.isHidden = false
             button.frame.origin = NSPoint(x: inset + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: buttonY)
         }
         let rowY = inset
-        let iconX = inset + NativeLook.windowButtonsWidth + NativeLook.windowButtonsGap
+        let buttonsWidth = shown.last.map { $0.frame.maxX - inset + NativeLook.windowButtonsGap } ?? 0
+        let iconX = inset + buttonsWidth
         appIcon.frame = NSRect(x: iconX, y: rowY + ((L.titleHeight - L.iconSize) / 2).rounded(), width: L.iconSize, height: L.iconSize)
         let titleX = appIcon.frame.maxX + L.iconTitleSpacing
         title.frame = NSRect(x: titleX, y: rowY, width: width - titleX - inset, height: L.titleHeight)
@@ -109,10 +114,6 @@ final class AppWindowTile: NSView {
         thumbnail.frame = NSRect(x: ((width - thumbnailSize.width) / 2).rounded(), y: thumbnailY, width: thumbnailSize.width, height: thumbnailSize.height)
         thumbnailShadow.frame = thumbnail.frame
         NativeLook.applyThumbnailShadow(thumbnailShadow.layer!, size: thumbnailSize)
-    }
-
-    private func refreshButtons(_ window: Window) {
-        buttons.forEach { $0.isHidden = !($0.type == .close ? window.canBeClosed() : window.canBeMinDeminOrFullscreened()) }
     }
 
     /// Layer colours don't follow a Dark/Light switch on their own, so they are resolved again on each update

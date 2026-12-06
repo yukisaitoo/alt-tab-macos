@@ -471,7 +471,7 @@ enum UiSnapshots {
     /// app's panel don't reliably drive, so the check reads the button's tooltip text instead.
     private static func checkCloseButtonTooltip() {
         guard let tile = SwitcherSession.current.flatMap({ session in shownTiles.first { $0.index == session.selectedIndex } })?.view,
-              tile.window_?.canBeClosed() == true else { return check("tooltip", .skipped("the selected tile has no close button")) }
+              tile.window_?.offers(.close) == true else { return check("tooltip", .skipped("the selected tile has no close button")) }
         let overlay = TilesView.thumbnailOverView
         let hovered = overlay.isShowingWindowControls ? overlay.previousTarget : nil
         overlay.showWindowControls(for: tile)

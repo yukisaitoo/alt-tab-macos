@@ -132,6 +132,9 @@ extension AXUIElement {
             case kAXFocusedWindowAttribute: result.focusedWindow = castSafely(value)
             case kAXMainWindowAttribute: result.mainWindow = castSafely(value)
             case kAXCloseButtonAttribute: result.closeButton = castSafely(value)
+            case kAXMinimizeButtonAttribute: result.minimizeButton = castSafely(value)
+            case kAXFullScreenButtonAttribute: result.fullScreenButton = castSafely(value)
+            case kAXFullscreenAttribute: result.isFullscreen = castSafely(value)
             case kAXChildrenAttribute: result.children = castSafely(value)
             case kAXSelectedChildrenAttribute: result.selectedChildren = castSafely(value)
             case kAXWindowsAttribute: result.windows = castSafely(value)
@@ -146,6 +149,15 @@ extension AXUIElement {
     /// pid-aware variant of `attributes(_:)` — routes the own-process read to main. See `onCorrectThread(pid:_:)`.
     func attributes(_ keys: [String], pid: pid_t) throws -> AXAttributes {
         try Self.onCorrectThread(pid: pid) { try attributes(keys) }
+    }
+
+    /// Whether the app would accept a write of `key`; true when it can't say (busy, or no answer), so a stalled
+    /// app is not taken at its silence.
+    func isSettable(_ key: String, pid: pid_t) -> Bool {
+        Self.onCorrectThread(pid: pid) {
+            var settable = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(self, key as CFString, &settable) != .success || settable.boolValue
+        }
     }
 
     /// The app's focused window. Call off main: the dedicated element carries the measured 250ms cap, so a wedged
@@ -411,6 +423,9 @@ struct AXAttributes {
     var focusedWindow: AXUIElement?
     var mainWindow: AXUIElement?
     var closeButton: AXUIElement?
+    var minimizeButton: AXUIElement?
+    var fullScreenButton: AXUIElement?
+    var isFullscreen: Bool?
     var appIsRunning: Bool?
     var url: URL?
     var statusLabel: String?

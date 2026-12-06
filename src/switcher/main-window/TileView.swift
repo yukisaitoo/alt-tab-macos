@@ -287,7 +287,8 @@ class TileView: FlippedView {
         updateDockLabelIconPosition()
     }
 
-    /// A windowless app can't be closed, minimized or made fullscreen, so its tile has none.
+    /// A slot is empty when the window doesn't offer that button (`Window.offers`): a windowless app, or a
+    /// dialog that can't be minimized.
     private func updateRestingButtons() {
         let origins = window_.map { TileOverView.buttonOrigins($0, anchor: buttonsOrigin) } ?? []
         let scale = NSScreen.preferred.backingScaleFactor

@@ -43,6 +43,7 @@ struct SemanticSurface: Equatable {
     let subrole: String?
     let role: String?
     let isMain: Bool?
+    var titleBarButtons: TitleBarButtons = .all
 
     var hasTitle: Bool { !(title ?? "").isEmpty }
     var isWindowRole: Bool { role == kAXWindowRole }
@@ -218,5 +219,28 @@ enum WindowAdmissionResolver {
                 !$0.bounds.intersection(strip).isEmpty && $0.bounds.minX == strip.minX &&
                 $0.bounds.width == strip.width && strip.minY < $0.bounds.minY + strip.height
         }?.wid
+    }
+}
+
+/// The title-bar buttons a tile offers for its window.
+struct TitleBarButtons: OptionSet, Equatable {
+    let rawValue: UInt8
+    static let close = TitleBarButtons(rawValue: 1)
+    static let minimize = TitleBarButtons(rawValue: 2)
+    static let fullscreen = TitleBarButtons(rawValue: 4)
+    static let all: TitleBarButtons = [.close, .minimize, .fullscreen]
+
+    /// Close is offered when the window has a close button, which is what closing presses for another app's
+    /// window. Minimize and fullscreen are offered when the window has the button, or else when it accepts the
+    /// change, so a missing button alone doesn't hide a change the window would take. Measured: TextEdit's Open
+    /// dialog reports a standard window with no buttons and refuses both. The settable reads cost a round trip
+    /// each, so they run only for a missing button.
+    static func offered(closeButton: Bool, minimizeButton: Bool, fullScreenButton: Bool,
+                        minimizeSettable: () -> Bool, fullScreenSettable: () -> Bool) -> TitleBarButtons {
+        var offered = TitleBarButtons()
+        if closeButton { offered.insert(.close) }
+        if minimizeButton || minimizeSettable() { offered.insert(.minimize) }
+        if fullScreenButton || fullScreenSettable() { offered.insert(.fullscreen) }
+        return offered
     }
 }
