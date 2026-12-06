@@ -17,6 +17,17 @@ Ordinary AppKit calls can be a synchronous XPC round trip: making a text field r
 # Comments
 The general rules are in the user-level instructions. In this repo, the outside-world facts worth a comment are macOS, CGS, SkyLight and AppKit behaviour; prefer measured evidence over recollection.
 
+# Identity and security
+- The bundle id is `com.yukisaitoo.alt-tab-macos`. Never rename the app or change its icon: they stay AltTab's.
+- No URL scheme, and nothing spawns a shell; don't reintroduce either.
+- Library validation is on: a dynamic framework must be signed with the same certificate. Release is signed with
+  `Local Self-Signed`, hardened runtime, no `get-task-allow`, not notarized.
+- The vendored ShortcutRecorder (`vendor/ShortcutRecorder`) is locally modified (see its `UPSTREAM`); don't
+  replace it wholesale.
+- The fork no longer merges upstream. To pick up an upstream fix, `git fetch upstream`, read it with `git show`,
+  and write an equivalent change. `upstream` is fetch-only.
+
 # Workflow
+- How to build, test, install, run snapshot mode and edit the Xcode project: `ai/README.md`.
 - After a change, run `bash ai/build.sh` (the app) and `bash ai/test.sh` (unit tests). Run both: the `unit-tests` target has its own source list and never builds the app target.
 - Commit messages are one short, plain line describing the change for a user (e.g. "Remove Settings search and add a Debug snapshot mode for checking the UI"). The owner makes the commits; propose a message rather than committing

@@ -195,6 +195,7 @@ extension AXUIElement {
         return elements.allSatisfy(isElement) ? elements : elements.filter(isElement)
     }
 
+    /// Checks CF types by hand: `as?` to a CF type always succeeds, whatever the value really is.
     private func castSafely<T>(_ value: CFTypeRef) -> T? {
         if T.self == AXUIElement.self, CFGetTypeID(value) != AXUIElementGetTypeID() { return nil }
         if T.self == [AXUIElement].self { return Self.onlyElements(value) as? T }

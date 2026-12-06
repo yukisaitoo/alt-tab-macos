@@ -28,3 +28,5 @@ macOS-reserved one.
   nothing is left. Cancel on any dialog refuses the edit, keeping the unassigns already made. The arrows and a
   candidate that is itself on a reserved chord can't be unassigned, so their dialog has OK alone and the edit is
   refused.
+- **A click on blank page space doesn't end recording.** Checked on screen with and without the page refusing first
+  responder: AppKit leaves the recorder recording either way. Accepted as is.
