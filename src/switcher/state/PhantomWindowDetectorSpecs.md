@@ -57,6 +57,9 @@ window's own tile is hidden on the summon right after switching back to its Spac
   phantom; a group member is not a phantom while its group has a screen claim
   (`TabGroupsTable.hasScreenClaim`); otherwise the member is judged on its own facts, so a group whose
   members are all Space-less (dead Finder tab remains) can be phantom.
+  **Known gap:** a borrowed Space counts as a claim, and a dead group's members can keep lending one to each
+  other on every Spaces sync, so its ghost tile stays. The mechanism, and why ignoring borrowed Spaces is not
+  the fix, are on `hasScreenClaim`.
 - **`cgsVerdict`** — authoritative; the reducer's `.cgsWindowListsRead` runs it with the two CGS lists from
   `Applications.refreshWindowsViaWindowServer`, and its answer is latched. Owns the full verdict, including
   clearing. First match wins:

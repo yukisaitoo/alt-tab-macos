@@ -40,3 +40,12 @@ All share a **bundle-id gate**: an exception applies to an app iff it *covers* t
   window shown on another display does not count, and neither does one whose Space membership was never
   observed (`Window.init` guesses the current Space). App-only, unknown, or an exact identity not yet
   represented read the active window's flag, or a fullscreen window of the app on the current Space.
+
+## Not yet checked live
+
+The two Remote Desktop cases above are pinned only by unit tests. With a Remote Desktop app and two displays,
+run a Debug build with `--logs=debug` and keep the app's default exception (Ignore shortcuts: When fullscreen):
+- Start a fullscreen session, swipe to another Space, swipe back. The log shows `disabled:true` and ⌘⇥ goes to
+  the remote machine.
+- With the session fullscreen on one display, click a windowed Remote Desktop window on the other. The log
+  shows `disabled:false` and AltTab's switcher opens there.

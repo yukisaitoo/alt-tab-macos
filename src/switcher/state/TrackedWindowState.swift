@@ -342,6 +342,11 @@ struct TabGroupsTable: Equatable {
     /// group whose EVERY member is Space-less is dead remains (Finder retains destroyed tab windows), and
     /// exempting those from phantom detection kept a ghost tile visible forever and shielded the corpses
     /// from the dead-window sweep. `spaceIdsOf` reads from whichever window store the caller owns.
+    /// Known gap: a BORROWED Space counts as a claim, so a dead group can keep one forever. When a background
+    /// member is synced before its representative, it borrows the representative's Space (`applyWindowSpaces`),
+    /// the representative then reads empty and borrows it back (`showAsGroupRepresentative`), and every sync
+    /// repeats that loan. Ignoring borrowed Spaces here is not the fix: a live group's representative is
+    /// briefly Space-less mid-swap, and its ghost tile would flicker.
     func hasScreenClaim(_ gid: Int, held: Set<CGWindowID>, spaceIdsOf: (CGWindowID) -> [UInt64]?) -> Bool {
         (membersByGroup[gid] ?? []).contains { !(spaceIdsOf($0)?.isEmpty ?? true) || held.contains($0) }
     }
