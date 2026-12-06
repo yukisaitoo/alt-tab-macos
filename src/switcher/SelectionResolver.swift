@@ -39,7 +39,7 @@ enum SelectionDecision: Equatable {
     /// No visible window in the list. Wrapper: clear `selectedTarget` and the hover.
     case clearTargetAndHover
 
-    /// "From scratch" initial-pick path. Wrapper: the initial-pick reset (`Windows.resetForInitialPick`), then
+    /// "From scratch" initial-pick path. Wrapper: the initial-pick reset (`SwitcherSelection.resetForInitialPick`), then
     /// move selection to `index`.
     case resetThenSelect(Int)
 
@@ -84,7 +84,7 @@ enum SelectionResolver {
         return adapt(i, visibleIndexes: visibleIndexes)
     }
 
-    /// The index `Windows.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's. The
+    /// The index `SwitcherSelection.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's. The
     /// switcher opens on the window the user is on, so a quick tap of the shortcut changes nothing: the drawn
     /// window focused most recently while an app is frontmost, else the first drawn one.
     static func initialPickIndex(_ i: SelectionInputs) -> Int? {

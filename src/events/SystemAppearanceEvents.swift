@@ -10,6 +10,6 @@ class SystemAppearanceEvents {
         Logger.info { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") ?? "Light" }
         App.resetPreferencesDependentComponents()
         // the reset gives an open switcher an empty scroll view, and apps redraw in the new appearance
-        App.refreshOpenUiAfterExternalEvent(Windows.list)
+        Switcher.refreshOpenUiAfterExternalEvent(Windows.list)
     }
 }

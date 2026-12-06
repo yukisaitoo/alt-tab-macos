@@ -37,7 +37,7 @@ that wid from the set, and the traversal stops only when every requested root is
 
 ## The second rule: WHOSE tab is it? (`isPlausibleInactiveTab`)
 
-The same file also gates the OTHER brute-force scan — `Applications.discoverInactiveTabs`, which hunts an
+The same file also gates the OTHER brute-force scan — `InactiveTabDiscovery.scan`, which hunts an
 app's inactive tabs, since no per-Space CGS list holds them. That scan is run for ONE window's missing tab titles and
 matches candidates on TITLE alone, which cannot tell two windows apart at all: two Finder windows browsing
 the same folders each have a tab called "lwouis" (tab titles are not window titles, and no reliable
@@ -47,7 +47,7 @@ When the scan run for window A adopts a tab of window B, nothing breaks immediat
 member is simply hidden — but when the user later switches to that tab it becomes the REPRESENTATIVE of A's
 group, so every real member of A stops being drawn and A vanishes from the switcher.
 
-The on-screen gate in `discoverInactiveTabs` does not reach this one: an inactive tab of another window is
+The on-screen gate in `InactiveTabDiscovery.scan` does not reach this one: an inactive tab of another window is
 not on screen either, so it looks exactly like one of ours.
 
 **The caller must source those frames from the WindowServer, not from the tracked window list.** The rule can

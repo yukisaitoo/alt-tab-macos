@@ -32,12 +32,12 @@ enum UiSnapshots {
         catch { Logger.error { "snapshot: can't create \(path): \(error)" } }
         savedPointer = CGEvent(source: nil)?.location
         parkPointer()
-        steps.append(("", { App.showUi(); return nil }))
+        steps.append(("", { Switcher.showUi(); return nil }))
         steps.append(("switcher", { TilesPanel.shared.contentView }))
         // the last shown tile; with "Show apps with no open window: Show at the end" that is a windowless app's
         steps.append(("switcher-last-selected", { selectLastShownWindow(); return TilesPanel.shared.contentView }))
         addSwitcherCheckSteps()
-        steps.append(("", { App.hideUi(); return nil }))
+        steps.append(("", { Switcher.hideUi(); return nil }))
         addTileContentCheckSteps()
         addAppWindowsPanelSteps()
         addLightModeSteps()
@@ -89,14 +89,14 @@ enum UiSnapshots {
             return nil
         }))
         steps.append(("app-windows-panel-overflow", { checkOneRowPanel(); return AppWindowsPanel.shared?.contentView }))
-        steps.append(("", { App.showUi(); return nil }))
-        steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
+        steps.append(("", { Switcher.showUi(); return nil }))
+        steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); Switcher.hideUi(); return nil }))
     }
 
     private static func addLightModeSteps() {
-        steps.append(("", { setAppAppearance(.aqua); App.showUi(); return nil }))
+        steps.append(("", { setAppAppearance(.aqua); Switcher.showUi(); return nil }))
         steps.append(("switcher-light", { TilesPanel.shared.contentView }))
-        steps.append(("", { App.hideUi(); showAppWindowsPanelForBusiestApp(); return nil }))
+        steps.append(("", { Switcher.hideUi(); showAppWindowsPanelForBusiestApp(); return nil }))
         steps.append(("app-windows-panel-light", { AppWindowsPanel.shared?.contentView }))
         steps.append(("", { setAppAppearance(nil); return nil }))
     }
@@ -141,7 +141,7 @@ enum UiSnapshots {
         guard let index = Windows.list.lastIndex(where: { $0.shouldShowTheUser }) else {
             return Logger.error { "snapshot: switcher-last-selected has no shown window to select" }
         }
-        Windows.updateSelectedAndHoveredWindowIndex(index)
+        SwitcherSelection.updateSelectedAndHoveredWindowIndex(index)
     }
 
     private static func showAppWindowsPanelForBusiestApp(anchor: AppWindowsPanelAnchor? = nil) {
@@ -408,8 +408,8 @@ enum UiSnapshots {
         let startRow = (rows.count - 1) / 2
         let start = rows[startRow][rows[startRow].count / 2]
         guard let startIndex = TilesView.recycledViews.firstIndex(of: start) else { return check("up-down-centre", .failed("the start tile isn't pooled")) }
-        Windows.updateSelectedAndHoveredWindowIndex(startIndex)
-        App.cycleSelection(.down, allowWrap: false)
+        SwitcherSelection.updateSelectedAndHoveredWindowIndex(startIndex)
+        Switcher.cycleSelection(.down, allowWrap: false)
         let landed = TilesView.recycledViews[SwitcherSession.current?.selectedIndex ?? startIndex]
         let x = start.frame.midX
         let nextRow = rows[startRow + 1]
@@ -501,16 +501,16 @@ enum UiSnapshots {
         steps.append(("", {
             savedTitles = storedPreference("showTitles")
             Preferences.set("showTitles", ShowTitlesPreference.appName.indexAsString)
-            App.showUi()
+            Switcher.showUi()
             return nil
         }))
         steps.append(("", {
             checkAppNameFullTile()
-            App.hideUi()
+            Switcher.hideUi()
             restorePreference("showTitles", savedTitles)
             return nil
         }))
-        steps.append(("", { App.showUi(); return nil }))
+        steps.append(("", { Switcher.showUi(); return nil }))
         steps.append(("", { startFirstCaptureShadow(); return nil }))
         steps.append(("", { nil }))
         steps.append(("switcher-rtl-badges", {
@@ -519,7 +519,7 @@ enum UiSnapshots {
             checkBadgesFit()
             return TilesPanel.shared.contentView
         }))
-        steps.append(("", { App.refreshUi(); App.hideUi(); return nil }))
+        steps.append(("", { Switcher.refreshUi(); Switcher.hideUi(); return nil }))
     }
 
     /// The persisted value, nil when the default applies.
@@ -537,7 +537,7 @@ enum UiSnapshots {
     private static func checkAppNameFullTile() {
         guard let index = Windows.list.indices.first(where: { Windows.list[$0].isWindowlessApp && Windows.list[$0].shouldShowTheUser }),
               index < TilesView.recycledViews.count else { return check("app-name-full-tile", .skipped("no windowless app in the switcher")) }
-        Windows.updateSelectedAndHoveredWindowIndex(index)
+        SwitcherSelection.updateSelectedAndHoveredWindowIndex(index)
         let tile = TilesView.recycledViews[index]
         let highlight = TilesView.thumbnailUnderLayer.focusedLayer
         check("app-name-full-tile", !highlight.isHidden && highlight.frame == tile.frame ? .ok() : .failed("highlight \(highlight.frame), tile \(tile.frame)"))
@@ -548,15 +548,15 @@ enum UiSnapshots {
     private static func startFirstCaptureShadow() {
         shadowWindow = nil
         let capturable = { (window: Window) in window.shouldShowTheUser && !window.isWindowlessApp && !window.isMinimized && window.thumbnail != nil }
-        guard let window = Windows.selectedWindow().flatMap({ capturable($0) ? $0 : nil }) ?? Windows.list.first(where: capturable) else {
+        guard let window = SwitcherSelection.selectedWindow().flatMap({ capturable($0) ? $0 : nil }) ?? Windows.list.first(where: capturable) else {
             return check("shadow-after-first-capture", .skipped("no captured window in the switcher"))
         }
         let previous = window.thumbnail
         window.thumbnail = nil
-        App.refreshUi(true)
+        Switcher.refreshUi(true)
         guard !WindowThumbnails.refreshAsync([window], .refreshUiAfterExternalEvent).isEmpty else {
             window.thumbnail = previous
-            App.refreshUi(true)
+            Switcher.refreshUi(true)
             return check("shadow-after-first-capture", .skipped("the window can't be captured now"))
         }
         shadowWindow = (window, previous)

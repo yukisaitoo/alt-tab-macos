@@ -207,11 +207,11 @@ class Window {
                 // a new size relayouts the tiles; before the reveal it must land in the same frame. So does a
                 // first capture: the placeholder it replaces was laid out without the shadow.
                 if newSize || replacesPlaceholder {
-                    App.refreshOpenUiAfterExternalEvent([], immediately: isAwaited)
+                    Switcher.refreshOpenUiAfterExternalEvent([], immediately: isAwaited)
                 }
             }
         }
-        if isAwaited, let cgWindowId { App.thumbnailArrived(cgWindowId) }
+        if isAwaited, let cgWindowId { Switcher.thumbnailArrived(cgWindowId) }
     }
 
     /// Whether the window's tile shows this button. Display only: the commands keep their own checks, so a

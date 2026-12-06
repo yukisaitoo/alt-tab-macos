@@ -213,9 +213,9 @@ class TileView: FlippedView {
         // release paths (TilesView.fillTiles, Windows.removeWindows) clear window_.
         mouseUpCallback = { [weak self] in
             guard let window = self?.window_ else { return }
-            App.focusSelectedWindow(window)
+            Switcher.focusSelectedWindow(window)
         }
-        mouseMovedCallback = { () -> Void in Windows.updateSelectedAndHoveredWindowIndex(index, true) }
+        mouseMovedCallback = { () -> Void in SwitcherSelection.updateSelectedAndHoveredWindowIndex(index, true) }
     }
 
     /// Measures the title after setting it, so a font change is measured in the new font.

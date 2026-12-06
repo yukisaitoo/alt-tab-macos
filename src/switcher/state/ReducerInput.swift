@@ -90,7 +90,7 @@ enum ReducerInput: Equatable {
     /// and dating every later answer from it.
     case axFocusedWindowReadFailed(pid: pid_t)
     /// The AX probes after an order-out agreed the window is gone: dead cached element AND the app no longer
-    /// lists the wid (`Applications.removeIfClosedAfterOrderOut`).
+    /// lists the wid (`WindowCloseConfirmation.removeIfClosedAfterOrderOut`).
     case livenessConfirmedDead(wid: CGWindowID)
     /// The app invalidated a window's AX node. This begins reconciliation; the node alone is not a close.
     case axElementEnded(wid: CGWindowID)

@@ -21,14 +21,14 @@ final class BenchmarkRunner {
     private static func scheduleShow(after delay: Int) {
         guard remainingCycles > 0 else { scheduleTerminate(after: hideDuration); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
-            App.showUi()
+            Switcher.showUi()
             scheduleHide(after: showDuration)
         }
     }
 
     private static func scheduleHide(after delay: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
-            App.hideUi()
+            Switcher.hideUi()
             remainingCycles -= 1
             scheduleShow(after: hideDuration)
         }

@@ -33,7 +33,7 @@ Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes
   wait restarts it for that app's windows. Once the panel is up, every new thumbnail of its app repaints it
   (`Window.thumbnail` `didSet`). Captures are sized for the larger of the switcher's thumbnails and the panel's
   box, so panel thumbnails stay sharp.
-- **Refresh.** Window-list changes (`App.refreshOpenUiAfterExternalEvent`) and window events the switcher
+- **Refresh.** Window-list changes (`Switcher.refreshOpenUiAfterExternalEvent`) and window events the switcher
   skips while closed, when they name a listed window or name none, repaint the panel through one
   coalescer. The panel resizes and moves only when its frame changes. It hides once its app is gone.
 - **Dismissal.** Hiding when the pointer leaves belongs to the trigger (`DockPreviews`), which the panel tells

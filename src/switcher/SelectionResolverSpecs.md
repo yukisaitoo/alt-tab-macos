@@ -16,7 +16,7 @@ app finishing its launch must not yank the highlight away mid-pick.
 
 ### Actions before a deferred repaint
 
-`Windows.selectedWindow()` resolves the selected identity before focusing, closing, minimizing, hiding, or
+`SwitcherSelection.selectedWindow()` resolves the selected identity before focusing, closing, minimizing, hiding, or
 toggling fullscreen. Its cached index is a fast path only while it still names that identity.
 Removing a preceding window, inserting a window, or reordering the list cannot redirect an action to a
 neighbor while the repaint is pending. A missing or no-longer-visible target yields no action. The next
@@ -52,7 +52,7 @@ first visible window. It counts VISIBLE windows only: hidden windows keep their 
 background tab is fronted when discovered, then hidden once grouped). `findTarget` only matches a target id
 that is currently visible.
 
-## Where the hover highlight goes when the list changes (`Windows.reanchorHover`)
+## Where the hover highlight goes when the list changes (`SwitcherSelection.reanchorHover`)
 
 - only the user or the list changing moves the hover: a refresh re-anchors it to its window (below) and never
   moves it to a different window; only the user dismisses it (keyboard selection, pointer leaving the tiles),

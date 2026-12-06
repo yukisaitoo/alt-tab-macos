@@ -164,7 +164,7 @@ class TrackedWindowStateBridge {
             case .discoverWindow(let wid):
                 Applications.discoverWindow(wid)
             case .probeWindowLiveness(let wid):
-                if let w = Windows.byWindowId[wid] { Applications.removeIfClosedAfterOrderOut(w) }
+                if let w = Windows.byWindowId[wid] { WindowCloseConfirmation.removeIfClosedAfterOrderOut(w) }
             case .readTitleAndTabs(let wid, let readTabs):
                 if let w = Windows.byWindowId[wid], let ax = w.axUiElement {
                     Applications.refreshWindowTitleAndTabs(ax, wid, w.application, readTabs)
@@ -175,7 +175,7 @@ class TrackedWindowStateBridge {
                 recheckLater { Applications.updateWindowStatesViaWindowServer(wids) }
             case .discoverInactiveTabs(let pid, let untrackedTitles, let requesterWid, let windowIdTabCount):
                 if let app = Applications.list.first(where: { $0.pid == pid }) {
-                    Applications.discoverInactiveTabs(app, untrackedTitles, requesterWid, windowIdTabCount)
+                    InactiveTabDiscovery.scan(app, untrackedTitles, requesterWid, windowIdTabCount)
                 }
             case .applyFocus(let wid):
                 if let w = Windows.byWindowId[wid] {
@@ -185,14 +185,14 @@ class TrackedWindowStateBridge {
                 }
             case .refreshUi(let wids, let onlyWhileSwitcherOpen):
                 if !onlyWhileSwitcherOpen || SwitcherSession.isActive || AppWindowsPanel.wantsRefresh(for: wids) {
-                    App.refreshOpenUiAfterExternalEvent(wids.compactMap { Windows.byWindowId[$0] })
+                    Switcher.refreshOpenUiAfterExternalEvent(wids.compactMap { Windows.byWindowId[$0] })
                 }
             case .refreshUiImmediately(let wids):
-                App.refreshOpenUiAfterExternalEvent(wids.compactMap { Windows.byWindowId[$0] }, immediately: true)
+                Switcher.refreshOpenUiAfterExternalEvent(wids.compactMap { Windows.byWindowId[$0] }, immediately: true)
             case .removeWindow(let wid):
                 if let w = Windows.byWindowId[wid] { Windows.removeWindows([w], true) }
             case .reconcileAxElementEnd(let wid):
-                Applications.reconcileAxElementEnd(wid)
+                WindowCloseConfirmation.reconcileAxElementEnd(wid)
             case .retireSurface(let wid):
                 Windows.retireSurfaceForReplacement(wid)
             case .deferCaptureUntilRestoreEnds(let wid):

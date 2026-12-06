@@ -12,7 +12,7 @@ enum WindowElementAcquisition {
     }
 
     /// **"Not found" and "could not ask" are different answers**, and one caller condemns a window on the
-    /// first (`Applications.removeIfClosedAfterOrderOut`). Collapsed into `nil`, a busy app that fails to
+    /// first (`WindowCloseConfirmation.removeIfClosedAfterOrderOut`). Collapsed into `nil`, a busy app that fails to
     /// answer `kAXWindows` would look exactly like an app reporting the window gone, and a live window would
     /// be removed from the switcher.
     enum Outcome: Equatable {

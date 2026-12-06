@@ -342,7 +342,7 @@ final class SelectionResolverTests: XCTestCase {
     }
 
     /// A tile inserted or removed before the target moves its index; the target is found at its new one, not
-    /// at the slot it used to occupy (this is how the hover follows its window, `Windows.reanchorHover`).
+    /// at the slot it used to occupy (this is how the hover follows its window, `SwitcherSelection.reanchorHover`).
     func testFindTargetFollowsItsWindowWhenTheListShiftsBeforeIt() {
         XCTAssertEqual(SelectionResolver.findTarget([w("new"), w("a"), w("b"), w("c")], "b"), 2)
         XCTAssertEqual(SelectionResolver.findTarget([w("b"), w("c")], "c"), 1)

@@ -46,7 +46,7 @@ class CursorEvents {
         if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: false) }
     }
 
-    /// The tap stays on after the session ends, until the panel has ordered out (`App.finishHideUi`). Clicks
+    /// The tap stays on after the session ends, until the panel has ordered out (`Switcher.finishHideUi`). Clicks
     /// in that gap belong to whatever is under them, so buttons pass through, except the up of a left click
     /// whose down was swallowed: the pair is swallowed whole, and the invisible tile under it acts on nothing.
     private static let handleEvent: CGEventTapCallBack = { _, type, cgEvent, _ in
@@ -86,7 +86,7 @@ class CursorEvents {
         }
         if ContextMenuEvents.isMenuOpen { return Unmanaged.passUnretained(cgEvent) }
         guard isPointerInsideUi() else {
-            if mouseDownTarget == nil { App.hideUi() }
+            if mouseDownTarget == nil { Switcher.hideUi() }
             mouseDownTarget = nil
             return nil
         }

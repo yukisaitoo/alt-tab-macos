@@ -108,7 +108,7 @@ class TilesView {
     private static weak var activeButtonsView: TileView?
 
     private static func nextRow(_ direction: Direction, allowWrap: Bool) -> [TileView]? {
-        guard let currentRow = Windows.selectedWindow()?.rowIndex, !rows.isEmpty else { return nil }
+        guard let currentRow = SwitcherSelection.selectedWindow()?.rowIndex, !rows.isEmpty else { return nil }
         let step = direction == .down ? 1 : -1
         let raw = currentRow + step
         guard rows.indices.contains(raw) || allowWrap else { return nil }
@@ -139,7 +139,7 @@ class TilesView {
         guard let targetIndex = TilesView.recycledViews.firstIndex(of: targetView),
               let session = SwitcherSession.current else { return }
         session.userPickedSelection = true
-        Windows.updateSelectedAndHoveredWindowIndex(targetIndex)
+        SwitcherSelection.updateSelectedAndHoveredWindowIndex(targetIndex)
     }
 
     static func updateItemsAndLayout(_ preservedScrollOrigin: CGPoint?) {
@@ -277,17 +277,17 @@ class TilesView {
 
     /// Until the user moves it, the selection is the window they are on, which the fixed order can put on any
     /// tile and which may have moved since the previous layout. The scroll in
-    /// `Windows.updateSelectedAndHoveredWindowIndex` ran against that previous layout, so it is repeated here,
+    /// `SwitcherSelection.updateSelectedAndHoveredWindowIndex` ran against that previous layout, so it is repeated here,
     /// once the tiles sit where they will be drawn. A selection the user made keeps the scroll they left.
     private static func scrollDefaultSelectionIntoView() {
-        guard let session = SwitcherSession.current, !session.userPickedSelection, Windows.selectedWindow() != nil,
+        guard let session = SwitcherSession.current, !session.userPickedSelection, SwitcherSelection.selectedWindow() != nil,
               recycledViews.indices.contains(session.selectedIndex) else { return }
         scrollView.contentView.scrollToVisible(recycledViews[session.selectedIndex].frame)
     }
 
     private static func highlightStartView() {
         let session = SwitcherSession.current
-        if Windows.selectedWindow() != nil {
+        if SwitcherSelection.selectedWindow() != nil {
             TilesView.highlight(session?.selectedIndex ?? 0)
         } else {
             thumbnailUnderLayer.updateHighlight(focusedView: nil, hoveredView: nil)

@@ -105,7 +105,7 @@ class TilesPanel: NSPanel {
         TilesView.clearNeedsLayout()
     }
 
-    /// Orders the panel front and key while it is still at alpha 0 (`App.showUiOrCycleSelection` hid it to mask
+    /// Orders the panel front and key while it is still at alpha 0 (`Switcher.showUiOrCycleSelection` hid it to mask
     /// the rebuild), so the switcher's own keys reach it while the summon waits to `reveal()` it. The in-switcher
     /// shortcuts come through a local event monitor, which only sees keys while this panel is key: ⌘W pressed
     /// before then closes a tab of the app being left.
@@ -124,7 +124,7 @@ class TilesPanel: NSPanel {
         TilesView.redisplayTitles(force: true)
         // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN (see
         // `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`). Set once per session, so a re-show can't restart
-        // the grace under the user's fingers: `App.revealPanel`, the only caller, runs once per session.
+        // the grace under the user's fingers: `Switcher.revealPanel`, the only caller, runs once per session.
         SwitcherSession.current?.panelShownAt = ProcessInfo.processInfo.systemUptime
         ContextMenuEvents.toggle(true)
         CursorEvents.toggle(true)

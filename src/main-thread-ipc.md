@@ -30,7 +30,7 @@ process):
 
 ## Levers, in order of how often they apply
 
-1. **Reorder** so the stall lands after the visible work: `App.beginHideUi` hides the panel and sends the focus
+1. **Reorder** so the stall lands after the visible work: `Switcher.beginHideUi` hides the panel and sends the focus
    request; `finishHideUi` runs AppKit and event-tap cleanup on a later main-queue turn, cancelled by a new
    summon.
 2. **Defer one runloop turn** (`DispatchQueue.main.async`, re-checking state in the block).
@@ -54,7 +54,7 @@ Cycling with the keyboard: no step over 1ms across 25 scripted cycles. The risk 
 | `TilesPanel.orderOut` | dismissal | 3–9ms | unavoidable, visible work |
 | `KeyboardEvents.updateEscapeAbsorptionTap`: `tapIsEnabled` + `tapEnable` | dismissal | 0–8ms | in `finishHideUi` |
 | `CursorEvents.toggle`: `CGEvent.tapEnable` | summon, dismissal | under 1ms | fine |
-| `Windows.voiceOverWindow`: `makeFirstResponder(tile)` | each refresh | 0.10–0.16ms (no input context on a tile) | already deferred 10ms; skipped unless VoiceOver is on |
+| `SwitcherSelection.voiceOverWindow`: `makeFirstResponder(tile)` | each refresh | 0.10–0.16ms (no input context on a tile) | already deferred 10ms; skipped unless VoiceOver is on |
 | `Window.focus`: `NSWorkspace.shared.frontmostApplication` | dismissal, cross-Space only | 0.58ms | left on main: it must be sampled before the focus request for the origin-Space repair in `Window.focus` |
 | `Windows.updatesBeforeShowing`: `Spaces.refresh` | summon, mid-Space-transition only | 0.1ms p50 | bounded |
 | `NSScreen.withActiveMenubar`: `CGSCopyActiveMenuBarDisplayIdentifier` | summon | one call | fine |

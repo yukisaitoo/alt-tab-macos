@@ -111,7 +111,7 @@ produced failures that looked exactly like app bugs:
   issues its reads, so the Space re-query never names a wid the same show is still discovering.
 - **No all-empty Space map**: unreachable live, since `syncSpacesState` backfills any tracked wid the
   enumeration missed.
-- **Adoption is downstream of discovery.** `Applications.discoverInactiveTabs` is driven by `untrackedTitles`
+- **Adoption is downstream of discovery.** `InactiveTabDiscovery.scan` is driven by `untrackedTitles`
   from `matchSiblings`, which needs the active tracked and its AXTabGroup read, so a pre-existing group
   converges over TWO shows.
 - **Fullscreen tabs are not read** (`TestInteractionModel.tabsReadable`): `tabGroupObservation` reads direct

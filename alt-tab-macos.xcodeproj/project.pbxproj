@@ -17,9 +17,6 @@
 		1C96108A0CB2565233FE100B /* TableGroupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C961FB3DCF4906FEEF4A23D /* TableGroupView.swift */; };
 		1C9618872DD3863A8EFE8414 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C961AC3633CD0C62CCE050E /* Appearance.swift */; };
 		4807A6C623A9CD190052A53E /* SkyLight.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4807A6C523A9CD190052A53E /* SkyLight.framework */; };
-		5E1EC110000000000000C002 /* SelectionResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1EC110000000000000C001 /* SelectionResolver.swift */; };
-		5E1EC110000000000000C003 /* SelectionResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1EC110000000000000C001 /* SelectionResolver.swift */; };
-		5E1EC110000000000000C102 /* SelectionResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1EC110000000000000C101 /* SelectionResolverTests.swift */; };
 		5C5A1100000000000000A002 /* WsEventRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5A1100000000000000A001 /* WsEventRouting.swift */; };
 		5C5A1100000000000000A003 /* WsEventRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5A1100000000000000A001 /* WsEventRouting.swift */; };
 		5C5A1100000000000000A102 /* WsEventRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5A1100000000000000A101 /* WsEventRoutingTests.swift */; };
@@ -301,6 +298,13 @@
 		F043CF0FA043E8A477541026 /* ExceptionBundleIdEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = F062D669556E5DF5C55F1AE9 /* ExceptionBundleIdEdit.swift */; };
 		F01CA7D83BBACA61F099FE2E /* ExceptionRowSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0103C0981DD05BD054A3F62 /* ExceptionRowSummaryTests.swift */; };
 		F0568682C6DB81E5AA48BD6A /* ExceptionBundleIdEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03011860485EB0C16BCEC44 /* ExceptionBundleIdEditTests.swift */; };
+		F0D96EBF353E3D9964C8AB22 /* WindowCloseConfirmation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02AE6C0BF4DDBFB906DA0B3 /* WindowCloseConfirmation.swift */; };
+		F0C9AD93FA4DA20495B5AE88 /* InactiveTabDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0B9E6308AF8AE81C8DF283E /* InactiveTabDiscovery.swift */; };
+		F037B27AE51273A8BE38071E /* SelectionResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A66D1B29D8C0F75553C567 /* SelectionResolver.swift */; };
+		F04120B5827245176471F961 /* SelectionResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A66D1B29D8C0F75553C567 /* SelectionResolver.swift */; };
+		F0A3BC70C6294BF6DAF10175 /* SelectionResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F064F83CFD95A8B8DF00DCC3 /* SelectionResolverTests.swift */; };
+		F02CF7C2624B165734BC4778 /* SwitcherSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0342D5CCBFE3FBBBCC597BD /* SwitcherSelection.swift */; };
+		F00C06C1AE6B7879D5A4459B /* Switcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09CCA598BA08C4EE51426A4 /* Switcher.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -317,8 +321,6 @@
 		1C961FB3DCF4906FEEF4A23D /* TableGroupView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TableGroupView.swift; sourceTree = "<group>"; };
 		4807A6C523A9CD190052A53E /* SkyLight.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SkyLight.framework; path = ../../../../System/Library/PrivateFrameworks/SkyLight.framework; sourceTree = "<group>"; };
 		481FE54624D2D387001032F1 /* alt-tab-macos-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "alt-tab-macos-Bridging-Header.h"; sourceTree = "<group>"; };
-		5E1EC110000000000000C001 /* SelectionResolver.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SelectionResolver.swift; sourceTree = "<group>"; };
-		5E1EC110000000000000C101 /* SelectionResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionResolverTests.swift; sourceTree = "<group>"; };
 		5C5A1100000000000000A001 /* WsEventRouting.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WsEventRouting.swift; sourceTree = "<group>"; };
 		5C5A1100000000000000A101 /* WsEventRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WsEventRoutingTests.swift; sourceTree = "<group>"; };
 		5C5A1100000000000000B001 /* WsWindowState.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WsWindowState.swift; sourceTree = "<group>"; };
@@ -567,6 +569,12 @@
 		F062D669556E5DF5C55F1AE9 /* ExceptionBundleIdEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionBundleIdEdit.swift; sourceTree = "<group>"; };
 		F0103C0981DD05BD054A3F62 /* ExceptionRowSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionRowSummaryTests.swift; sourceTree = "<group>"; };
 		F03011860485EB0C16BCEC44 /* ExceptionBundleIdEditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionBundleIdEditTests.swift; sourceTree = "<group>"; };
+		F02AE6C0BF4DDBFB906DA0B3 /* WindowCloseConfirmation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowCloseConfirmation.swift; sourceTree = "<group>"; };
+		F0B9E6308AF8AE81C8DF283E /* InactiveTabDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InactiveTabDiscovery.swift; sourceTree = "<group>"; };
+		F0A66D1B29D8C0F75553C567 /* SelectionResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionResolver.swift; sourceTree = "<group>"; };
+		F064F83CFD95A8B8DF00DCC3 /* SelectionResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionResolverTests.swift; sourceTree = "<group>"; };
+		F0342D5CCBFE3FBBBCC597BD /* SwitcherSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitcherSelection.swift; sourceTree = "<group>"; };
+		F09CCA598BA08C4EE51426A4 /* Switcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Switcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -753,7 +761,6 @@
 				5F791E4A2F1C65E100B6419C /* ApplicationDiscriminator.swift */,
 				5F906A332F16A18000B99924 /* Screens.swift */,
 				D04BA7CF9C2D1BEC7C05AB24 /* Spaces.swift */,
-				5E1EC110000000000000C001 /* SelectionResolver.swift */,
 				5E6010A00000000000000001 /* WindowTitle.swift */,
 				5E6010A00000000000000101 /* WindowTitleTests.swift */,
 				5E5EA12D0000000000000001 /* ShortcutModifierResolver.swift */,
@@ -780,7 +787,6 @@
 				5F117E41000000000000F101 /* PhantomWindowDetectorTests.swift */,
 				5E7C0F70000000000000E101 /* ExceptionMatcherTests.swift */,
 				5E0DE2A0000000000000D101 /* WindowOrderResolverTests.swift */,
-				5E1EC110000000000000C101 /* SelectionResolverTests.swift */,
 				F092509B4154FDF9F7B9427F /* TabGroups.swift */,
 				F094F33806ABFA5F15419783 /* ApplicationStateTests.swift */,
 				F07C452470FCE19A75311F90 /* WindowLifecycleTests.swift */,
@@ -788,6 +794,8 @@
 				F0754007D4D4403A93035397 /* TabGroupsTable.swift */,
 				F07F18BE8AF0B0CB478DA7E0 /* ReducerInput.swift */,
 				F078C0316FE46BBC8AC04E5E /* ReducerEffect.swift */,
+				F02AE6C0BF4DDBFB906DA0B3 /* WindowCloseConfirmation.swift */,
+				F0B9E6308AF8AE81C8DF283E /* InactiveTabDiscovery.swift */,
 			);
 			path = state;
 			sourceTree = "<group>";
@@ -853,6 +861,10 @@
 				D04BA62E30174C336E4080FA /* main-window */,
 				8845C83ADBF5A4583DC42E6F /* state */,
 				F01B6FE512F4888C117D433F /* ShortcutActions.swift */,
+				F0A66D1B29D8C0F75553C567 /* SelectionResolver.swift */,
+				F064F83CFD95A8B8DF00DCC3 /* SelectionResolverTests.swift */,
+				F0342D5CCBFE3FBBBCC597BD /* SwitcherSelection.swift */,
+				F09CCA598BA08C4EE51426A4 /* Switcher.swift */,
 			);
 			path = switcher;
 			sourceTree = "<group>";
@@ -1271,6 +1283,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0A3BC70C6294BF6DAF10175 /* SelectionResolverTests.swift in Sources */,
+				F04120B5827245176471F961 /* SelectionResolver.swift in Sources */,
 				F0568682C6DB81E5AA48BD6A /* ExceptionBundleIdEditTests.swift in Sources */,
 				F01CA7D83BBACA61F099FE2E /* ExceptionRowSummaryTests.swift in Sources */,
 				F043CF0FA043E8A477541026 /* ExceptionBundleIdEdit.swift in Sources */,
@@ -1334,8 +1348,6 @@
 				BF0CAC000000000000001003 /* MissionControlOverlayTests.swift in Sources */,
 				5FC5980000000000000A0003 /* NativeHotkeyResolver.swift in Sources */,
 				5FC5980000000000000A0102 /* NativeHotkeyResolverTests.swift in Sources */,
-				5E1EC110000000000000C003 /* SelectionResolver.swift in Sources */,
-				5E1EC110000000000000C102 /* SelectionResolverTests.swift in Sources */,
 				5E6010A00000000000000003 /* WindowTitle.swift in Sources */,
 				5E6010A00000000000000102 /* WindowTitleTests.swift in Sources */,
 				5E6010B00000000000000003 /* TileGridLayout.swift in Sources */,
@@ -1405,6 +1417,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F00C06C1AE6B7879D5A4459B /* Switcher.swift in Sources */,
+				F02CF7C2624B165734BC4778 /* SwitcherSelection.swift in Sources */,
+				F037B27AE51273A8BE38071E /* SelectionResolver.swift in Sources */,
+				F0C9AD93FA4DA20495B5AE88 /* InactiveTabDiscovery.swift in Sources */,
+				F0D96EBF353E3D9964C8AB22 /* WindowCloseConfirmation.swift in Sources */,
 				F03242228A2CAD3D57B59577 /* ExceptionBundleIdEdit.swift in Sources */,
 				F00A37A65E0AB90E25EB36AD /* ExceptionRowSummary.swift in Sources */,
 				F03249437535BB49EA5A7F39 /* ProcessLiveness.swift in Sources */,
@@ -1449,7 +1466,6 @@
 				D04BA26A691D56031FCCF00C /* Sysctl.swift in Sources */,
 				D04BA8480A8FF466CA89DA5B /* main.swift in Sources */,
 				D04BAFB973C3D28718FAEB87 /* Windows.swift in Sources */,
-				5E1EC110000000000000C002 /* SelectionResolver.swift in Sources */,
 				5E6010A00000000000000002 /* WindowTitle.swift in Sources */,
 				5E6010B00000000000000002 /* TileGridLayout.swift in Sources */,
 				5E7115000000000000000002 /* TilePool.swift in Sources */,

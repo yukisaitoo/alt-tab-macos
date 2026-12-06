@@ -118,7 +118,7 @@ enum AxError: Error {
     case appUnresponsive
     /// Nothing could be learned now, which says nothing about the app: the screen is locked, a subscription
     /// failed in a way that may pass, or the app refused a read whose answer is still owed (the liveness
-    /// second opinion, `Applications.confirmAbsentFromApp`). Retried with backoff; never marks the app
+    /// second opinion, `WindowCloseConfirmation.confirmAbsentFromApp`). Retried with backoff; never marks the app
     /// unresponsive.
     case retryLater
     /// any other AX error — a dead element, an unimplemented attribute, an app refusing the API. Permanent
@@ -319,7 +319,7 @@ struct AxCallBook<Call> {
 }
 
 /// May we brute-force this app's AX tree for the inactive tabs its AXTabGroup named but we hold no window for
-/// (`Applications.discoverInactiveTabs`)? An inactive tab appears in no per-Space CGS list, so this scan is the ONLY way
+/// (`InactiveTabDiscovery.scan`)? An inactive tab appears in no per-Space CGS list, so this scan is the ONLY way
 /// to adopt one — and it is expensive (a full walk of the app's accessibility tree), so it can't simply run on
 /// every tab read.
 ///

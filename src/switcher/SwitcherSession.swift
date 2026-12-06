@@ -4,8 +4,8 @@ import Cocoa
 /// first triggers the shortcut to when the panel is dismissed.
 ///
 /// `current` is non-nil iff the switcher panel is conceptually shown to the
-/// user. Lifetime is owned by `App.showUiOrCycleSelection` (creates) and
-/// `App.hideUi` (destroys).
+/// user. Lifetime is owned by `Switcher.showUiOrCycleSelection` (creates) and
+/// `Switcher.hideUi` (destroys).
 final class SwitcherSession {
     static var current: SwitcherSession? { didSet { isActive = current != nil } }
     /// Stored, not derived from `current`: the input taps and capture closures read it off main, and
@@ -19,7 +19,7 @@ final class SwitcherSession {
     /// the arm-relative fallback (`KeyRepeatTimerTestable.shouldApplyArtificialRepeat`).
     var panelShownAt: TimeInterval?
     /// The window whose capture the summon waits for before showing the panel, and since when
-    /// (`App.revealPanelAfterCapture`).
+    /// (`Switcher.revealPanelAfterCapture`).
     var awaitedThumbnail: (wid: CGWindowID, since: TimeInterval)?
 
     var selectedIndex: Int = 0

@@ -177,7 +177,7 @@ class Application: NSObject {
         // Logged because the placeholder is added while an app's only window looks phantom, and a missed
         // removal shows the app twice.
         Logger.debug { "windowless + \(self.localizedName ?? "?") pid=\(self.pid) (no non-phantom window)" }
-        App.refreshOpenUiAfterExternalEvent([])
+        Switcher.refreshOpenUiAfterExternalEvent([])
         return window
     }
 
@@ -194,7 +194,7 @@ class Application: NSObject {
         guard let windowlessAppWindow = (Windows.list.first { $0.isWindowlessApp && $0.application.pid == self.pid }) else { return }
         Windows.removeWindows([windowlessAppWindow], false)
         Logger.debug { "windowless - \(self.localizedName ?? "?") pid=\(self.pid)" }
-        App.refreshOpenUiAfterExternalEvent([])
+        Switcher.refreshOpenUiAfterExternalEvent([])
     }
 
     func hideOrShow() {

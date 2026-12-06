@@ -6,7 +6,7 @@ enum ReducerEffect: Equatable {
     /// acquire + discriminate a possibly-new wid (`Applications.discoverWindow`)
     case discoverWindow(wid: CGWindowID)
     /// AX-probe a just-ordered-out window; feeds back `livenessConfirmedDead` only when the app also stopped
-    /// listing the wid (`removeIfClosedAfterOrderOut`)
+    /// listing the wid (`WindowCloseConfirmation.removeIfClosedAfterOrderOut`)
     case probeWindowLiveness(CGWindowID)
     /// per-window AX read of title/main (+ tabs); feeds back `titleAndTabsRead`
     /// (`Applications.refreshWindowTitleAndTabs`)
@@ -16,7 +16,7 @@ enum ReducerEffect: Equatable {
     case queryWindowServerState(wids: [CGWindowID])
     /// the same query, after the length of an OS animation (`TrackedWindowStateBridge.recheckInterval`)
     case queryWindowServerStateLater(wids: [CGWindowID])
-    /// brute-force an app for inactive-tab windows (`Applications.discoverInactiveTabs`). `requesterWid` is
+    /// brute-force an app for inactive-tab windows (`InactiveTabDiscovery.scan`). `requesterWid` is
     /// the window whose AXTabGroup named the missing titles — the scan needs it to reject a candidate that is
     /// plainly another window's tab (`BruteForceWindowMatch.isPlausibleInactiveTab`). `windowIdTabCount` is set
     /// when titles can't name the tabs (`BruteForceWindowMatch.windowIdTabCount`): the scan then matches
@@ -25,7 +25,7 @@ enum ReducerEffect: Equatable {
     /// set `application.focusedWindow`, re-check shortcut disabling, capture the frontmost in background —
     /// the trio every focus-bump site fires
     case applyFocus(CGWindowID)
-    /// `App.refreshOpenUiAfterExternalEvent(wids)`; some call sites fire only while the switcher is open
+    /// `Switcher.refreshOpenUiAfterExternalEvent(wids)`; some call sites fire only while the switcher is open
     case refreshUi(wids: [CGWindowID], onlyWhileSwitcherOpen: Bool)
     /// Reconcile attention's default selection before a modifier release can commit it.
     case refreshUiImmediately(wids: [CGWindowID])

@@ -284,7 +284,7 @@ class WindowServerEvents {
         // Timestamped so a capture can place the hide/unhide against the per-window AX end it races.
         Logger.debug { "appVisibility \(app.runningApplication.bundleIdentifier ?? "?") hidden=\(hidden)" }
         app.isHidden = hidden
-        App.refreshOpenUiAfterExternalEvent(Windows.list.filter { $0.application.pid == pid })
+        Switcher.refreshOpenUiAfterExternalEvent(Windows.list.filter { $0.application.pid == pid })
     }
 
     private static func requestNotifications() {

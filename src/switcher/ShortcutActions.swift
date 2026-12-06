@@ -3,13 +3,13 @@ import Cocoa
 enum ShortcutActions {
     static func execute(_ id: String) {
         switch id {
-            case "focusWindowShortcut", "holdShortcut": App.focusTarget()
-            case "nextWindowShortcut": App.showUiOrCycleSelection(false)
-            case "→": App.cycleSelection(.right)
-            case "←": App.cycleSelection(.left)
-            case "↑": App.cycleSelection(.up)
-            case "↓": App.cycleSelection(.down)
-            case "cancelShortcut": App.hideUi()
+            case "focusWindowShortcut", "holdShortcut": Switcher.focusTarget()
+            case "nextWindowShortcut": Switcher.showUiOrCycleSelection(false)
+            case "→": Switcher.cycleSelection(.right)
+            case "←": Switcher.cycleSelection(.left)
+            case "↑": Switcher.cycleSelection(.up)
+            case "↓": Switcher.cycleSelection(.down)
+            case "cancelShortcut": Switcher.hideUi()
             case "closeWindowShortcut": onSelectedWindow(closesOneTab: true) { $0.close() }
             case "minDeminWindowShortcut": onSelectedWindow { $0.minDemin() }
             case "toggleFullscreenWindowShortcut": onSelectedWindow { $0.toggleFullscreen() }
@@ -24,8 +24,8 @@ enum ShortcutActions {
     /// minimize/hide change it too — and the default pick follows the current window, so it would leave the
     /// window the user aimed at (a second F to undo fullscreen hit a different window).
     private static func onSelectedWindow(closesOneTab: Bool = false, _ act: (Window) -> Void) {
-        guard let window = Windows.selectedWindow() else { return }
-        Windows.commitToActionTarget(window, closesOneTab: closesOneTab)
+        guard let window = SwitcherSelection.selectedWindow() else { return }
+        SwitcherSelection.commitToActionTarget(window, closesOneTab: closesOneTab)
         act(window)
     }
 }

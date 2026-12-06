@@ -95,7 +95,7 @@ inner node is dropped, so the window is never labelled with that node's empty ti
 
 It also makes this policy the **corpse** backstop for those apps. A window closed while its app was hidden or
 while it sat on another Space can leave a retained surface whose element no longer answers, and the review
-catches it only by messaging that element (`Applications.confirmClosedAfterNoAnswer`). For a title-pushing
+catches it only by messaging that element (`WindowCloseConfirmation.confirmClosedAfterNoAnswer`). For a title-pushing
 app only the windows elected here are messaged, so such a corpse keeps its tile, and its stale frame keeps
 rejecting real tabs in `BruteForceWindowMatch.isPlausibleInactiveTab`, until the rolling backstop reaches it:
 about `windowCount / 5` shows. Messaging every window on every show is not the cure: it costs a main-thread

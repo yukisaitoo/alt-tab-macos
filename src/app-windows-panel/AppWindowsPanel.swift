@@ -2,7 +2,7 @@ import Cocoa
 
 /// A floating panel listing one app's windows with live thumbnails (see `AppWindowsPanelSpecs.md`). It never
 /// activates AltTab or becomes key, so the app the user is in keeps focus. It is never shown together with the
-/// switcher: `show` refuses while a switcher session is open, and `App.showUiOrCycleSelection` hides it. Hiding
+/// switcher: `show` refuses while a switcher session is open, and `Switcher.showUiOrCycleSelection` hides it. Hiding
 /// when the pointer leaves belongs to its trigger (`DockPreviews`).
 final class AppWindowsPanel: NSPanel {
     private(set) static var shared: AppWindowsPanel?
@@ -113,7 +113,7 @@ final class AppWindowsPanel: NSPanel {
 
     /// Only a panel coming on screen waits and fades in; moving from one Dock icon to the next keeps it up. It
     /// waits for its windows' captures, at most `captureWaitInMs`, for the same reason as the switcher
-    /// (`App.revealPanelAfterCapture`): a window that changed since its last capture would open stale, then jump.
+    /// (`Switcher.revealPanelAfterCapture`): a window that changed since its last capture would open stale, then jump.
     private func fadeInAfterCaptures(_ wids: Set<CGWindowID>) {
         fadeInWork?.cancel()
         awaitedThumbnails = wids

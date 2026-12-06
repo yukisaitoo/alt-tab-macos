@@ -30,7 +30,7 @@ enum BruteForceWindowMatch {
     /// of window B, and when the user later switched to that tab it became the REPRESENTATIVE of A's group, so
     /// every real member of A stopped being drawn and A vanished from the switcher entirely.
     ///
-    /// The on-screen gate in `Applications.discoverInactiveTabs` does not reach this: an inactive tab of another
+    /// The on-screen gate in `InactiveTabDiscovery.scan` does not reach this: an inactive tab of another
     /// window is not on screen either, so it looks exactly like one of ours.
     ///
     /// The separating fact is where the candidate SITS. A tab is positioned by its parent window, so a candidate

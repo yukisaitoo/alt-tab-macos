@@ -12,7 +12,7 @@ brute-force scans, testable without real clocks or queues:
 - **`RepaintCoalescingPolicy`** — when an open window list repaints after an external event: a trailing
   edge one frame out that the whole burst collapses into, then a quiet period derived from what the paint
   actually cost. Used by `RepaintCoalescer`, held in `App.switcherUiRepaintCoalescer` (driven by
-  `App.refreshOpenUiAfterExternalEvent`) and in `AppWindowsPanel`. The numbers were measured on the switcher.
+  `Switcher.refreshOpenUiAfterExternalEvent`) and in `AppWindowsPanel`. The numbers were measured on the switcher.
 - **`RetryPolicy`** — backoff schedule, give-up, and what each AX call outcome does next and to its app.
   Used by `AXCallScheduler`.
 - **`AxCallBook`** — `AXCallScheduler`'s per-key bookkeeping: one call per key, the latest request behind it,
@@ -25,9 +25,9 @@ brute-force scans, testable without real clocks or queues:
   but we hold no window for, and WHERE should that sweep start? That walk is the ONLY way to adopt an
   inactive tab (it appears in no per-Space CGS list) and it is expensive, so it is gated per app on the
   SITUATION: the untracked titles plus the app's window count, which is what says whether anything has
-  changed since we last looked. Used by `Applications.discoverInactiveTabs`.
+  changed since we last looked. Used by `InactiveTabDiscovery.scan`.
 - **`AxTraversalPolicy`** — the 250ms time budget and start anchor for private AXUIElementID sweeps. Used by
-  `AXUIElement`'s brute-force walk and `Applications.discoverInactiveTabs`.
+  `AXUIElement`'s brute-force walk and `InactiveTabDiscovery.scan`.
 - **`CaptureOrder`** — on-screen tiles first in a capture burst. Used by `WindowCaptureEvents`.
 
 ## ThrottleDecision

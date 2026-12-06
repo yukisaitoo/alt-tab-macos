@@ -569,7 +569,7 @@ struct TestInteractionModel {
         // frame, and the mirror hasn't been stamped yet. `adoptedAsInactiveTab` is the contract that says
         // "this is a known BACKGROUND tab, not the brand-new active".
         // ...but ONLY for a window whose ACTIVE tab was already tracked when this show began. The adoption is
-        // not a free-standing scan: `Applications.discoverInactiveTabs` is driven by `untrackedTitles`, which
+        // not a free-standing scan: `InactiveTabDiscovery.scan` is driven by `untrackedTitles`, which
         // comes out of `matchSiblings`, which needs the active tracked and its AXTabGroup read. So a window
         // discovered by THIS show cannot also have its inactive tabs adopted by it — they arrive in a later
         // pass. Without this gate the read units can land an adoption BEFORE the discovery it depends on, and
