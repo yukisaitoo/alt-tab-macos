@@ -77,9 +77,9 @@ produced failures that looked exactly like app bugs:
   `added tracked#<wid> isTabbed=true`. Minting (`added untracked#<wid>`, no create event) is the rare case:
   the tab's window no longer exists. A minted switch's prior wid LINGERS alive + AX-reachable; stale wids
   accumulate, stay tracked, and reconcile folds them.
-- **`Windows.list` is MRU, not creation order** — `Windows.sort()` re-sorts before every show, so after a switch
-  the new representative is at index 0, ahead of its own tabs (`.sortByMru`). Several reducer rules are
-  first-wins over list order.
+- **The reducer's window list is MRU, not creation order** — `TrackedWindowStateBridge.snapshot` hands it the
+  windows by focus whatever order the switcher displays, so after a switch the new representative is at index
+  0, ahead of its own tabs (`.sortByMru`). Several reducer rules are first-wins over list order.
 - **CGS returns an empty Space list for a backgrounded tab** — every per-window probe in the capture was
   `#<wid>→[]`. The model leaves background tabs out of its Space re-query instead of answering `[]` for them
   as the app's backfill does, so the reducer's borrow path for an empty answer (`TrackedWindow.setSpaces`)

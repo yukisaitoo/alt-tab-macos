@@ -151,6 +151,7 @@ class TilesView {
             if let preservedScrollOrigin {
                 restoreScrollOrigin(preservedScrollOrigin)
             }
+            scrollDefaultSelectionIntoView()
         }
     }
 
@@ -272,6 +273,16 @@ class TilesView {
             guard offsets[rowIndex] > 0 else { continue }
             for view in row { view.frame.origin.x += sign * offsets[rowIndex] }
         }
+    }
+
+    /// Until the user moves it, the selection is the window they are on, which the fixed order can put on any
+    /// tile and which may have moved since the previous layout. The scroll in
+    /// `Windows.updateSelectedAndHoveredWindowIndex` ran against that previous layout, so it is repeated here,
+    /// once the tiles sit where they will be drawn. A selection the user made keeps the scroll they left.
+    private static func scrollDefaultSelectionIntoView() {
+        guard let session = SwitcherSession.current, !session.userPickedSelection, Windows.selectedWindow() != nil,
+              recycledViews.indices.contains(session.selectedIndex) else { return }
+        scrollView.contentView.scrollToVisible(recycledViews[session.selectedIndex].frame)
     }
 
     private static func highlightStartView() {

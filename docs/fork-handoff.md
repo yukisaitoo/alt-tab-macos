@@ -39,7 +39,7 @@ Done:
   ⌘-drag icon removal".
 
 Owner decisions (2026-12-05), don't re-propose: keep editable shortcuts (no fixed ⌘⇥, ShortcutRecorder stays), keep
-`ModifierReleaseLog`, keep every filter and "Order windows by" (may revisit), keep the "Shortcuts in switcher" sheet, keep the
+`ModifierReleaseLog`, keep every filter and "Order windows by" (Space or alphabetical only; no recency orders), keep the "Shortcuts in switcher" sheet, keep the
 custom Settings controls; a summon right after a switch keeps waiting (up to 100ms) for the new capture rather than
 revealing on the previous one, even when the throttle delays it (a reveal-early shortcut was built and reverted).
 **Tab grouping stays:** replacing it with the phantom rule (hide Space-less background tabs)

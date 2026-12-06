@@ -6,19 +6,7 @@ struct SelectionWindow: Equatable {
     let id: String
     let visible: Bool
     let lastFocusOrder: Int
-    let isMinimized: Bool
     let isWindowlessApp: Bool
-    /// This window was NOT in the list when the shortcut was pressed. It belongs wherever the model puts it
-    /// (the drawn list must show the truth, so a window created and focused behind the switcher takes tile
-    /// 0), but it was not among the windows the user was choosing between, so the default pick steps over it.
-    ///
-    /// Presence at the summon, NOT "gained focus since": a tab group re-electing a different member of ITSELF
-    /// as the drawn one is a focus change with no newcomer, and stepping over it slides the pick a tile
-    /// further every time.
-    ///
-    /// Being a newcomer is not on its own a reason to step over it — see `defaultPickIndexAsOfSummon`,
-    /// which only does so for the ones that lengthened the list rather than replaced a window that left it.
-    var appearedAfterSummon = false
 }
 
 /// Snapshot of everything the kernel needs to pick the next selection. No globals, no AppKit.
@@ -26,20 +14,11 @@ struct SelectionInputs: Equatable {
     let list: [SelectionWindow]
     let selectedIndex: Int
     let selectedTarget: String?
-    /// True iff `Preferences.windowOrder != .recentlyFocused` AND `Applications.frontmostPid != nil`. Gates
-    /// the lowest-`lastFocusOrder` initial pick, used for every other window order (recently created,
-    /// alphabetical, Space).
-    let useLastFocusedRule: Bool
-    /// How many windows were VISIBLE when the shortcut was pressed. Compared against the visible count now,
-    /// it says how many of the newcomers actually lengthened the list — see `defaultPickIndexAsOfSummon`.
-    let visibleCountAtSummon: Int
+    /// An app is frontmost, so there is a window the user is on for the initial pick to land on.
+    let hasFrontmostApp: Bool
     /// True once the user moved the selection themselves. Until then `selectedTarget` is merely where the
     /// DEFAULT landed, not a commitment to that window — see `SwitcherSession.userPickedSelection`.
     let userPickedSelection: Bool
-    /// Is the window the user is looking at among the drawn tiles? Why the default pick needs it is in
-    /// `defaultPickIndexAsOfSummon`; how the shell answers it is `currentWindowIsDrawn(_ evidence:)`.
-    /// Defaults to `true`: the ordinary case.
-    var currentWindowIsDrawn = true
     var removalFallback: SelectionRemovalFallback? = nil
 }
 
@@ -52,20 +31,6 @@ struct SelectionRemovalFallback: Equatable {
     /// Hidden tab siblings first (after closing one tab, the same window stays, drawn by another tab), then
     /// the visible windows after the target, then the ones before it, nearest first.
     let candidates: [String]
-}
-
-/// One window of the frontmost app, seen the way "is the window the user is looking at drawn?" needs it.
-struct FrontmostAppWindow: Equatable {
-    let visible: Bool
-    let isWindowlessApp: Bool
-    let isPhantom: Bool
-    let isMinimized: Bool
-}
-
-enum CurrentWindowDrawEvidence: Equatable {
-    case exactWindow(isDrawn: Bool)
-    case application([FrontmostAppWindow])
-    case unknown
 }
 
 /// What the kernel recommends. Wrapper translates this into side effects (highlight redraws,
@@ -109,8 +74,8 @@ enum SelectionResolver {
         }
         // 2) Re-pick from scratch while the selection is still just the DEFAULT — no target yet, or the user
         // hasn't moved it. The window set is still settling as the switcher opens (tabs group, Spaces settle),
-        // so a default computed a moment ago may no longer BE the second visible window; re-deriving keeps it
-        // meaning "the window you were on before". Only a target the USER chose is followed by id below —
+        // so a default computed a moment ago may no longer be the window the user is on; re-deriving keeps it
+        // meaning that. Only a target the USER chose is followed by id below —
         // that's what must not jump when AX events reorder the list mid-show (#5665). Conflating the two locks
         // the default onto whatever occupied the slot mid-churn and then trails it across the list.
         if i.selectedTarget == nil || !i.userPickedSelection {
@@ -128,82 +93,12 @@ enum SelectionResolver {
         return adapt(i, visibleIndexes: visibleIndexes)
     }
 
-    /// The index `Windows.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's.
+    /// The index `Windows.setInitialSelectedAndHoveredWindowIndex` selects; the reset is the wrapper's. The
+    /// switcher opens on the window the user is on, so a quick tap of the shortcut changes nothing: the drawn
+    /// window focused most recently while an app is frontmost, else the first drawn one.
     static func initialPickIndex(_ i: SelectionInputs) -> Int? {
-        if i.useLastFocusedRule, let idx = getLastFocusedOrderWindowIndex(i.list) {
-            return idx
-        }
-        // Edge case: the top two drawn windows both minimized — land on the first rather than cycling past. Counts
-        // drawn windows, as `secondVisibleIndex` does: under `Minimized windows: Hide` hidden ones keep their MRU place.
-        let visible = i.list.indices.filter { i.list[$0].visible }
-        if visible.count >= 2 && i.list[visible[0]].isMinimized && i.list[visible[1]].isMinimized {
-            return visible[0]
-        }
-        return defaultPickIndexAsOfSummon(i.list, i.visibleCountAtSummon, i.currentWindowIsDrawn)
-    }
-
-    /// The default pick, over the MRU as it stood when the shortcut was pressed.
-    ///
-    /// **What is stepped over is the window you are ON, and only if it is actually drawn.** The rule reads
-    /// "the window you were on before this one", which is the SECOND drawn window only while the first one
-    /// is the current one. Filters can drop the current window from the list — `Apps to show: Non-active
-    /// apps` removes the whole frontmost app — and then the first drawn window already IS the previous one:
-    /// stepping over it lands on the one before THAT, so alt-tab skips a window and the two-window toggle
-    /// never comes back (#5941). `currentWindowIsDrawn` is the shell's answer to that question.
-    ///
-    /// The list itself must keep showing the truth: a window created and focused behind the switcher takes
-    /// tile 0 and pushes everything along. But the user pressed the shortcut to get back to the window they
-    /// were on before, and that intent does not change because something else appeared afterwards. Stepping
-    /// over such a newcomer keeps "previous window" meaning what it meant at the moment of the press, while
-    /// the tiles around it move.
-    ///
-    /// **Only an arrival pushes the pick along; a replacement does not.** A newcomer can also take a tile
-    /// that another window just gave up, and then nothing moved down for the pick to compensate for. Live
-    /// case: two Finder windows with tabs, switch a tab, summon. The incoming tab is a window the model had
-    /// never seen (untracked inactive tabs are the norm), so it is a newcomer at tile 0 — but the tab it
-    /// replaced left the drawn list in the same breath, so tile 1 is still the other Finder window. Stepping
-    /// over the newcomer aimed one tile past it, at an unrelated app. The two are told apart by the length of
-    /// the list: as many newcomers are stepped over, from the front, as the drawn list grew since the summon.
-    /// That is a count, not a match; SelectionResolverSpecs.md states the gap.
-    ///
-    /// This is not a pin to one window: it is re-derived every time, so a correction that tells us who was
-    /// really frontmost at the press re-answers the question (a correction re-orders windows that were
-    /// already there, so none of them is a newcomer), and a window that closes or stops being drawn simply
-    /// drops out of the answer.
-    /// When stepping over leaves nothing to land on, the plain rule takes over.
-    static func defaultPickIndexAsOfSummon(_ list: [SelectionWindow], _ visibleCountAtSummon: Int,
-                                           _ currentWindowIsDrawn: Bool = true) -> Int? {
-        let visible = list.indices.filter { list[$0].visible }
-        var arrivals = max(0, visible.count - visibleCountAtSummon)
-        var asOfSummon = [Int]()
-        for index in visible {
-            if arrivals > 0 && list[index].appearedAfterSummon {
-                arrivals -= 1
-            } else {
-                asOfSummon.append(index)
-            }
-        }
-        guard let front = asOfSummon.first else {
-            // Every drawn window arrived after the summon, so there is no "as of the summon" list to answer
-            // from — fall back to the plain rule over what is drawn now, still stepping over the front only
-            // when the current window is among it.
-            return currentWindowIsDrawn ? secondVisibleIndex(list) : visible.first
-        }
-        guard currentWindowIsDrawn else { return front }
-        return asOfSummon.count > 1 ? asOfSummon[1] : front
-    }
-
-    /// The default pick: the PREVIOUSLY-focused window, i.e. the SECOND visible window in MRU order — you
-    /// summon the switcher to get back to the window you were on before this one. Wraps to the only visible
-    /// window when there is just one; nil when none is visible.
-    ///
-    /// Counts VISIBLE windows, not raw indices: hidden windows sit in the MRU too. A background tab is fronted
-    /// the moment it's discovered and then hidden once it's grouped, so index 0 can be hidden and index 1 IS
-    /// the current window.
-    static func secondVisibleIndex(_ list: [SelectionWindow]) -> Int? {
-        let visible = list.indices.filter { list[$0].visible }
-        guard let current = visible.first else { return nil }
-        return visible.count > 1 ? visible[1] : current
+        if i.hasFrontmostApp, let idx = getLastFocusedOrderWindowIndex(i.list) { return idx }
+        return i.list.indices.first { i.list[$0].visible }
     }
 
     /// Returns the index of the visible non-windowless window with the lowest `lastFocusOrder`.
@@ -217,40 +112,6 @@ enum SelectionResolver {
             }
         }
         return bestIndex
-    }
-
-    /// Answers `SelectionInputs.currentWindowIsDrawn` from the frontmost app's own windows.
-    ///
-    /// The question is not "does this app have a drawn tile" but "is a window that could be the one the user
-    /// is looking at being kept out of the list". Only a filter can do that, and only to a window that
-    /// exists: an app with no such window is not having anything hidden from the user, so the ordinary rule
-    /// applies and the front tile is stepped over as the window they are on.
-    ///
-    /// That distinction is the whole of #5960. Closing the last window of the frontmost app leaves it running
-    /// and still frontmost with nothing but a windowless placeholder — which `Windowless apps: Hide` then
-    /// drops — so no tile belonged to it and the pick stopped stepping over the front tile. The window on top
-    /// of the screen was the front tile, and alt-tab handed the user the window they were already looking at.
-    /// Same shape for an app left with only minimized windows under `Minimized windows: Hide`.
-    ///
-    /// So a placeholder, a phantom and a minimized window are all skipped: none of them is a window the user
-    /// can be looking at. Everything else the app owns counts, drawn or not — which keeps #5941 exact for the
-    /// filters that drop a whole app, and coarse for the Spaces / Screens ones. The shell falls back to this
-    /// app-wide rule only when attention names no viable exact window.
-    static func currentWindowIsDrawn(_ frontmostAppWindows: [FrontmostAppWindow]) -> Bool {
-        let candidates = frontmostAppWindows.filter { !$0.isWindowlessApp && !$0.isPhantom && !$0.isMinimized }
-        guard !candidates.isEmpty else { return true }
-        return candidates.contains { $0.visible }
-    }
-
-    /// `.exactWindow` is exact: the shell gives it only when it can name the window that could be the drawn
-    /// front one. `.application` uses the app-wide rule above. `.unknown` keeps the ordinary rule (`true`):
-    /// guessing `false` while the user's window is drawn selects the window they are already on.
-    static func currentWindowIsDrawn(_ evidence: CurrentWindowDrawEvidence) -> Bool {
-        switch evidence {
-        case .exactWindow(let isDrawn): return isDrawn
-        case .application(let windows): return currentWindowIsDrawn(windows)
-        case .unknown: return true
-        }
     }
 
     static func removalFallback(_ list: [SelectionWindow], target: String, tabSiblings: [String]) -> SelectionRemovalFallback? {

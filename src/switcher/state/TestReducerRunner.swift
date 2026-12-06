@@ -37,7 +37,8 @@ final class TestReducerRunner {
         /// hasn't landed visibly flashes — which is a defect the user sees even when the tile itself never
         /// disappears.
         case thumbnailCaptured(wid: CGWindowID)
-        /// `Windows.sort()`: the list is re-sorted by MRU before every show. NOT cosmetic — several reducer
+        /// The reducer always sees its windows in MRU order (`TrackedWindowStateBridge.snapshot` sorts them,
+        /// whatever order the switcher displays). NOT cosmetic — several reducer
         /// rules are order-sensitive first-wins (`applyWindowSpaces`' sibling backfill walks the list in
         /// order; `matchSiblings` claims the first compatible candidate), so which member of a group comes
         /// first decides outcomes. Live: after switching tabs the new representative sits at index 0, AHEAD

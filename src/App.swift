@@ -229,9 +229,6 @@ class App: ExceptionGuardApplication {
         AppWindowsPanel.hide()
         let session = SwitcherSession.current ?? {
             let new = SwitcherSession()
-            // The window set as it stood at the press. Only something ABSENT from it can be a newcomer that
-            // the default pick steps over — see `SwitcherSession.windowIdsAtSummon`.
-            new.windowIdsAtSummon = Set(Windows.list.map { $0.id })
             SwitcherSession.current = new
             KeyboardEvents.updateEscapeAbsorptionTap() // session opened: enable Esc keyDown tap if bound (#5585)
             return new
@@ -291,9 +288,12 @@ class App: ExceptionGuardApplication {
         guard let session = SwitcherSession.current else { return }
         TilesPanel.shared.show()
         guard SwitcherSession.current === session else { return }
-        let capturedIds = WindowThumbnails.refreshAsync(Windows.list, .refreshOnlyThumbnailsAfterShowUi,
+        // the selected window is the one the user is on, so it goes first in the capture order (`revealPanelAfterCapture`)
+        let selected = Windows.selectedWindow()
+        let captureOrder = selected.map { s in [s] + Windows.list.filter { $0 !== s } } ?? Windows.list
+        let capturedIds = WindowThumbnails.refreshAsync(captureOrder, .refreshOnlyThumbnailsAfterShowUi,
             prioritizedIds: TilesView.windowIdsInViewport())
-        guard let wid = Windows.list.first(where: { $0.shouldShowTheUser })?.cgWindowId, capturedIds.contains(wid) else {
+        guard let wid = selected?.cgWindowId, capturedIds.contains(wid) else {
             revealPanel("nothing to wait for")
             return
         }
@@ -301,7 +301,8 @@ class App: ExceptionGuardApplication {
     }
 
     /// A window that kept changing while the switcher was closed (a playing video) would open on the frame from
-    /// the last summon, then jump to its new capture. So the panel waits for the front window's capture, at most
+    /// the last summon, then jump to its new capture. The window most likely to be changing is the one the user
+    /// is on, which is the selected one when the switcher opens, so the panel waits for its capture, at most
     /// `frontCaptureWaitInMs`: one capture takes ~66ms (`WindowCaptureEventsSpecs.md`), and the capture order puts
     /// this window first unless ScreenCaptureKit doesn't know it yet. `Window.refreshThumbnail` reveals the panel
     /// when the capture lands.

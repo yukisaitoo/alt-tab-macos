@@ -89,7 +89,7 @@ class ControlsTab {
     private static func makeOrderingTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Ordering", comment: ""), width: SettingsWindow.contentWidth)
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Order windows by", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("windowOrder", WindowOrderPreference.allCases)]))
+            rightViews: [LabelAndControl.makeDropdown("switcherOrder", WindowOrderPreference.allCases)]))
         return table
     }
 

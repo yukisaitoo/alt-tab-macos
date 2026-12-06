@@ -93,7 +93,11 @@ class TrackedWindowStateBridge {
     /// `TabGroups.table`, the `Windows.*` pending sets, the `Spaces` topology, the frontmost pid.
     static func snapshot() -> TrackedWindowState {
         var state = TrackedWindowState()
-        state.windows = Windows.list.map(\.tracked)
+        // Focus order, not `Windows.list`'s display order (Space or alphabetical): `matchSiblings` and
+        // `applyWindowSpaces`' sibling backfill take the first match in list order and rely on the most
+        // recently focused member coming first, as `TestReducerRunner`'s `.sortByMru` models. `apply` writes
+        // back by wid, so this order never reaches the display.
+        state.windows = Windows.list.map(\.tracked).sorted { $0.lastFocusOrder < $1.lastFocusOrder }
         // `isActive` is DERIVED from `frontmostPid`, never read off `NSRunningApplication`. That getter is a
         // full LaunchServices dynamic-property refresh (mach round trip + sysctl + CFString building,
         // allocating throughout), and snapshot() runs on every dispatch, once per app. Read per app per

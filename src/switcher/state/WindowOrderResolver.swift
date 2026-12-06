@@ -1,6 +1,6 @@
 import Foundation
 
-enum OrderSortType { case recentlyFocused, recentlyCreated, alphabetical, space }
+enum OrderSortType { case space, alphabetical }
 
 /// A window's data + its app's data, for ordering.
 struct OrderWindow {
@@ -9,22 +9,21 @@ struct OrderWindow {
 }
 
 /// The display order of windows in the switcher. "Show at the end" buckets (windowless / hidden / minimized)
-/// come first, then the sort type; the `lastFocusOrder` tiebreak applies only to alphabetical and space.
+/// come first, then the sort type, then the older window. No key reads focus, so using a window never moves it;
+/// what does is a change to the window itself (see WindowOrderResolverSpecs.md).
 enum WindowOrderResolver {
     /// Strict-weak-ordering "should `a` sort before `b`?"
     static func isOrderedBefore(_ a: OrderWindow, _ b: OrderWindow,
                                 windowlessAtEnd: Bool = false,   // showWindowlessApps == .showAtTheEnd
                                 hiddenAtEnd: Bool = false,       // showHiddenWindows == .showAtTheEnd
                                 minimizedAtEnd: Bool = false,    // showMinimizedWindows == .showAtTheEnd
-                                sortType: OrderSortType = .recentlyFocused,
+                                sortType: OrderSortType = .space,
                                 currentSpaceIndex: Int? = nil) -> Bool {
         // separate buckets for these window types (pushed to the end)
         if windowlessAtEnd && a.state.isWindowlessApp != b.state.isWindowlessApp { return b.state.isWindowlessApp }
         if hiddenAtEnd && a.app.isHidden != b.app.isHidden { return b.app.isHidden }
         if minimizedAtEnd && a.state.isMinimized != b.state.isMinimized { return b.state.isMinimized }
         // sort within each bucket
-        if sortType == .recentlyFocused { return a.state.lastFocusOrder < b.state.lastFocusOrder }
-        if sortType == .recentlyCreated { return b.state.creationOrder < a.state.creationOrder }
         var order = ComparisonResult.orderedSame
         if sortType == .alphabetical {
             order = compareByAppNameThenTitle(a, b)
@@ -48,7 +47,7 @@ enum WindowOrderResolver {
             }
         }
         if order == .orderedSame {
-            order = intOrder(a.state.lastFocusOrder, b.state.lastFocusOrder)
+            order = intOrder(a.state.creationOrder, b.state.creationOrder)
         }
         return order == .orderedAscending
     }

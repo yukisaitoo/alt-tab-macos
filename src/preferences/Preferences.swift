@@ -31,7 +31,7 @@ class Preferences {
         "showHiddenWindows": ShowHowPreference.show.indexAsString,
         "showFullscreenWindows": ShowHowPreference.show.indexAsString,
         "showWindowlessApps": ShowHowPreference.showAtTheEnd.indexAsString,
-        "windowOrder": WindowOrderPreference.recentlyFocused.indexAsString,
+        "switcherOrder": WindowOrderPreference.space.indexAsString,
     ]
 
     static let emptyShortcut = Shortcut(code: .none, modifierFlags: [], characters: nil, charactersIgnoringModifiers: nil)
@@ -66,11 +66,24 @@ class Preferences {
     static let showFullscreenWindowsChoices = ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }
     static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", showFullscreenWindowsChoices) }
     static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
-    static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("windowOrder", WindowOrderPreference.allCases) }
+    static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("switcherOrder", WindowOrderPreference.allCases) }
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
 
     static func initialize() {
+        migrateWindowOrder()
         registerDefaults()
+    }
+
+    /// `windowOrder` stored an index into [recently focused, recently created, alphabetical, Space]. Its
+    /// alphabetical and Space choices carry over to `switcherOrder`; the recency ones, since removed, take the
+    /// default. Runs before anything reads a preference, so the cache never holds the old value.
+    private static func migrateWindowOrder() {
+        let defaults = UserDefaults.standard
+        guard let old = defaults.string(forKey: "windowOrder") else { return }
+        defaults.removeObject(forKey: "windowOrder")
+        guard defaults.object(forKey: "switcherOrder") == nil,
+              let carried = ["2": WindowOrderPreference.alphabetical, "3": .space][old] else { return }
+        defaults.set(carried.indexAsString, forKey: "switcherOrder")
     }
 
     static func resetAll() {

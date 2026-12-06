@@ -45,70 +45,12 @@ Conflating them is a bug: the switcher opens while the window set is still settl
 settling), so the default would lock onto whatever occupied the slot mid-churn and then trail that window
 across the list as things resolved — the highlight ending up on an unrelated tile.
 
-Initial-pick rules: with the last-focused rule, pick the visible non-windowless window with the lowest
-`lastFocusOrder`; when the first two VISIBLE windows are both minimized, the first of them; otherwise the
-default pick as of the summon (`defaultPickIndexAsOfSummon`, below): the SECOND visible window of the list as
-it stood at the press (the one you were on before the current one), the first when the current window is not
-drawn, wrapping to the only visible window when there is just one. When every drawn window arrived after the
-summon, `secondVisibleIndex` over the list as drawn now is the fallback. All of these count VISIBLE windows,
-not raw indices: hidden windows sit in the MRU too (a background tab is fronted when discovered, then hidden
-once grouped), so index 0 can be hidden and index 1 be the CURRENT window — counting indices would select the
-current window itself. `findTarget` only matches a target id that is currently visible.
-
-**The front tile is stepped over because it is the window you are ON, so it is not stepped over when it
-isn't.** `Apps to show: Non-active apps` removes the whole frontmost app from the list, and the same happens
-whenever a filter excludes the current window (a blacklisted active app, a Space or screen scope it falls
-outside of). The front tile is then already "the window you were on before", and stepping over it aims one
-tile past what the user asked for: alt-tab hands them a window they never chose, and the two-window toggle
-never comes back (#5941). `SelectionInputs.currentWindowIsDrawn` carries the answer; when it is false the
-pick is the FIRST drawn tile as of the summon rather than the second, and every other rule is untouched.
-
-When attention names an exact window that can still be the drawn front window, the answer is whether that
-window is drawn. A minimized, phantom, windowless, or background-tab identity is stale by construction; the
-shell then falls back to the frontmost application's windows. That covers the handoff after minimizing the
-exact window and the brief tab-switch interval where attention still names the outgoing background tab.
-Unknown attention keeps the ordinary rule: missing evidence never becomes evidence of absence.
-
-The fallback, `SelectionResolver.currentWindowIsDrawn(_ frontmostAppWindows:)`, answers of the APP — "is a
-window of the frontmost app that could BE the current one being kept out of the list" — not of the window.
-`application.focusedWindow` can be stale or nil, and answering wrongly puts the default on the window the user
-is already looking at.
-
-Only windows that cannot be the one on screen are skipped: a windowless placeholder, a phantom, a minimized
-window. An app owning nothing else is not having anything hidden from the user, so the ordinary rule applies.
-Reading it as "does some drawn tile belong to the frontmost app" is #5960: closing the last window of the
-frontmost app leaves it running and still frontmost with only a placeholder, `Windowless apps: Hide` drops
-that, and the pick stops stepping over a front tile that is the very window on top of the screen — alt-tab
-hands the user the window they are already looking at. An app left with only minimized windows under
-`Minimized windows: Hide` has the same shape.
-
-The fallback is exact for the filters that drop a whole app (`Non-active apps`, an Exceptions rule) and
-deliberately coarse for the two that can drop the current window while a SIBLING window of the same app stays
-drawn: `Spaces to show: other Spaces` and `Screens to show: screen showing AltTab`. With no exact attention
-window, the pick still steps one tile too far under those. Guessing the window inside the fallback (the
-frontmost app's lowest `lastFocusOrder` window) is no fix: it selects the current window itself in the
-grouped-tab case above, where a hidden tab holds rank 0 while the current window sits behind it.
-
-The pick counts the MRU **as of the summon**: windows flagged `appearedAfterSummon` are stepped
-over. The drawn list keeps showing the truth — a window created and focused behind the switcher takes tile 0
-and pushes everything along — but "the window you were on before" is a question about the moment the shortcut
-was pressed, and it does not change because something else appeared afterwards. The flag means ABSENT FROM
-THE LIST AT THE PRESS, not "focused since": a tab group re-electing a different member of itself is a focus
-change with no newcomer, and a late read telling us who was already frontmost only re-orders windows that
-were there all along, so the pick re-derives over both. Nothing is pinned: the answer is recomputed every
-refresh, so a window that closes or stops being drawn drops out of it, and when stepping over leaves
-nothing to land on the plain rule takes over.
-
-**Only an ARRIVAL is stepped over, never a REPLACEMENT.** A newcomer can take the tile of a window that left
-the drawn list in the same breath, and then nothing moved down for the pick to compensate for. Live case: two
-Finder windows with tabs, switch a tab, summon — the incoming tab is a window the model had never tracked
-(untracked inactive tabs are the norm), so it is a newcomer at tile 0, while the tab it replaced stops being
-drawn. Tile 1 is still the other Finder window, and stepping over would aim one tile past it at an unrelated app.
-The two are told apart by the length of the list: as many newcomers are stepped over, from the front, as there
-are more visible windows than at the summon (`visibleCountAtSummon`). That is a count, not a match: if, in the
-same session as a replacement at the front, a window already in the list starts being drawn or a newcomer is
-appended at the back, the replacement is stepped over and the pick lands one tile too far. The count is measured on the summon's first selection pass — the same main-thread turn as the press,
-so no event can land in between.
+Initial-pick rule: the switcher opens on the window the user is on, so a quick tap of the shortcut changes
+nothing — the window order is fixed (Space or alphabetical), and the current window can sit on any tile. That
+is the visible non-windowless window with the lowest `lastFocusOrder` while an app is frontmost, otherwise the
+first visible window. It counts VISIBLE windows only: hidden windows keep their place in the focus order (a
+background tab is fronted when discovered, then hidden once grouped). `findTarget` only matches a target id
+that is currently visible.
 
 ## Where the hover highlight goes when the list changes (`reanchorHover`)
 

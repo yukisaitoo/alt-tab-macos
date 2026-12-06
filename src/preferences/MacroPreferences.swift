@@ -31,18 +31,16 @@ enum ShowHowPreference: CaseIterable, MacroPreference {
     }
 }
 
+/// Stored under `switcherOrder`. The older `windowOrder` key indexed a list that began with two recency orders;
+/// `Preferences.migrateWindowOrder` carries its fixed choices over.
 enum WindowOrderPreference: CaseIterable, MacroPreference {
-    case recentlyFocused
-    case recentlyCreated
-    case alphabetical
     case space
+    case alphabetical
 
     var localizedString: LocalizedString {
         switch self {
-            case .recentlyFocused: return NSLocalizedString("Recently focused first", comment: "")
-            case .recentlyCreated: return NSLocalizedString("Recently created first", comment: "")
-            case .alphabetical: return NSLocalizedString("Alphabetical order", comment: "")
             case .space: return NSLocalizedString("Space order", comment: "")
+            case .alphabetical: return NSLocalizedString("Alphabetical order", comment: "")
         }
     }
 }

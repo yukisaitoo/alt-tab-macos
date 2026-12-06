@@ -46,17 +46,4 @@ final class SwitcherSession {
         userPickedSelection = true
         update()
     }
-
-    /// Every window id the model held when the shortcut was pressed. A window in here is one the user was
-    /// already choosing among, so it can never be a "newcomer" the default pick steps over, however its
-    /// focus moves afterwards.
-    ///
-    /// Gaining focus is NOT enough on its own: a tab group re-electing its representative mid-session focuses
-    /// another tab of the SAME window, and stepping over it slides the pick one tile further each time. Presence
-    /// at the summon is what tells a genuine newcomer from a reshuffle of what was already on screen.
-    var windowIdsAtSummon = Set<String>()
-    /// How many windows were DRAWN when the shortcut was pressed, measured on the first selection pass of the
-    /// summon (see `Windows.selectionInputs`). Newcomers only push the default pick along while the list is
-    /// longer than this — one that merely took the tile of a window that left it moved nothing.
-    var visibleWindowCountAtSummon: Int?
 }

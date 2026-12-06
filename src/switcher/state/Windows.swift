@@ -164,7 +164,7 @@ class Windows {
         guard let session = SwitcherSession.current else { return }
         let inputs = selectionInputs(session)
         let pickIndex = SelectionResolver.initialPickIndex(inputs)
-        Logger.debug { "select initialPick=\(pickIndex.map(String.init) ?? "nil") useLastFocusedRule=\(inputs.useLastFocusedRule) visible=\(inputs.list.indices.filter { inputs.list[$0].visible }) newcomers=\(inputs.list.indices.filter { inputs.list[$0].appearedAfterSummon }) visibleAtSummon=\(inputs.visibleCountAtSummon)" }
+        Logger.debug { "select initialPick=\(pickIndex.map(String.init) ?? "nil") hasFrontmostApp=\(inputs.hasFrontmostApp) visible=\(inputs.list.indices.filter { inputs.list[$0].visible })" }
         resetForInitialPick(session)
         if let idx = pickIndex {
             updateSelectedAndHoveredWindowIndex(idx)
@@ -189,64 +189,21 @@ class Windows {
         session.removalFallback = SelectionResolver.removalFallback(selectionSnapshot(), target: window.id, tabSiblings: siblings)
     }
 
-    /// The kernel's view of this refresh, plus the one measurement that has to be taken on the FIRST one:
-    /// how long the visible list was at the summon. It is read here rather than at the press because it needs
-    /// `updatesBeforeShowing()`'s filtering to have run — and both happen in the same main-thread turn as the
-    /// press, so no event can land in between and shift the count.
     private static func selectionInputs(_ session: SwitcherSession) -> SelectionInputs {
-        let snapshot = selectionSnapshot()
-        let visibleCountAtSummon = session.visibleWindowCountAtSummon ?? snapshot.filter { $0.visible }.count
-        session.visibleWindowCountAtSummon = visibleCountAtSummon
-        return SelectionInputs(
-            list: snapshot,
+        SelectionInputs(
+            list: selectionSnapshot(),
             selectedIndex: session.selectedIndex,
             selectedTarget: session.selectedTarget,
-            useLastFocusedRule: Applications.frontmostPid != nil
-                && Preferences.windowOrder != .recentlyFocused,
-            visibleCountAtSummon: visibleCountAtSummon,
+            hasFrontmostApp: Applications.frontmostPid != nil,
             userPickedSelection: session.userPickedSelection,
-            currentWindowIsDrawn: currentWindowIsDrawn(),
             removalFallback: session.removalFallback)
-    }
-
-    private static func currentWindowIsDrawn() -> Bool {
-        let evidence: CurrentWindowDrawEvidence
-        switch AttentionEngine.currentUserContext {
-        case .window(let identity):
-            if let window = byWindowId[identity.wid], !window.isMinimized && !window.isPhantom
-                && !window.isWindowlessApp && !window.isTabbed {
-                evidence = .exactWindow(isDrawn: window.shouldShowTheUser)
-            } else {
-                evidence = currentWindowDrawEvidence(identity.process.pid)
-            }
-        case .application(let process):
-            evidence = currentWindowDrawEvidence(process.pid)
-        case .unknown:
-            evidence = .unknown
-        }
-        return SelectionResolver.currentWindowIsDrawn(evidence)
-    }
-
-    private static func currentWindowDrawEvidence(_ pid: pid_t) -> CurrentWindowDrawEvidence {
-        .application(list.compactMap {
-            $0.application.pid == pid
-                ? FrontmostAppWindow(visible: $0.shouldShowTheUser, isWindowlessApp: $0.isWindowlessApp,
-                    isPhantom: $0.isPhantom, isMinimized: $0.isMinimized)
-                : nil
-        })
     }
 
     /// Project `list` into the kernel's window view (just the fields selection needs).
     private static func selectionSnapshot() -> [SelectionWindow] {
-        // No session (a CLI read) means nothing is a newcomer, hence the `?? true` fallback below.
-        let presentAtSummon = SwitcherSession.current?.windowIdsAtSummon
-        return list.map {
-            SelectionWindow(id: $0.id,
-                            visible: $0.shouldShowTheUser,
-                            lastFocusOrder: $0.lastFocusOrder,
-                            isMinimized: $0.isMinimized,
-                            isWindowlessApp: $0.isWindowlessApp,
-                            appearedAfterSummon: !(presentAtSummon?.contains($0.id) ?? true))
+        list.map {
+            SelectionWindow(id: $0.id, visible: $0.shouldShowTheUser, lastFocusOrder: $0.lastFocusOrder,
+                            isWindowlessApp: $0.isWindowlessApp)
         }
     }
 
@@ -420,10 +377,8 @@ class Windows {
 
     private static func orderSortType(_ p: WindowOrderPreference) -> OrderSortType {
         switch p {
-            case .recentlyFocused: return .recentlyFocused
-            case .recentlyCreated: return .recentlyCreated
-            case .alphabetical: return .alphabetical
             case .space: return .space
+            case .alphabetical: return .alphabetical
         }
     }
 
