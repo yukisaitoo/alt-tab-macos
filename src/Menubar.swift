@@ -50,6 +50,10 @@ class Menubar {
         permissionCalloutMenuItems.forEach { $0.isHidden = !show }
     }
 
+    #if DEBUG
+    static var debugPermissionCalloutItems: [NSMenuItem] { permissionCalloutMenuItems }
+    #endif
+
     static func menubarIconCallback() {
         // Preference changes can arrive before the menu is initialized.
         guard isInitialized else { return }

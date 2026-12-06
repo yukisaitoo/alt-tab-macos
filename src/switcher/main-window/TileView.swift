@@ -8,6 +8,9 @@ class TileView: FlippedView {
     var window_: Window?
     let thumbnail = LightImageLayer()
     private let thumbnailShadow = noAnimation { CALayer() }
+    #if DEBUG
+    var debugThumbnailShadow: CALayer { thumbnailShadow }
+    #endif
     let appIcon = LightImageLayer()
     private let restingButtons = TileOverView.buttonTypes.map { _ in noAnimation { CALayer() } }
     let label = TileTitleView()

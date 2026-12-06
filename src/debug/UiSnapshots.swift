@@ -1,4 +1,5 @@
 #if DEBUG
+import Carbon.HIToolbox.Events
 import Cocoa
 import ScreenCaptureKit
 
@@ -11,6 +12,9 @@ import ScreenCaptureKit
 /// shown once in light mode (`-light`) without touching the system setting. Dock previews, when on in Settings,
 /// are checked end to end by moving the real pointer over the Dock (posted mouse moves, never clicks); otherwise
 /// the pointer is parked near the top of the screen, clear of the centred windows, so it causes no hover effects.
+/// Self-checks each log one line, `snapshot: check <name>: ok`, `FAILED <facts>` or `skipped: <reason>`. They
+/// hide and unhide the hovered app, fake the Screen Recording status for a moment, and put back every preference
+/// they change. Keys are delivered inside AltTab, never posted, and no process is signalled.
 enum UiSnapshots {
     private static let settleDelay = 0.8
     /// Lets the step's last runloop turn commit and the window server composite it before the screen capture.
@@ -32,7 +36,9 @@ enum UiSnapshots {
         steps.append(("switcher", { TilesPanel.shared.contentView }))
         // the last shown tile; with "Show apps with no open window: Show at the end" that is a windowless app's
         steps.append(("switcher-last-selected", { selectLastShownWindow(); return TilesPanel.shared.contentView }))
+        addSwitcherCheckSteps()
         steps.append(("", { App.hideUi(); return nil }))
+        addTileContentCheckSteps()
         addAppWindowsPanelSteps()
         addLightModeSteps()
         addDockPreviewSteps()
@@ -40,20 +46,25 @@ enum UiSnapshots {
         for id in ["appearance", "controls", "general", "exceptions"] {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
         }
+        addSettingsPageCheckSteps()
         addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
         steps.append(("", { clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
+        steps.append(("", { checkFakedScreenRecordingStatus(); return nil }))
         steps.append(("", { PermissionsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Show", comment: "")); return nil }))
         steps.append(("debug-logs-window", { DebugLogsWindow.shared?.contentView }))
+        steps.append(("", { checkDebugLogsCap(); return nil }))
         steps.append(("", { DebugLogsWindow.shared?.close(); clickSettingsButton(NSLocalizedString("Reset", comment: "")); return nil }))
         // answered with the first button, Cancel, so nothing is reset
         steps.append(("reset-confirmation", { SettingsWindow.shared.attachedSheet?.contentView }))
+        addResetDialogKeySteps()
         steps.append(("", {
             if let sheet = SettingsWindow.shared.attachedSheet { SettingsWindow.shared.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
             App.showAboutWindow()
             return nil
         }))
         steps.append(("about", { AboutPanel.window?.contentView }))
+        addAboutCheckSteps()
         steps.append(("", {
             AboutPanel.window?.close()
             if let savedPointer { movePointer(toCG: savedPointer) }
@@ -67,12 +78,16 @@ enum UiSnapshots {
     /// "+N more" label shows, then a check that summoning the switcher hides it and that it never becomes a
     /// switcher window.
     private static func addAppWindowsPanelSteps() {
-        let originalScope = Preferences.appWindowsPanelSpaces
+        let storedScope = storedPreference("appWindowsPanelSpaces")
         steps.append(("", { showAppWindowsPanelForBusiestApp(); return nil }))
         steps.append(("app-windows-panel", { AppWindowsPanel.shared?.contentView }))
         steps.append(("", { setAppWindowsPanelScope(.currentSpace); return nil }))
         steps.append(("app-windows-panel-current-space", { AppWindowsPanel.shared?.contentView }))
-        steps.append(("", { setAppWindowsPanelScope(originalScope); showAppWindowsPanelForBusiestApp(anchor: oneRowAnchor()); return nil }))
+        steps.append(("", {
+            restorePreference("appWindowsPanelSpaces", storedScope)
+            showAppWindowsPanelForBusiestApp(anchor: oneRowAnchor())
+            return nil
+        }))
         steps.append(("app-windows-panel-overflow", { checkOneRowPanel(); return AppWindowsPanel.shared?.contentView }))
         steps.append(("", { App.showUi(); return nil }))
         steps.append(("", { checkAppWindowsPanelHiddenBySwitcher(); App.hideUi(); return nil }))
@@ -101,9 +116,24 @@ enum UiSnapshots {
     }
 
     private static func checkOneRowPanel() {
-        guard let panel = AppWindowsPanel.shared, panel.isVisible else { return Logger.error { "snapshot: one-row app windows panel not shown" } }
+        guard let panel = AppWindowsPanel.shared, panel.isVisible, let pid = AppWindowsPanel.visiblePid else {
+            check("plus-n-more", .skipped("no app windows panel"))
+            return Logger.error { "snapshot: one-row app windows panel not shown" }
+        }
         let cap = AppWindowsPanelLayout.heightMax(anchor: oneRowAnchor())
         if panel.frame.height > cap { Logger.error { "snapshot: one-row app windows panel is \(panel.frame.height)pt tall, over its \(cap)pt" } }
+        checkOverflowLabel(panel, pid)
+    }
+
+    private static func checkOverflowLabel(_ panel: AppWindowsPanel, _ pid: pid_t) {
+        let listed = AppWindowsSelection.select(Windows.list, pid: pid, currentSpaceOnly: Preferences.appWindowsPanelSpaces == .currentSpace,
+            visibleSpaceIds: Spaces.visibleSpaces) { ($0.state, $0.application.state) }.count
+        let shown = findAll(panel.contentView!, AppWindowTile.self).count
+        guard shown < listed else { return check("plus-n-more", .skipped("the busiest app's \(listed) windows fit one row")) }
+        guard let label = findAll(panel.contentView!, NSTextField.self).first(where: { !$0.isHidden && $0.stringValue.hasPrefix("+") }) else {
+            return check("plus-n-more", .failed("\(shown) of \(listed) windows shown and no \"+N more\" label"))
+        }
+        check("plus-n-more", .ok(label.stringValue))
     }
 
     /// The last entry of the list can be one the filters hide, which the selection refuses without a word.
@@ -157,16 +187,24 @@ enum UiSnapshots {
     /// check the panel and its place, move to a neighbouring app's icon, into the panel, then away.
     private static func addDockPreviewSteps() {
         // with the setting off nothing subscribes to Dock hovers, so every check would fail
-        guard Preferences.dockPreviews else { return Logger.info { "snapshot: Dock previews are off in Settings, Dock checks skipped" } }
+        guard Preferences.dockPreviews else {
+            ["auto-hide-dock", "hidden-app-dims", "fast-sweep"].forEach { check($0, .skipped("Dock previews are off in Settings")) }
+            return Logger.info { "snapshot: Dock previews are off in Settings, Dock checks skipped" }
+        }
         steps.append(("", { pickDockTargets(); revealDock(); return nil }))
         steps.append(("", { hoverDockTarget(); return nil }))
         steps.append(("dock-hover", { checkDockHover() }))
         steps.append(("", { glideToNeighbour(); return nil }))
         steps.append(("", { checkNeighbourThenEnterPanel(); return nil }))
+        // an auto-hiding Dock hides on its own once the pointer is in the panel
+        steps.append(("", { nil }))
+        steps.append(("", { checkAutoHidingDock(); return nil }))
         steps.append(("", { checkOpenThenLeave(); return nil }))
         // one more settle: the panel closes only after a `DockPreviewsRules.checkInterval` tick plus its `leaveGrace`
         steps.append(("", { nil }))
         steps.append(("", { checkClosedAfterLeaving(); return nil }))
+        addHiddenAppSteps()
+        addFastSweepSteps()
     }
 
     /// Reads the Dock on main, which only this Debug check does.
@@ -197,6 +235,10 @@ enum UiSnapshots {
 
     private static func revealDock() {
         guard let target = dockTarget, let icon = axFrame(target.element) else { return }
+        revealDock(at: icon)
+    }
+
+    private static func revealDock(at icon: CGRect) {
         DockPreviews.hoverNotificationCount = 0
         let screen = NSScreen.screens[0].frame
         switch expectedDockEdge {
@@ -308,6 +350,617 @@ enum UiSnapshots {
                 movePointer(toCG: CGPoint(x: start.x + (target.x - start.x) * t, y: start.y + (target.y - start.y) * t))
             }
         }
+    }
+
+    // MARK: - Self-check results
+
+    private enum Outcome {
+        case ok(String? = nil)
+        case failed(String)
+        case skipped(String)
+    }
+
+    /// One line per check, among the `snapshot:` lines `ai/snapshot.sh` prints. It drops lines containing
+    /// "saved", so no check says that word.
+    private static func check(_ name: String, _ outcome: Outcome) {
+        switch outcome {
+            case .ok(let facts): Logger.info { "snapshot: check \(name): ok\(facts.map { " (\($0))" } ?? "")" }
+            case .failed(let facts): Logger.error { "snapshot: check \(name): FAILED \(facts)" }
+            case .skipped(let reason): Logger.info { "snapshot: check \(name): skipped: \(reason)" }
+        }
+    }
+
+    // MARK: - Switcher checks
+
+    private static var shiftWheelStart: (restore: CGPoint, y: CGFloat)?
+    private static var hoverTarget: TileView?
+
+    /// On the session the first steps opened. The pointer glides onto a tile and is parked again before the session
+    /// ends.
+    private static func addSwitcherCheckSteps() {
+        steps.append(("", {
+            checkButtonsActive()
+            checkUpDownCentre()
+            startShiftWheel()
+            return nil
+        }))
+        steps.append(("", { checkShiftWheel(); glideOntoUnselectedTile(); return nil }))
+        steps.append(("switcher-hover", { checkHover() }))
+        steps.append(("", { checkCloseButtonTooltip(); parkPointer(); return nil }))
+    }
+
+    /// The tiles this render placed; a filtered-out window's tile has a zero frame.
+    private static var shownTiles: [(index: Int, view: TileView)] {
+        TilesView.recycledViews.prefix(Windows.list.count).enumerated().compactMap { $0.element.frame == .zero ? nil : ($0.offset, $0.element) }
+    }
+
+    private static func checkButtonsActive() {
+        let active = shownTiles.filter { $0.view.buttonsActive }.map { $0.index }
+        let selected = SwitcherSession.current?.selectedIndex ?? -1
+        check("buttons-active", active == [selected] ? .ok() : .failed("tiles \(active) have coloured buttons, the selected one is \(selected)"))
+    }
+
+    /// From the middle tile of a row that has one below it. Down lands on the tile under the start's centre, or
+    /// the one whose centre is nearest it.
+    private static func checkUpDownCentre() {
+        let rows = TilesView.rows
+        guard rows.count >= 2 else { return check("up-down-centre", .skipped("the switcher has one row")) }
+        let startRow = (rows.count - 1) / 2
+        let start = rows[startRow][rows[startRow].count / 2]
+        guard let startIndex = TilesView.recycledViews.firstIndex(of: start) else { return check("up-down-centre", .failed("the start tile isn't pooled")) }
+        Windows.updateSelectedAndHoveredWindowIndex(startIndex)
+        App.cycleSelection(.down, allowWrap: false)
+        let landed = TilesView.recycledViews[SwitcherSession.current?.selectedIndex ?? startIndex]
+        let x = start.frame.midX
+        let nextRow = rows[startRow + 1]
+        let nearest = nextRow.min { abs($0.frame.midX - x) < abs($1.frame.midX - x) }
+        let underStart = nextRow.contains(landed) && landed.frame.minX <= x && x <= landed.frame.maxX
+        guard landed === nearest || underStart else {
+            return check("up-down-centre", .failed("from x=\(Int(x)) in row \(startRow), landed on x=\(Int(landed.frame.midX)), nearest is x=\(Int(nearest?.frame.midX ?? -1))"))
+        }
+        check("up-down-centre", .ok())
+    }
+
+    /// A mouse wheel with Shift held arrives as a horizontal scroll; the switcher turns it vertical
+    /// (`ScrollView.scrollWheel`). It starts mid-range, so either direction moves the content.
+    private static func startShiftWheel() {
+        shiftWheelStart = nil
+        let scrollView: ScrollView = TilesView.scrollView
+        let clip = scrollView.contentView
+        let range = (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height
+        guard range >= 2 else { return check("shift-wheel", .skipped("no overflow")) }
+        guard let cgEvent = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: -3, wheel3: 0) else {
+            return check("shift-wheel", .failed("couldn't make a scroll event"))
+        }
+        cgEvent.flags = .maskShift
+        guard let event = NSEvent(cgEvent: cgEvent) else { return check("shift-wheel", .failed("couldn't make a scroll event")) }
+        let restore = clip.bounds.origin
+        clip.scroll(to: CGPoint(x: restore.x, y: (range / 2).rounded()))
+        scrollView.reflectScrolledClipView(clip)
+        shiftWheelStart = (restore, clip.bounds.origin.y)
+        scrollView.scrollWheel(with: event)
+    }
+
+    private static func checkShiftWheel() {
+        guard let start = shiftWheelStart else { return }
+        let clip = TilesView.scrollView.contentView
+        check("shift-wheel", clip.bounds.origin.y != start.y ? .ok() : .failed("the content stayed at y=\(start.y)"))
+        clip.scroll(to: start.restore)
+        TilesView.scrollView.reflectScrolledClipView(clip)
+    }
+
+    private static func glideOntoUnselectedTile() {
+        let selected = SwitcherSession.current?.selectedIndex
+        let visible = TilesView.scrollView.documentVisibleRect
+        hoverTarget = shownTiles.first { $0.index != selected && visible.contains(CGPoint(x: $0.view.frame.midX, y: $0.view.frame.midY)) }?.view
+        guard let tile = hoverTarget else { return check("hover-highlight", .skipped("no unselected tile in view")) }
+        glide(toCG: cgPoint(inTiles: CGPoint(x: tile.frame.midX, y: tile.frame.midY)))
+    }
+
+    private static func checkHover() -> NSView? {
+        if let tile = hoverTarget {
+            let layer = TilesView.thumbnailUnderLayer.hoveredLayer
+            let expected = tile.highlightFrame.offsetBy(dx: tile.frame.minX, dy: tile.frame.minY)
+            check("hover-highlight", !layer.isHidden && layer.frame == expected ? .ok() : .failed("hover layer hidden: \(layer.isHidden), at \(layer.frame), tile at \(expected)"))
+        }
+        return TilesPanel.shared.contentView
+    }
+
+    /// The live window buttons a hover puts over a tile, shown here for the selected tile, then put back where the
+    /// hover left them. AppKit draws a tooltip only from its own mouse tracking, which posted moves to an inactive
+    /// app's panel don't reliably drive, so the check reads the button's tooltip text instead.
+    private static func checkCloseButtonTooltip() {
+        guard let tile = SwitcherSession.current.flatMap({ session in shownTiles.first { $0.index == session.selectedIndex } })?.view,
+              tile.window_?.canBeClosed() == true else { return check("tooltip", .skipped("the selected tile has no close button")) }
+        let overlay = TilesView.thumbnailOverView
+        let hovered = overlay.isShowingWindowControls ? overlay.previousTarget : nil
+        overlay.showWindowControls(for: tile)
+        let button = overlay.windowControlButtons[0]
+        let centre = CGPoint(x: tile.frame.minX + tile.buttonsOrigin.x + TrafficLightButton.size / 2, y: tile.frame.minY + tile.buttonsOrigin.y + TrafficLightButton.size / 2)
+        let overTile = !button.isHidden && button.frame.contains(centre)
+        let tooltip = button.toolTip
+        if let hovered { overlay.showWindowControls(for: hovered) } else { overlay.hideWindowControls() }
+        check("tooltip", overTile && tooltip == NSLocalizedString("Close window", comment: "") ? .ok()
+            : .failed("close button shown over the tile: \(overTile), tooltip \"\(tooltip ?? "")\""))
+    }
+
+    /// A point of the tiles' document view, as `CGEvent` places the pointer.
+    private static func cgPoint(inTiles point: CGPoint) -> CGPoint {
+        let inWindow = TilesView.scrollView.documentView!.convert(point, to: nil)
+        return cgPoint(TilesPanel.shared.convertPoint(toScreen: inWindow))
+    }
+
+    // MARK: - Tile content checks
+
+    private static var shadowWindow: (window: Window, previous: CALayerContents?)?
+
+    /// App Name titles on one session; on the next, a tile's first capture, a Hebrew title and wide badges. Each
+    /// session ends with a refresh, which gives the tiles their real titles and badges back.
+    private static func addTileContentCheckSteps() {
+        var savedTitles: String?
+        steps.append(("", {
+            savedTitles = storedPreference("showTitles")
+            Preferences.set("showTitles", ShowTitlesPreference.appName.indexAsString)
+            App.showUi()
+            return nil
+        }))
+        steps.append(("", {
+            checkAppNameFullTile()
+            App.hideUi()
+            restorePreference("showTitles", savedTitles)
+            return nil
+        }))
+        steps.append(("", { App.showUi(); return nil }))
+        steps.append(("", { startFirstCaptureShadow(); return nil }))
+        steps.append(("", { nil }))
+        steps.append(("switcher-rtl-badges", {
+            checkFirstCaptureShadow()
+            checkRightToLeftTitle()
+            checkBadgesFit()
+            return TilesPanel.shared.contentView
+        }))
+        steps.append(("", { App.refreshUi(); App.hideUi(); return nil }))
+    }
+
+    /// The persisted value, nil when the default applies.
+    private static func storedPreference(_ key: String) -> String? {
+        UserDefaults.standard.persistentDomain(forName: App.bundleIdentifier)?[key] as? String
+    }
+
+    /// Back to the stored value, or to no stored value, so a run leaves nothing behind.
+    private static func restorePreference(_ key: String, _ saved: String?) {
+        guard let saved else { return Preferences.remove(key) }
+        Preferences.set(key, saved)
+    }
+
+    /// With App Name titles a windowless app's tile has a title row, so its highlight covers the whole tile.
+    private static func checkAppNameFullTile() {
+        guard let index = Windows.list.indices.first(where: { Windows.list[$0].isWindowlessApp && Windows.list[$0].shouldShowTheUser }),
+              index < TilesView.recycledViews.count else { return check("app-name-full-tile", .skipped("no windowless app in the switcher")) }
+        Windows.updateSelectedAndHoveredWindowIndex(index)
+        let tile = TilesView.recycledViews[index]
+        let highlight = TilesView.thumbnailUnderLayer.focusedLayer
+        check("app-name-full-tile", !highlight.isHidden && highlight.frame == tile.frame ? .ok() : .failed("highlight \(highlight.frame), tile \(tile.frame)"))
+    }
+
+    /// A captured window, the selected one if it can be, loses its capture so its tile draws the placeholder
+    /// without a shadow, then gets a fresh capture, which must bring the shadow.
+    private static func startFirstCaptureShadow() {
+        shadowWindow = nil
+        let capturable = { (window: Window) in window.shouldShowTheUser && !window.isWindowlessApp && !window.isMinimized && window.thumbnail != nil }
+        guard let window = Windows.selectedWindow().flatMap({ capturable($0) ? $0 : nil }) ?? Windows.list.first(where: capturable) else {
+            return check("shadow-after-first-capture", .skipped("no captured window in the switcher"))
+        }
+        let previous = window.thumbnail
+        window.thumbnail = nil
+        App.refreshUi(true)
+        guard !WindowThumbnails.refreshAsync([window], .refreshUiAfterExternalEvent).isEmpty else {
+            window.thumbnail = previous
+            App.refreshUi(true)
+            return check("shadow-after-first-capture", .skipped("the window can't be captured now"))
+        }
+        shadowWindow = (window, previous)
+    }
+
+    private static func checkFirstCaptureShadow() {
+        guard let pending = shadowWindow else { return }
+        shadowWindow = nil
+        let window = pending.window
+        // a capture that never lands would leave the later app windows panel pictures without this window's
+        defer { if window.thumbnail == nil { window.thumbnail = pending.previous } }
+        guard let tile = TilesView.recycledViews.first(where: { $0.window_ === window }) else {
+            return check("shadow-after-first-capture", .failed("the window's tile is gone"))
+        }
+        guard window.thumbnail != nil else { return check("shadow-after-first-capture", .failed("no capture landed within 1.6s")) }
+        let shadow = tile.debugThumbnailShadow
+        check("shadow-after-first-capture", !shadow.isHidden && shadow.frame == tile.thumbnail.frame ? .ok()
+            : .failed("shadow hidden: \(shadow.isHidden), at \(shadow.frame), thumbnail at \(tile.thumbnail.frame)"))
+    }
+
+    /// A title in a right-to-left script reads from the right, so its final "?" lands at the left end, next to
+    /// the icon. Measured from TextKit's layout of the label's own string and width.
+    private static func checkRightToLeftTitle() {
+        guard let label = shownTiles.first(where: { !$0.view.label.isHidden })?.view.label else {
+            return check("rtl-title", .skipped("no tile shows a title"))
+        }
+        let current = label.attributedStringValue
+        let text = NSAttributedString(string: "מה חדש?", attributes: current.length > 0 ? current.attributes(at: 0, effectiveRange: nil) : [:])
+        label.attributedStringValue = text
+        let storage = NSTextStorage(attributedString: text)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        let lefts = (0..<text.length).map {
+            layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: NSRange(location: $0, length: 1), actualCharacterRange: nil), in: container).minX
+        }
+        let leftmost = lefts.indices.min { lefts[$0] < lefts[$1] }
+        check("rtl-title", leftmost == text.length - 1 ? .ok() : .failed("the leftmost glyph is character \(leftmost ?? -1) of \(text.length), left edges \(lefts.map { Int($0) })"))
+    }
+
+    /// Labels wider than "8888" widen the badge, which must hold the whole label and stay on its tile.
+    private static func checkBadgesFit() {
+        let tiles = shownTiles.map { $0.view }
+        guard tiles.count >= 2 else { return check("badge-fits", .skipped("fewer than 2 tiles")) }
+        let problems = zip(["WWWW", "👍🏽"], tiles).compactMap { text, tile -> String? in
+            tile.updateDockLabelIcon(text)
+            let badge = tile.dockLabelIcon
+            let needed = badge.debugTextWidthWithPadding
+            guard badge.frame.width < needed || !tile.bounds.contains(badge.frame) else { return nil }
+            return "\(text): badge \(badge.frame) needs \(needed)pt, tile \(tile.bounds)"
+        }
+        check("badge-fits", problems.isEmpty ? .ok() : .failed(problems.joined(separator: "; ")))
+    }
+
+    // MARK: - Dock preview checks
+
+    private static func checkAutoHidingDock() {
+        guard dockTarget != nil else { return check("auto-hide-dock", .skipped("no Dock target")) }
+        guard UserDefaults(suiteName: "com.apple.dock")?.bool(forKey: "autohide") == true else { return check("auto-hide-dock", .skipped("the Dock doesn't auto-hide")) }
+        let hid = dockList.flatMap { axFrame($0) }.map { !NSScreen.screens[0].frame.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false
+        let dock = hid ? "the Dock hid" : "the Dock stayed revealed"
+        check("auto-hide-dock", AppWindowsPanel.visiblePid != nil ? .ok("\(dock), the panel stayed") : .failed("the panel closed with the pointer in it; \(dock)"))
+    }
+
+    private static var dockTargetWasHidden = false
+
+    /// The hovered app hidden: its tiles are dimmed like a minimized window's. An app the run hid is shown again
+    /// after.
+    private static func addHiddenAppSteps() {
+        steps.append(("", {
+            dockTargetWasHidden = dockTarget.flatMap { target in Applications.list.first { $0.pid == target.pid } }?.isHidden == true
+            if !dockTargetWasHidden { dockTarget.flatMap { NSRunningApplication(processIdentifier: $0.pid) }?.hide() }
+            return nil
+        }))
+        steps.append(("", { revealDock(); return nil }))
+        steps.append(("", {
+            if let icon = dockTarget.flatMap({ axFrame($0.element) }) { glide(toCG: CGPoint(x: icon.midX, y: icon.midY)) }
+            return nil
+        }))
+        steps.append(("", { checkHiddenAppDims(); parkPointer(); AppWindowsPanel.hide(); return nil }))
+    }
+
+    private static func checkHiddenAppDims() {
+        guard let target = dockTarget else { return check("hidden-app-dims", .skipped("no Dock target")) }
+        defer { if !dockTargetWasHidden { NSRunningApplication(processIdentifier: target.pid)?.unhide() } }
+        let hidden = Applications.list.first { $0.pid == target.pid }?.isHidden == true
+        guard let panel = AppWindowsPanel.shared, AppWindowsPanel.visiblePid == target.pid else {
+            return check("hidden-app-dims", .failed("no Dock preview for \(target.name), hidden: \(hidden)"))
+        }
+        let opacities = findAll(panel.contentView!, AppWindowTile.self).map { $0.debugThumbnailOpacity }
+        check("hidden-app-dims", !opacities.isEmpty && opacities.allSatisfy { $0 == NativeLook.dimmedOpacity } ? .ok()
+            : .failed("hidden: \(hidden), thumbnail opacities \(opacities), dimmed is \(NativeLook.dimmedOpacity)"))
+    }
+
+    /// A quick pass along the Dock, 40ms per icon, must leave no preview of an app the pointer already left.
+    private static func addFastSweepSteps() {
+        var icons = [CGRect]()
+        steps.append(("", {
+            icons = sweepIcons()
+            if let first = icons.first { revealDock(at: first) }
+            return nil
+        }))
+        steps.append(("", { sweep(icons); return nil }))
+        steps.append(("", { nil }))
+        steps.append(("", { parkPointer(); AppWindowsPanel.hide(); return nil }))
+    }
+
+    /// Up to 8 neighbouring app icons.
+    private static func sweepIcons() -> [CGRect] {
+        guard let items = dockList.flatMap({ try? $0.attributes([kAXChildrenAttribute]) })?.children else { return [] }
+        return Array(items.compactMap { element -> CGRect? in
+            guard (try? element.attributes([kAXSubroleAttribute]))?.subrole == kAXApplicationDockItemSubrole else { return nil }
+            return axFrame(element)
+        }.prefix(8))
+    }
+
+    private static func sweep(_ icons: [CGRect]) {
+        guard icons.count >= 5 else { return check("fast-sweep", .skipped("fewer than 5 app icons in the Dock")) }
+        for (i, icon) in icons.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(i)) { movePointer(toCG: CGPoint(x: icon.midX, y: icon.midY)) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(icons.count) + 0.8) { checkSweepSettled() }
+    }
+
+    /// Icons move under a magnifying Dock, so the app under the pointer is the one the Dock reports as hovered.
+    private static func checkSweepSettled() {
+        let shown = AppWindowsPanel.visiblePid
+        var hovered: pid_t?
+        if let element = dockList.flatMap({ try? $0.attributes([kAXSelectedChildrenAttribute]) })?.selectedChildren?.first,
+           let url = (try? element.attributes([kAXURLAttribute]))?.url {
+            // by bundle id, as `pickDockTargets` does: Safari runs from a different path than its Dock URL
+            let bundleId = Bundle(url: url)?.bundleIdentifier
+            hovered = Applications.list.first { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path || (bundleId != nil && $0.bundleIdentifier == bundleId) }?.pid
+        }
+        guard let shown, shown != hovered else { return check("fast-sweep", .ok(shown == nil ? "no preview" : "the hovered app's preview")) }
+        check("fast-sweep", .failed("preview of pid \(shown) with \(hovered.map { "pid \($0)" } ?? "no app") under the pointer"))
+    }
+
+    // MARK: - Settings checks
+
+    private static var exceptionsTable: NSTableView? {
+        SettingsWindow.shared.contentView.flatMap { findAll($0, NSTableView.self).first { !($0.dataSource is SettingsWindow) } }
+    }
+
+    private static var bundleIdField: NSTextField? {
+        SettingsWindow.shared.contentView.flatMap { findAll($0, NSTextField.self).first { $0.placeholderString == NSLocalizedString("e.g. com.example.app", comment: "") } }
+    }
+
+    /// On the Exceptions page the page steps end on, then two other pages; back to Exceptions after, so the
+    /// following sheets' screen pictures keep the same page behind them.
+    private static func addSettingsPageCheckSteps() {
+        steps.append(("", {
+            checkExceptionsDivider()
+            checkExceptionsKeyboard()
+            checkBundleIdField()
+            return nil
+        }))
+        steps.append(("", { checkPageGaps(); SettingsWindow.shared.navigateToSection("exceptions"); return nil }))
+    }
+
+    /// Found by structure, the middle of the card's [list | divider | editor] row (`makeSidebarEditorContainer`).
+    private static func checkExceptionsDivider() {
+        let row = SettingsWindow.shared.contentView.map { findAll($0, SidebarListContainer.self) }?.lazy
+            .compactMap { card in card.subviews.lazy.compactMap { $0 as? NSStackView }.first { $0.arrangedSubviews.count == 3 }.map { (card, $0) } }.first
+        guard let card = row?.0, let divider = row?.1.arrangedSubviews[1] else {
+            return check("divider-height", .failed("the Exceptions card with its list, divider and editor isn't on the page"))
+        }
+        let height = divider.convert(divider.bounds, to: card).height
+        check("divider-height", abs(height - card.bounds.height) < 0.5 ? .ok() : .failed("the divider is \(height)pt tall in a \(card.bounds.height)pt card"))
+    }
+
+    /// Down moves the table's selection, and the editor follows it. The selection is put back after.
+    private static func checkExceptionsKeyboard() {
+        guard let table = exceptionsTable, let field = bundleIdField, let window = table.window else {
+            return check("exceptions-keyboard", .failed("the Exceptions table or its Bundle ID field isn't on the page"))
+        }
+        guard table.numberOfRows >= 2 else { return check("exceptions-keyboard", .skipped("fewer than 2 exceptions")) }
+        let original = table.selectedRow
+        if original == table.numberOfRows - 1 { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        let before = (row: table.selectedRow, id: field.stringValue)
+        if let down = keyEvent(window, "\u{F701}", kVK_DownArrow, [.numericPad, .function]) { table.keyDown(with: down) }
+        let after = (row: table.selectedRow, id: field.stringValue)
+        table.selectRowIndexes(IndexSet(integer: max(original, 0)), byExtendingSelection: false)
+        check("exceptions-keyboard", after.row == before.row + 1 && after.id != before.id ? .ok()
+            : .failed("row \(before.row) → \(after.row), Bundle ID \"\(before.id)\" → \"\(after.id)\""))
+    }
+
+    /// The field's two refusals: an empty id reverts, another entry's id selects that entry. Neither writes the
+    /// preference. The selection is put back after.
+    private static func checkBundleIdField() {
+        guard let table = exceptionsTable, let field = bundleIdField else {
+            return check("bundle-id-field", .failed("the Exceptions table or its Bundle ID field isn't on the page"))
+        }
+        let ids = Preferences.exceptions.map { $0.bundleIdentifier }
+        let row = table.selectedRow
+        guard ids.indices.contains(row), let other = ids.indices.first(where: { ids[$0] != ids[row] }) else {
+            return check("bundle-id-field", .skipped("fewer than 2 distinct exceptions"))
+        }
+        let stored = UserDefaults.standard.string(forKey: "exceptions")
+        field.stringValue = ""
+        field.sendAction(field.action, to: field.target)
+        let reverted = field.stringValue == ids[row]
+        field.stringValue = ids[other]
+        field.sendAction(field.action, to: field.target)
+        let selectedOther = table.selectedRow == other
+        let unchanged = UserDefaults.standard.string(forKey: "exceptions") == stored
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        check("bundle-id-field", reverted && selectedOther && unchanged ? .ok()
+            : .failed("empty id reverted: \(reverted), another entry's id selected it: \(selectedOther), preference unchanged: \(unchanged)"))
+    }
+
+    /// The space between consecutive table groups, top to bottom, on each page.
+    private static func checkPageGaps() {
+        let gaps = ["appearance", "general"].map { id -> [Int] in
+            SettingsWindow.shared.navigateToSection(id)
+            let groups = findAll(SettingsWindow.shared.contentView!, TableGroupView.self).map { $0.convert($0.bounds, to: nil) }.sorted { $0.maxY > $1.maxY }
+            return zip(groups, groups.dropFirst()).map { Int(($0.minY - $1.maxY).rounded()) }
+        }
+        let facts = "Appearance \(gaps[0])pt, General \(gaps[1])pt"
+        check("appearance-vs-general-gaps", Set(gaps.joined()).count == 1 ? .ok(facts) : .failed(facts))
+    }
+
+    /// The menubar callout and the permissions window drawn for Screen Recording off, then on, from a faked
+    /// status; the real one is put back.
+    private static func checkFakedScreenRecordingStatus() {
+        let real = ScreenRecordingPermission.status
+        defer {
+            ScreenRecordingPermission.debugSetStatus(real)
+            Menubar.refreshPermissionCallout()
+            PermissionsWindow.updatePermissionViews()
+        }
+        ScreenRecordingPermission.debugSetStatus(.notGranted)
+        Menubar.refreshPermissionCallout()
+        let items = Menubar.debugPermissionCalloutItems
+        let facts = items.map { "\($0.isSeparatorItem ? "separator" : "\"\($0.title)\"") hidden: \($0.isHidden)" }.joined(separator: ", ")
+        check("screen-recording-off", !items.isEmpty && !items.contains { $0.isHidden } ? .ok(facts) : .failed(facts.isEmpty ? "no callout items" : facts))
+        guard let window = PermissionsWindow.shared, window.isVisible else { return check("permissions-resize", .skipped("the permissions window isn't open")) }
+        PermissionsWindow.updatePermissionViews()
+        let live = window.frame
+        ScreenRecordingPermission.debugSetStatus(.granted)
+        PermissionsWindow.updatePermissionViews()
+        let granted = window.frame
+        check("permissions-resize", live.maxY == granted.maxY && live.height != granted.height ? .ok()
+            : .failed("with Screen Recording live \(live), granted \(granted)"))
+    }
+
+    /// The window keeps `maxEntries` lines once a trim runs, which waits for `trimSlack` more; so the feed ends
+    /// on the line that triggers it.
+    private static func checkDebugLogsCap() {
+        guard let window = DebugLogsWindow.shared, window.isVisible, let root = window.contentView else {
+            return check("debug-logs-cap", .skipped("the Debug Logs window isn't open"))
+        }
+        // with the Error filter on, the fed debug lines skip the text view; closing the window resets the filter
+        if let filter = findAll(root, NSSegmentedControl.self).first {
+            filter.selectedSegment = filter.segmentCount - 1
+            filter.sendAction(filter.action, to: filter.target)
+        }
+        let (maxEntries, trimSlack) = DebugLogsWindow.debugLimits
+        let count = maxEntries + trimSlack + 1 - window.debugEntries.count
+        guard count > maxEntries else { return check("debug-logs-cap", .skipped("over \(trimSlack) lines already in the window")) }
+        (0..<count).forEach { window.debugAppend("cap-check line \($0)") }
+        let kept = window.debugEntries
+        let first = "cap-check line \(count - maxEntries)"
+        let last = "cap-check line \(count - 1)"
+        check("debug-logs-cap", kept.count == maxEntries && kept.first == first && kept.last == last ? .ok()
+            : .failed("\(count) lines fed, \(kept.count) kept, from \"\(kept.first ?? "")\" to \"\(kept.last ?? "")\""))
+    }
+
+    // MARK: - Reset dialog keys
+
+    private static var resetKeysBlocked: String?
+    private static var resetKeyProblems = [String]()
+    private static var settingsBeforeResetKeys: NSDictionary?
+
+    /// Escape, then Return on the dialog opened again: each must answer Cancel, the default button. They go through
+    /// `NSApp.sendEvent`, the path of a real key press, so the app's local event monitors see them. Neither is sent
+    /// when the Reset button answers one of them, which would reset the settings and restart.
+    private static func addResetDialogKeySteps() {
+        steps.append(("", { pressEscapeOnResetDialog(); return nil }))
+        steps.append(("", {
+            endResetDialogIfOpen("Escape")
+            if resetKeysBlocked == nil { clickSettingsButton(NSLocalizedString("Reset", comment: "")) }
+            return nil
+        }))
+        steps.append(("", {
+            if resetKeysBlocked == nil, let sheet = SettingsWindow.shared.attachedSheet, let enter = keyEvent(sheet, "\r", kVK_Return) { NSApp.sendEvent(enter) }
+            return nil
+        }))
+        // the existing step after this one answers the dialog and opens About in one turn, so it gets a dialog again
+        steps.append(("", {
+            endResetDialogIfOpen("Return")
+            logResetDialogKeys()
+            clickSettingsButton(NSLocalizedString("Reset", comment: ""))
+            return nil
+        }))
+    }
+
+    private static func pressEscapeOnResetDialog() {
+        resetKeysBlocked = nil
+        resetKeyProblems = []
+        settingsBeforeResetKeys = settingsSnapshot()
+        guard let sheet = SettingsWindow.shared.attachedSheet, let root = sheet.contentView else { resetKeysBlocked = "no reset dialog"; return }
+        let buttons = findAll(root, NSButton.self)
+        let cancel = buttons.first { $0.title == NSLocalizedString("Cancel", comment: "") }
+        guard let reset = buttons.first(where: { $0.title == NSLocalizedString("Reset", comment: "") }) else { resetKeysBlocked = "no Reset button in the dialog"; return }
+        guard !["\r", "\u{1b}"].contains(reset.keyEquivalent) else { resetKeysBlocked = "the Reset button answers Return or Escape"; return }
+        if cancel?.keyEquivalent != "\r" { resetKeyProblems.append("Cancel isn't the default button") }
+        if let escape = keyEvent(sheet, "\u{1b}", kVK_Escape) { NSApp.sendEvent(escape) }
+    }
+
+    private static func endResetDialogIfOpen(_ key: String) {
+        guard resetKeysBlocked == nil, let sheet = SettingsWindow.shared.attachedSheet else { return }
+        resetKeyProblems.append("\(key) left the dialog open")
+        SettingsWindow.shared.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    }
+
+    private static func logResetDialogKeys() {
+        if let blocked = resetKeysBlocked { return check("reset-dialog-keys", .failed(blocked)) }
+        if settingsSnapshot() != settingsBeforeResetKeys { resetKeyProblems.append("the settings changed") }
+        check("reset-dialog-keys", resetKeyProblems.isEmpty ? .ok() : .failed(resetKeyProblems.joined(separator: "; ")))
+    }
+
+    /// The stored settings without window frames, which AppKit stores as windows move.
+    private static func settingsSnapshot() -> NSDictionary {
+        NSDictionary(dictionary: (UserDefaults.standard.persistentDomain(forName: App.bundleIdentifier) ?? [:]).filter { !$0.key.hasPrefix("NSWindow Frame") })
+    }
+
+    // MARK: - About and ⌘,
+
+    private static var commandCommaProblems = [String]()
+    private static var aboutWhileHidden: (window: NSWindow, isNew: Bool)?
+    private static var aboutOpenedWhileHidden = false
+
+    /// ⌘, from About, then from Debug Logs, must bring Settings forward. Then About, opened the way the menubar
+    /// opens it while AltTab is hidden and closed again, must leave AltTab hidden.
+    private static func addAboutCheckSteps() {
+        steps.append(("", { commandCommaProblems = []; pressCommandComma(AboutPanel.window, "About"); return nil }))
+        steps.append(("", { checkSettingsKey("About"); App.showDebugLogsWindow(); return nil }))
+        steps.append(("", { pressCommandComma(DebugLogsWindow.shared, "Debug Logs"); return nil }))
+        steps.append(("", {
+            checkSettingsKey("Debug Logs")
+            check("cmd-comma", commandCommaProblems.isEmpty ? .ok() : .failed(commandCommaProblems.joined(separator: "; ")))
+            DebugLogsWindow.shared?.close()
+            return nil
+        }))
+        steps.append(("", {
+            SettingsWindow.shared?.close()
+            AboutPanel.window?.close()
+            App.shared.hide(nil)
+            return nil
+        }))
+        steps.append(("", { openAboutWhileHidden(); return nil }))
+        steps.append(("", {
+            aboutOpenedWhileHidden = aboutWhileHidden?.window.isVisible == true
+            aboutWhileHidden?.window.close()
+            return nil
+        }))
+        steps.append(("", { checkAboutHid(); return nil }))
+    }
+
+    /// The About window is whichever one this call puts up, which need not be the one `AboutPanel` holds.
+    private static func openAboutWhileHidden() {
+        let before = NSApp.windows
+        NSApp.sendAction(#selector(App.showAboutWindow), to: App.self as AnyObject, from: nil)
+        let new = NSApp.windows.first { w in !before.contains { $0 === w } }
+        aboutWhileHidden = (new ?? AboutPanel.window).map { ($0, new != nil && new !== AboutPanel.window) }
+    }
+
+    private static func checkAboutHid() {
+        let facts = aboutWhileHidden?.isNew == true ? "; AppKit made a new About window, not the one AboutPanel watches for its close" : ""
+        guard let about = aboutWhileHidden, aboutOpenedWhileHidden else {
+            return check("about-hides", .failed("About didn't show from the hidden state (window found: \(aboutWhileHidden != nil), AltTab hidden: \(NSApp.isHidden))\(facts)"))
+        }
+        check("about-hides", NSApp.isHidden && !about.window.isVisible ? .ok() : .failed("AltTab still shown after About closed\(facts)"))
+    }
+
+    /// The way AppKit routes a key equivalent: the window's views, then the main menu.
+    private static func pressCommandComma(_ window: NSWindow?, _ name: String) {
+        guard let window, window.isVisible else { return commandCommaProblems.append("\(name) isn't open") }
+        if !window.isKeyWindow { commandCommaProblems.append("\(name) wasn't key") }
+        guard let event = keyEvent(window, ",", kVK_ANSI_Comma, .command) else { return }
+        if !window.performKeyEquivalent(with: event) && NSApp.mainMenu?.performKeyEquivalent(with: event) != true {
+            commandCommaProblems.append("nothing took ⌘, in \(name)")
+        }
+    }
+
+    private static func checkSettingsKey(_ from: String) {
+        if SettingsWindow.shared?.isKeyWindow != true { commandCommaProblems.append("Settings isn't key after ⌘, in \(from)") }
+    }
+
+    // MARK: - Helpers
+
+    /// A key press made for one of AltTab's windows and delivered inside AltTab, never posted where another app
+    /// could receive it.
+    private static func keyEvent(_ window: NSWindow, _ characters: String, _ keyCode: Int, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent? {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+            keyCode: UInt16(keyCode))
+    }
+
+    private static func findAll<T: NSView>(_ view: NSView, _ type: T.Type) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { findAll($0, type) }
     }
 
     private static func addSheet(_ name: String, _ show: @escaping () -> Void, _ sheet: @escaping () -> NSWindow?) {

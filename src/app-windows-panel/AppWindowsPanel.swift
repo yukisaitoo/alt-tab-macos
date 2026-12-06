@@ -16,6 +16,7 @@ final class AppWindowsPanel: NSPanel {
     /// The windows whose captures the panel waits for before fading in, and the wait's timeout.
     private var awaitedThumbnails = Set<CGWindowID>()
     private var fadeInWork: DispatchWorkItem?
+    private var fadeInWaitStart = TimeInterval(0)
     private static let fadeInDuration = 0.12
     private static let captureWaitInMs = 100
 
@@ -62,7 +63,7 @@ final class AppWindowsPanel: NSPanel {
             panel.requestRefresh()
             return
         }
-        if panel.awaitedThumbnails.isEmpty { panel.fadeInWithFreshThumbnails() }
+        if panel.awaitedThumbnails.isEmpty { panel.fadeInWithFreshThumbnails("capture") }
     }
 
     /// Whether a window-event refresh that the switcher would skip while closed should still run. An empty list
@@ -116,23 +117,26 @@ final class AppWindowsPanel: NSPanel {
     private func fadeInAfterCaptures(_ wids: Set<CGWindowID>) {
         fadeInWork?.cancel()
         awaitedThumbnails = wids
-        guard !wids.isEmpty else { return fadeIn() }
-        let work = DispatchWorkItem { [weak self] in self?.fadeInWithFreshThumbnails() }
+        fadeInWaitStart = ProcessInfo.processInfo.systemUptime
+        guard !wids.isEmpty else { return fadeIn("nothing to wait for") }
+        let work = DispatchWorkItem { [weak self] in self?.fadeInWithFreshThumbnails("timeout") }
         fadeInWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Self.captureWaitInMs), execute: work)
     }
 
     /// The captures that landed during the wait skipped the coalesced refresh, so the tiles take them now.
-    private func fadeInWithFreshThumbnails() {
+    private func fadeInWithFreshThumbnails(_ reason: String) {
         refresh()
-        fadeIn()
+        fadeIn(reason)
     }
 
-    private func fadeIn() {
+    /// `reason` says how the wait for captures ended, for the debug log.
+    private func fadeIn(_ reason: String) {
         awaitedThumbnails = []
         fadeInWork?.cancel()
         fadeInWork = nil
         guard isVisible else { return }
+        Logger.debug { "fadeIn[reveal] \(reason) after \(Int((ProcessInfo.processInfo.systemUptime - self.fadeInWaitStart) * 1000))ms" }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.fadeInDuration
             animator().alphaValue = 1

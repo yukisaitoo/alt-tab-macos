@@ -38,6 +38,10 @@ final class AppWindowTile: NSView {
 
     override var isFlipped: Bool { true }
 
+    #if DEBUG
+    var debugThumbnailOpacity: Float { thumbnail.layer!.opacity }
+    #endif
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func update(_ window: Window, _ application: Application, width: CGFloat, thumbnailSize: CGSize) {

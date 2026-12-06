@@ -185,6 +185,11 @@ class ScreenRecordingPermission {
         set { statusLock.lock(); storedStatus = newValue; statusLock.unlock() }
     }
 
+    #if DEBUG
+    /// Snapshot mode fakes a status to draw what depends on it; it puts the real one back.
+    static func debugSetStatus(_ fake: PermissionStatus) { status = fake }
+    #endif
+
     static func update() -> PermissionStatus? {
         let detected = detect()
         if let detected { status = detected }

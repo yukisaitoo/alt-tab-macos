@@ -7,20 +7,21 @@ enum AboutPanel {
     private(set) static var window: NSWindow?
 
     /// `.version` is blanked: both version keys hold the same number, which would read "11.10.2 (11.10.2)".
-    /// Found as the window the first call creates, not as the key window: opened from the menubar, AltTab
-    /// only becomes active after this returns, and an inactive app has no key window. AppKit reuses the panel.
+    /// Found as a window the call creates, not as the key window: opened from the menubar, AltTab only becomes
+    /// active after this returns, and an inactive app has no key window. AppKit can reuse the panel or make a
+    /// new one, so every new one is observed.
     static func show() {
         let before = NSApp.windows
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits(), .version: ""])
-        guard window == nil, let panel = NSApp.windows.first(where: { w in !before.contains { $0 === w } }) else { return }
+        guard let panel = NSApp.windows.first(where: { w in !before.contains { $0 === w } }) else { return }
         window = panel
         observeClose(panel)
     }
 
     /// The panel is AppKit's, so AltTab hides itself from its close notification, as its own windows do in `close()`.
     private static func observeClose(_ panel: NSWindow) {
-        _ = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
-            panel.hideAppIfLastWindowIsClosed()
+        _ = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak panel] _ in
+            panel?.hideAppIfLastWindowIsClosed()
         }
     }
 

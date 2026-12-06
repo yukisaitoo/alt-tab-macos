@@ -210,6 +210,13 @@ class DebugLogsWindow: NSPanel {
         }
     }
 
+    #if DEBUG
+    /// Snapshot mode feeds lines the way the tap delivers them and reads back what the window keeps.
+    static var debugLimits: (maxEntries: Int, trimSlack: Int) { (maxEntries, trimSlack) }
+    var debugEntries: [String] { entries.map { $0.1 } }
+    func debugAppend(_ message: String) { appendEntry(.debug, message, tapGeneration) }
+    #endif
+
     private func copyAllLogs() {
         // copy the full unfiltered buffer, so a shared log isn't missing lines hidden by the level filter
         let text = entries.map { $0.1 }.joined(separator: "\n")

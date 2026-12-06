@@ -1,4 +1,5 @@
 import Cocoa
+import Carbon.HIToolbox.Events
 
 class GeneralTab {
     static func initTab() -> NSView {
@@ -42,10 +43,20 @@ class GeneralTab {
         alert.alertStyle = .critical
         alert.messageText = NSLocalizedString("Reset all settings?", comment: "")
         alert.informativeText = NSLocalizedString("AltTab will restart with its default settings. You can’t undo this.", comment: "")
-        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        // NSAlert gives a button titled Cancel the Escape key even when it is first, which leaves Return with no
+        // button, and it answers Escape only through a button holding it. So Cancel takes Return, which makes it
+        // the default, and a monitor turns Escape into a Cancel click while the alert is up.
+        let cancelButton = alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        cancelButton.keyEquivalent = "\r"
         let resetButton = alert.addButton(withTitle: NSLocalizedString("Reset", comment: ""))
         resetButton.hasDestructiveAction = true
+        let escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == kVK_Escape, event.window === alert.window else { return event }
+            cancelButton.performClick(nil)
+            return nil
+        }
         alert.present(attachedTo: SettingsWindow.shared) {
+            escapeMonitor.map(NSEvent.removeMonitor)
             guard $0 == .alertSecondButtonReturn else { return }
             Preferences.resetAll()
             App.restart()

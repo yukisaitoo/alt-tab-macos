@@ -60,6 +60,11 @@ class DockBadgeView: NSView {
         needsDisplay = true
     }
 
+    #if DEBUG
+    /// The width the drawn pill needs for the current label.
+    var debugTextWidthWithPadding: CGFloat { textSize.width + horizontalPadding * 2 }
+    #endif
+
     override func draw(_ dirtyRect: NSRect) {
         let size = frameSize(textWidth: textSize.width)
         let rect = NSRect(x: (frame.width - size.width).rounded(), y: 0, width: size.width, height: size.height)

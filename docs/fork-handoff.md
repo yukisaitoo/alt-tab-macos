@@ -16,7 +16,8 @@ selected window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). 
 front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in once its shown windows' captures land, at most
 100ms (`AppWindowsPanel.fadeInAfterCaptures`). A crossfade for later captures was tried and rejected by the owner
 (2026-12-04): new captures just replace the image. Rules in `WindowCaptureEventsSpecs.md` "Summon"; the debug log
-line `show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went.
+line `show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went, and `fadeIn[reveal]` the same
+for the Dock panel.
 
 **Dock previews hug portrait windows**: the minimum tile width is the title row's buttons
 and icon (86pt), so a narrow window's title truncates.
