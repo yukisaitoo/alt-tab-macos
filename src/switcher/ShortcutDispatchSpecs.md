@@ -1,9 +1,9 @@
-# KeyboardEvents (sequencing) — Specs
+# ShortcutDispatch — Specs
 
 ## Summary
 
 Global hotkey handling has to make sense of a *stream* of key-down / key-up / modifier events that the
-OS doesn't always deliver cleanly. `handleKeyboardEvent` interprets those sequences — deciding when to
+OS doesn't always deliver cleanly. `ShortcutDispatch.handle` interprets those sequences — deciding when to
 summon the switcher, cycle, act on a window, or dismiss — and stays robust when events are missing or
 arrive out of order.
 

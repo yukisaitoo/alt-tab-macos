@@ -360,7 +360,7 @@ enum UiSnapshots {
         case skipped(String)
     }
 
-    /// One line per check, among the `snapshot:` lines `ai/snapshot.sh` prints. It drops lines containing
+    /// One line per check, among the `snapshot:` lines `scripts/snapshot.sh` prints. It drops lines containing
     /// "saved", so no check says that word.
     private static func check(_ name: String, _ outcome: Outcome) {
         switch outcome {

@@ -228,7 +228,7 @@ class TrackedWindowStateBridge {
                     DispatchQueue.main.async { app.addWindowlessWindowIfNeeded() }
                 }
             case .readFocusedWindowOnActivation(let pid):
-                WindowServerEvents.readFocusedWindowOnActivation(pid)
+                FocusedWindowReads.onActivation(pid)
             case .checkShortcutsForFocusedWindow:
                 if let frontmostPid = Applications.frontmostPid,
                    let frontmostApp = Applications.findOrCreate(frontmostPid),

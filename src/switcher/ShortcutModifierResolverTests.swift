@@ -1,7 +1,7 @@
 import XCTest
 
 /// Pins the branch order of `ShortcutModifierResolver.matches` (the decision extracted from
-/// `ATShortcut.modifiersMatch`). Pure data in, `Bool` out — no AppKit, no globals.
+/// `ShortcutBinding.modifiersMatch`). Pure data in, `Bool` out — no AppKit, no globals.
 ///
 /// Groups: A holdShortcut ("contains at least") · B nextWindow base-key during a session ·
 /// C default exact / exact+hold matching · D arrow-key collisions.

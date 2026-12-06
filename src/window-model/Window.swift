@@ -399,7 +399,7 @@ class Window {
         repairIfSuperseded(generation, target.wid)
         guard FocusIntents.shared.mayProceed(generation) else { return }
         FocusIntents.shared.noteAsked(generation)
-        DispatchQueue.main.async { WindowServerEvents.readFocusedWindowAfterFocusing(target.pid) }
+        DispatchQueue.main.async { FocusedWindowReads.afterFocusing(target.pid) }
         verifyNotCovered(target, generation)
     }
 
@@ -511,7 +511,7 @@ class Window {
         _SLPSSetFrontProcessWithOptions(&psn, intent.wid, SLPSMode.userGenerated.rawValue)
         makeKeyWindow(&psn, intent.wid)
         Logger.debug { "focus repair: re-asserting #\(intent.wid) over the late \(wid)" }
-        DispatchQueue.main.async { WindowServerEvents.readFocusedWindowAfterFocusing(intent.pid) }
+        DispatchQueue.main.async { FocusedWindowReads.afterFocusing(intent.pid) }
     }
 
     /// The AX title, or the WindowServer's read live when AX has none. Called OFF-main, next to the AX read

@@ -25,26 +25,6 @@ struct IngressSequence: RawRepresentable, Hashable, Comparable {
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
-/// A monotonic clock reading, for the AX observer health policy's budgets and cooldowns. Monotonic because a
-/// wall-clock jump must not make a retry look overdue or a cooldown look expired.
-struct MonotonicTimestamp: RawRepresentable, Hashable, Comparable {
-    let rawValue: UInt64
-    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
-}
-
-/// Issue-order fence for asynchronous snapshots. Only the newest issued query may replace aggregate state;
-/// a response does not become newer merely by reaching the apply queue last.
-struct QueryIssueOrder: Equatable {
-    private(set) var latest: UInt64 = 0
-
-    mutating func issue() -> UInt64 {
-        latest &+= 1
-        return latest
-    }
-
-    func accepts(_ sequence: UInt64) -> Bool { sequence == latest }
-}
-
 /// What entitles a call to move the focus order. See `WindowEventReducer.applyFocusAndBump` and
 /// `AttentionOrderSpecs.md`.
 enum AttentionWriteSource: Equatable {

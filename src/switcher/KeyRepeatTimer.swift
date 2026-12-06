@@ -14,7 +14,7 @@ class KeyRepeatTimer {
     static var currentRepeatRate: TimeInterval = 0
 
     static func startRepeatingKeyNextWindow() {
-        if let shortcut = ControlsTab.shortcuts["nextWindowShortcut"],
+        if let shortcut = ShortcutRegistry.shortcuts["nextWindowShortcut"],
            // Esc is delivered via the cghid event tap, which emits real OS key-repeats; an artificial
            // timer would never stop, because the absorbed keyDown gives Carbon no release event to pair with,
            // so it cycles selection to the very end.
@@ -34,9 +34,9 @@ class KeyRepeatTimer {
         }
     }
 
-    private static func startTimerForRepeatingKey(_ atShortcut: ATShortcut, _ block: @escaping () -> Void) {
-        guard timerIsSuspended && atShortcut.state != .up && (atShortcut.scope == .local || !holdModifierIsReleased()) else { return }
-        currentTimerShortcutName = atShortcut.id
+    private static func startTimerForRepeatingKey(_ binding: ShortcutBinding, _ block: @escaping () -> Void) {
+        guard timerIsSuspended && binding.state != .up && (binding.scope == .local || !holdModifierIsReleased()) else { return }
+        currentTimerShortcutName = binding.id
         // The fallbacks are macOS's own defaults, for a machine that has never had these set or holds one that
         // isn't a number (`defaults write -g KeyRepeat -string fast`).
         // Read per arm from the cache, which `SystemKeyRepeatEvents` clears when the user changes either setting.
@@ -45,9 +45,9 @@ class KeyRepeatTimer {
         armedAt = ProcessInfo.processInfo.systemUptime
         currentInitialDelay = initialDelay
         currentRepeatRate = repeatRate
-        Logger.debug { "\(atShortcut.id) repeatRate:\(repeatRate)s initialDelay:\(initialDelay)s" }
+        Logger.debug { "\(binding.id) repeatRate:\(repeatRate)s initialDelay:\(initialDelay)s" }
         scheduleTick(initialDelay)
-        timer.setEventHandler { handleEvent(atShortcut, block) }
+        timer.setEventHandler { handleEvent(binding, block) }
         timer.resume()
         timerIsSuspended = false
     }
@@ -64,13 +64,13 @@ class KeyRepeatTimer {
         timer.schedule(deadline: .now() + delay, leeway: .milliseconds(Int(currentRepeatRate * 1000 / 10)))
     }
 
-    private static func handleEvent(_ atShortcut: ATShortcut, _ block: @escaping () -> Void) {
+    private static func handleEvent(_ binding: ShortcutBinding, _ block: @escaping () -> Void) {
         let firedAt = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async {
-            if KeyRepeatTimerTestable.shouldStop(shortcutIsUp: atShortcut.state == .up,
-                keyIsPhysicallyDown: keyIsPhysicallyDown(atShortcut),
-                holdModifierIsReleased: atShortcut.scope == .global && holdModifierIsReleased()) {
-                stopTimerForRepeatingKey(atShortcut.id)
+            if KeyRepeatTimerTestable.shouldStop(shortcutIsUp: binding.state == .up,
+                keyIsPhysicallyDown: keyIsPhysicallyDown(binding),
+                holdModifierIsReleased: binding.scope == .global && holdModifierIsReleased()) {
+                stopTimerForRepeatingKey(binding.id)
                 return
             }
             let now = ProcessInfo.processInfo.systemUptime
@@ -86,7 +86,7 @@ class KeyRepeatTimer {
                 // nothing in a capture said the app had been unable to answer in between.
                 Logger.debug { "skipped repeat waited:\(String(format: "%.3f", now - firedAt))s sinceShown:\(panelShownAt.map { String(format: "%.3f", now - $0) } ?? "nil")s" }
             }
-            scheduleNextTick(atShortcut.id)
+            scheduleNextTick(binding.id)
         }
     }
 
@@ -98,15 +98,15 @@ class KeyRepeatTimer {
     }
 
     /// nil for a modifier-only shortcut, which has no key of its own to read.
-    private static func keyIsPhysicallyDown(_ atShortcut: ATShortcut) -> Bool? {
-        guard atShortcut.shortcut.keyCode != .none else { return nil }
-        return CGEventSource.keyState(.hidSystemState, key: CGKeyCode(atShortcut.shortcut.carbonKeyCode))
+    private static func keyIsPhysicallyDown(_ binding: ShortcutBinding) -> Bool? {
+        guard binding.shortcut.keyCode != .none else { return nil }
+        return CGEventSource.keyState(.hidSystemState, key: CGKeyCode(binding.shortcut.carbonKeyCode))
     }
 
     /// Reads the hold modifiers' hardware state, so a release the event path hasn't delivered yet (main thread busy)
     /// still stops the repeat.
     private static func holdModifierIsReleased() -> Bool {
-        guard SwitcherSession.isActive, let holdShortcut = ControlsTab.shortcuts["holdShortcut"] else {
+        guard SwitcherSession.isActive, let holdShortcut = ShortcutRegistry.shortcuts["holdShortcut"] else {
             return true
         }
         let currentModifiers = cocoaToCarbonFlags(ModifierFlags.current).cleaned()

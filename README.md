@@ -10,9 +10,9 @@ Requires macOS 12 or later and Xcode.
 
 1. Create the signing certificate once: `bash scripts/codesign/setup_local.sh`.
 2. Then:
-   - `bash ai/build.sh` builds the Debug app into `DerivedData/`.
-   - `bash ai/test.sh` runs the unit tests.
-   - `bash ai/install.sh` builds Release and installs it as `/Applications/AltTab.app`. Quit AltTab first.
+   - `bash scripts/build.sh` builds the Debug app into `DerivedData/`.
+   - `bash scripts/test.sh` runs the unit tests.
+   - `bash scripts/install.sh` builds Release and installs it as `/Applications/AltTab.app`. Quit AltTab first.
 
 ## What changed from upstream
 
@@ -27,7 +27,7 @@ leaves it off until the next normal quit.
 
 ## Working on it
 
-`AGENTS.md` has the code conventions and rules, and `ai/README.md` the how-to (build, test, snapshot mode).
+`AGENTS.md` has the code conventions and rules, and `scripts/README.md` the how-to (build, test, snapshot mode).
 
 ## Credits
 

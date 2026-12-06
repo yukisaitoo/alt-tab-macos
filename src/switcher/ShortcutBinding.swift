@@ -1,7 +1,9 @@
 import Cocoa
 import ShortcutRecorder
 
-class ATShortcut {
+class ShortcutBinding {
+    /// The ids Carbon reports the two global shortcuts under (`EventHotKeyID.id`).
+    static let globalIds = ["nextWindowShortcut": 0, "holdShortcut": 1]
     static var lastEventIsARepeat = false
     let shortcut: Shortcut
     let id: String
@@ -17,7 +19,7 @@ class ATShortcut {
     }
 
     func matches(_ globalId: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?, _ modifiers: NSEvent.ModifierFlags?) -> Bool {
-        if let globalId, let shortcutState, let shortcutId = KeyboardEventsTestable.globalShortcutsIds.first(where: { $0.value == globalId })?.key {
+        if let globalId, let shortcutState, let shortcutId = ShortcutBinding.globalIds.first(where: { $0.value == globalId })?.key {
             if shortcutId == self.id {
                 state = shortcutState
                 if (triggerPhase == .down && state == .down) || (triggerPhase == .up && state == .up) {
@@ -39,7 +41,7 @@ class ATShortcut {
     }
 
     private func modifiersMatch(_ modifiers: CarbonModifierFlags) -> Bool {
-        let holdModifiersCleaned = ControlsTab.shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
+        let holdModifiersCleaned = ShortcutRegistry.shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         let shortcutModifiersCleaned = shortcut.carbonModifierFlags.cleaned()
         return ShortcutModifierResolver.matches(
             eventModifiers: modifiers.cleaned(),
@@ -61,7 +63,7 @@ class ATShortcut {
 
     func executeAction(_ isARepeat: Bool) {
         Logger.debug { self.id }
-        ATShortcut.lastEventIsARepeat = isARepeat
+        ShortcutBinding.lastEventIsARepeat = isARepeat
         ShortcutActions.execute(id)
     }
 
@@ -69,7 +71,7 @@ class ATShortcut {
     /// (e.g. alt DOWN > alt UP > alt+tab DOWN > alt+tab UP), and macOS can drop some. So this double-checks whether
     /// holdShortcut is up, and if it is, triggers the holdShortcut action.
     ///
-    /// Call only through `settleLostHoldRelease()` (KeyboardEventsTestable.swift), which owns the ordering rule.
+    /// Call only through `ShortcutDispatch.settleLostHoldRelease`, which owns the ordering rule.
     func settleLostRelease(_ recordedHoldRelease: Bool) {
         guard let session = SwitcherSession.current, !session.forceDoNothingOnRelease,
               Preferences.shortcutStyle == .focusOnRelease, id == "holdShortcut" else { return }

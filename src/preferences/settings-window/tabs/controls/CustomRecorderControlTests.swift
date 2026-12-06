@@ -2,18 +2,18 @@ import XCTest
 import ShortcutRecorder
 
 final class CustomRecorderControlTests: XCTestCase {
-    // the registry is shared with other test classes (KeyboardEventsTests)
+    // the registry is shared with other test classes (ShortcutDispatchTests)
     override func setUp() {
-        ControlsTab.shortcuts = ControlsTab.defaultShortcuts
+        ShortcutRegistry.shortcuts = ShortcutRegistry.defaultShortcuts
     }
 
     override func tearDown() {
-        ControlsTab.shortcuts = ControlsTab.defaultShortcuts
+        ShortcutRegistry.shortcuts = ShortcutRegistry.defaultShortcuts
     }
 
     private func set(_ id: String, _ keyEquivalent: String) {
         let scope: ShortcutScope = id == "holdShortcut" || id == "nextWindowShortcut" ? .global : .local
-        ControlsTab.shortcuts[id] = ATShortcut(Shortcut(keyEquivalent: keyEquivalent)!, id, scope, id == "holdShortcut" ? .up : .down)
+        ShortcutRegistry.shortcuts[id] = ShortcutBinding(Shortcut(keyEquivalent: keyEquivalent)!, id, scope, id == "holdShortcut" ? .up : .down)
     }
 
     /// The id an acceptance names, if any.
@@ -25,7 +25,7 @@ final class CustomRecorderControlTests: XCTestCase {
     }
 
     /// Runs the dialog loop on the mock registry. Dialogs take `answers` in turn, then Unassign. An unassign
-    /// clears the entry the way `ControlsTab.unassignShortcut` does: either half of the Trigger clears its press.
+    /// clears the entry the way `ShortcutRegistry.unassign` does: either half of the Trigger clears its press.
     private func record(_ id: String, _ keyEquivalent: String, answers: [Bool] = [], unassignTakes: Bool = true)
         -> (accepted: Bool, dialogs: [String], canUnassign: [Bool], unassigned: [String]) {
         var dialogs = [String]()
@@ -40,19 +40,19 @@ final class CustomRecorderControlTests: XCTestCase {
         }, unassign: {
             unassigned.append($0)
             guard unassignTakes else { return }
-            ControlsTab.shortcuts[$0 == "holdShortcut" || $0 == "nextWindowShortcut" ? "nextWindowShortcut" : $0] = nil
+            ShortcutRegistry.shortcuts[$0 == "holdShortcut" || $0 == "nextWindowShortcut" ? "nextWindowShortcut" : $0] = nil
         })
         return (accepted, dialogs, canUnassign, unassigned)
     }
 
     func testIsShortcutAcceptable_accepted() {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⇧⇥")!), .accepted)
-        ControlsTab.shortcuts["holdShortcut"] = ATShortcut(Shortcut(keyEquivalent: "⌘⌥")!, "holdShortcut", .global, .up)
+        ShortcutRegistry.shortcuts["holdShortcut"] = ShortcutBinding(Shortcut(keyEquivalent: "⌘⌥")!, "holdShortcut", .global, .up)
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
-        ControlsTab.shortcuts = ControlsTab.defaultShortcuts
+        ShortcutRegistry.shortcuts = ShortcutRegistry.defaultShortcuts
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
-        ControlsTab.shortcuts["closeWindowShortcut"] = nil
+        ShortcutRegistry.shortcuts["closeWindowShortcut"] = nil
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
     }
 
@@ -72,12 +72,12 @@ final class CustomRecorderControlTests: XCTestCase {
     /// to be found by combining the arrows with the trigger's OWN hold.
     func testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold() {
         // the press is gone from the registry, the hold remains
-        ControlsTab.shortcuts["nextWindowShortcut"] = nil
+        ShortcutRegistry.shortcuts["nextWindowShortcut"] = nil
         // ⌥ hold
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "→"))
         // ⌃ hold
-        ControlsTab.shortcuts["holdShortcut"] = ATShortcut(Shortcut(keyEquivalent: "⌃")!, "holdShortcut", .global, .up)
+        ShortcutRegistry.shortcuts["holdShortcut"] = ShortcutBinding(Shortcut(keyEquivalent: "⌃")!, "holdShortcut", .global, .up)
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "→"))
         // same mechanism covers the static locals (Space = focus selected window)

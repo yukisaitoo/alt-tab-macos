@@ -21,7 +21,7 @@ class KeyboardEvents {
     // periphery:ignore - holds the monitor token so the handler stays installed
     private static var localEventMonitor: Any?
 
-    /// Set by `ControlsTab` when the configured shortcuts change; gates `escapeEventTap`.
+    /// Set by `ShortcutRegistry` when the configured shortcuts change; gates `escapeEventTap`.
     static var anyShortcutUsesEscape = false
 
     private static let inputEventHandler: CGEventTapCallBack = { _, type, cgEvent, _ in
@@ -30,7 +30,7 @@ class KeyboardEvents {
             let modifiers = NSEvent.ModifierFlags(rawValue: UInt(cgEvent.flags.rawValue))
             ModifierReleaseLog.record(modifiers)
             DispatchQueue.main.async {
-                handleKeyboardEvent(nil, nil, nil, modifiers, false)
+                ShortcutDispatch.handle(nil, nil, nil, modifiers, false)
             }
             return Unmanaged.passUnretained(cgEvent)
         case .keyDown:
@@ -60,7 +60,7 @@ class KeyboardEvents {
             let modifiers = NSEvent.ModifierFlags(rawValue: UInt(cgEvent.flags.rawValue))
             let isARepeat = cgEvent.getIntegerValueField(.keyboardEventAutorepeat) != 0
             DispatchQueue.main.async {
-                handleKeyboardEvent(nil, nil, UInt32(kVK_Escape), modifiers, isARepeat)
+                ShortcutDispatch.handle(nil, nil, UInt32(kVK_Escape), modifiers, isARepeat)
             }
             return nil
         case .tapDisabledByUserInput, .tapDisabledByTimeout:
@@ -96,28 +96,28 @@ class KeyboardEvents {
     }
 
     private static func claimRecordedRelease(_ globalId: Int) -> Bool {
-        guard globalId == KeyboardEventsTestable.globalShortcutsIds["nextWindowShortcut"], let chord = switchingChord(),
-              let hold = ControlsTab.shortcuts["holdShortcut"] else { return false }
+        guard globalId == ShortcutBinding.globalIds["nextWindowShortcut"], let chord = switchingChord(),
+              let hold = ShortcutRegistry.shortcuts["holdShortcut"] else { return false }
         return ModifierReleaseLog.claimRelease(after: chord, holdModifiers: hold.shortcut.carbonModifierFlags)
     }
 
     private static func switchingChord() -> ModifierReleaseLog.Chord? {
-        ControlsTab.shortcuts["nextWindowShortcut"].map {
+        ShortcutRegistry.shortcuts["nextWindowShortcut"].map {
             ModifierReleaseLog.Chord(keyCode: $0.shortcut.carbonKeyCode, modifiers: $0.shortcut.carbonModifierFlags)
         }
     }
 
     static func removeGlobalShortcut(_ controlId: String, _ shortcut: Shortcut) {
         unregisterHotKeyIfNeeded(controlId, shortcut)
-        // `ControlsTab.shortcuts` still lists a shortcut being removed when its unregistration runs
+        // `ShortcutRegistry.shortcuts` still lists a shortcut being removed when its unregistration runs
         ModifierReleaseLog.setSwitchingChord(controlId == "nextWindowShortcut" ? nil : switchingChord())
     }
 
     static func toggleGlobalShortcuts(_ shouldDisable: Bool) {
         guard shouldDisable != globalShortcutsAreDisabled else { return }
         let fn = shouldDisable ? unregisterHotKeyIfNeeded : registerHotKeyIfNeeded
-        for shortcutId in KeyboardEventsTestable.globalShortcutsIds.keys {
-            if let shortcut = ControlsTab.shortcuts[shortcutId]?.shortcut {
+        for shortcutId in ShortcutBinding.globalIds.keys {
+            if let shortcut = ShortcutRegistry.shortcuts[shortcutId]?.shortcut {
                 fn(shortcutId, shortcut)
             }
         }
@@ -169,7 +169,7 @@ class KeyboardEvents {
 
     private static func registerHotKeyIfNeeded(_ controlId: String, _ shortcut: Shortcut) {
         guard !StartupRecovery.isRecovering, shortcut.keyCode != .none,
-              let id = KeyboardEventsTestable.globalShortcutsIds[controlId] else { return }
+              let id = ShortcutBinding.globalIds[controlId] else { return }
         let hotkeyId = EventHotKeyID(signature: signature, id: UInt32(id))
         let key = shortcut.carbonKeyCode
         let mods = shortcut.carbonModifierFlags
@@ -191,7 +191,7 @@ class KeyboardEvents {
             if DismissalInput.discard(event) { return nil }
             let keyCode = event.type == .keyDown ? UInt32(event.keyCode) : nil
             let isARepeat = event.type == .keyDown ? event.isARepeat : false
-            let shouldAbsorbEvent = handleKeyboardEvent(nil, nil, keyCode, event.modifierFlags, isARepeat)
+            let shouldAbsorbEvent = ShortcutDispatch.handle(nil, nil, keyCode, event.modifierFlags, isARepeat)
             // A key can settle a delayed hold release and close the switcher before this monitor returns it.
             if DismissalInput.discard(event) { return nil }
             return shouldAbsorbEvent ? nil : event
@@ -228,7 +228,7 @@ class KeyboardEvents {
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 let globalId = Int(id.id)
-                handleKeyboardEvent(globalId, .down, nil, nil, false, KeyboardEvents.claimRecordedRelease(globalId))
+                ShortcutDispatch.handle(globalId, .down, nil, nil, false, KeyboardEvents.claimRecordedRelease(globalId))
                 return noErr
             }, eventTypes.count, &eventTypes, nil, &hotKeyPressedEventHandler)
         }
@@ -237,7 +237,7 @@ class KeyboardEvents {
             InstallEventHandler(shortcutEventTarget, { (_: EventHandlerCallRef?, event: EventRef?, _: UnsafeMutableRawPointer?) -> OSStatus in
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-                handleKeyboardEvent(Int(id.id), .up, nil, nil, false)
+                ShortcutDispatch.handle(Int(id.id), .up, nil, nil, false)
                 return noErr
             }, eventTypes.count, &eventTypes, nil, &hotKeyReleasedEventHandler)
         }

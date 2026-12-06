@@ -73,3 +73,24 @@ app (step 1). Neither should ever reach the sweep.
 
 `attributes` must hold exactly `kAXWindows`, `kAXFocusedWindow` and `kAXMainWindow`. Their order does not
 matter: the read maps each answer back by its key.
+
+## Why there is no wid → AXUIElement shortcut (and what we do instead)
+
+The AX↔wid bridge is strictly one-directional (`_AXUIElementGetWindow` is element→wid, a Mach MIG call
+resolved by the target app; there is no reverse routine, no window-by-id parameterized attribute, and the
+remote token carries an opaque app-internal id, not a wid — all RE-confirmed). So an AX element for an
+other-Space window can generally only be obtained by enumerate-and-match (the
+`_AXUIElementCreateWithRemoteToken` brute-force). Elements are therefore acquired lazily and cached. The
+inventory sweep (`Applications.refreshWindowsViaWindowServer`) groups every missing wid by process: one batched attribute read resolves its current-Space
+subset plus the app's key/main window — `kAXFocusedWindow` and `kAXMainWindow` are the two window attributes
+AppKit does NOT put behind the Space filter, so they name an other-Space root for free — then one targeted
+brute-force shares a 250ms budget across whatever is left. Exact event-driven discovery still asks for one
+wid. A window backed only by an exact attention signal plus its WindowServer row can still be shown and
+focused; actions needing an AX element self-heal after acquisition succeeds.
+
+There is one route that is not a lookup at all. Every AX notification arrives holding the element of the
+window it is about, and nothing in AppKit's posting path consults a Space, so a window `kAXWindows` hides
+still hands its element over when the app announces it (measured cross-process).
+`Applications.applyObservedElement` adopts that element for a window
+that has none, after a role check — a notification may name a descendant, whose wid is its window's. It is a
+push, so it only reaches windows that speak: it shrinks the brute-force population rather than replacing it.

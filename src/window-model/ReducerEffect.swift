@@ -61,7 +61,7 @@ enum ReducerEffect: Equatable {
     /// placeholder NOW (`Application.addWindowlessWindowIfNeeded`, which re-checks the predicate)
     case addWindowlessPlaceholder(pid: pid_t)
     /// the model has no focused-window fact for the process an activation named; issue its bounded AX read
-    /// (`WindowServerEvents.readFocusedWindowOnActivation`)
+    /// (`FocusedWindowReads.onActivation`)
     case readFocusedWindowOnActivation(pid: pid_t)
     /// re-check shortcut disabling for the frontmost app's focused window (after a Space change settles)
     case checkShortcutsForFocusedWindow

@@ -114,7 +114,7 @@ class TilesView {
         guard rows.indices.contains(raw) || allowWrap else { return nil }
         let nextRow = (raw + rows.count) % rows.count
         if ((step > 0 && nextRow < currentRow) || (step < 0 && nextRow > currentRow)) &&
-               (ATShortcut.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended) {
+               (ShortcutBinding.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended) {
             return nil
         }
         return rows[nextRow]
@@ -403,10 +403,6 @@ class TilesDocumentView: FlippedView {
     @objc func _windowChangedKeyState() {}
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _layoutSubtreeWithOldSize(_ oldSize: NSSize) {}
-}
-
-class FlippedView: NSView {
-    override var isFlipped: Bool { true }
 }
 
 enum Direction {

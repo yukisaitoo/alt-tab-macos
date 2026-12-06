@@ -1,13 +1,13 @@
 #!/bin/bash
 # Runs the Debug build's snapshot mode (src/debug/UiSnapshots.swift) and waits for it to quit.
-# usage: bash ai/snapshot.sh <output dir>   (build first with ai/build.sh)
+# usage: bash scripts/snapshot.sh <output dir>   (build first with scripts/build.sh)
 # Writes <output dir>/*.png and <output dir>.log, then prints the pictures and the `snapshot:` warnings and
 # `snapshot: check` results. Each step saves <name>.png (drawn by the app) and <name>-screen.png (what is really
 # on screen). It puts the switcher, the app windows panel, Settings, its sheets, the permissions window, Debug Logs
 # and About on screen for about a minute and a half, moves the pointer over the switcher and the Dock, briefly hides
 # the app it hovers, and takes over Cmd+Tab while it runs. Quit the installed AltTab first.
 
-out=${1:?usage: ai/snapshot.sh <output dir>}
+out=${1:?usage: scripts/snapshot.sh <output dir>}
 # The app is launched by LaunchServices with `/` as its working directory, so it needs an absolute path.
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 # `rm -rf` below must reach neither the repo's own folders nor a folder that holds the repo. The guards compare

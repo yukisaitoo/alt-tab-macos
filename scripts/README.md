@@ -4,12 +4,12 @@ The code rules are in `AGENTS.md`. This file is the how-to.
 
 ## Build and test
 
-- `bash ai/build.sh` builds the Debug app; `bash ai/test.sh` runs the unit tests. Run both after a change: the
+- `bash scripts/build.sh` builds the Debug app; `bash scripts/test.sh` runs the unit tests. Run both after a change: the
   `unit-tests` target has its own source list and never builds the app. App-only symbols it needs are stubbed in
   `src/_test-support/`. Warnings are errors.
 - Filter the test output:
-  `bash ai/test.sh 2>&1 | grep -E "^\S+:[0-9]+: error|error: |with [1-9][0-9]* failures|Executed [0-9]{3,} tests|\*\* (BUILD|TEST)" | grep -v "\[Connection\]\|\[xpc\]" | sort -u`.
-- `bash ai/install.sh` builds Release and installs it as `/Applications/AltTab.app`, the copy in daily use (the
+  `bash scripts/test.sh 2>&1 | grep -E "^\S+:[0-9]+: error|error: |with [1-9][0-9]* failures|Executed [0-9]{3,} tests|\*\* (BUILD|TEST)" | grep -v "\[Connection\]\|\[xpc\]" | sort -u`.
+- `bash scripts/install.sh` builds Release and installs it as `/Applications/AltTab.app`, the copy in daily use (the
   login item points at it). Quit it first. Reinstalling at the same path keeps the permissions. Run it after any
   change that moves files: Release batches files differently from Debug, and its optimizer has crashed where
   Debug and the tests compiled fine (see `ExceptionMatcher.hidesWindow`).
@@ -21,11 +21,11 @@ The code rules are in `AGENTS.md`. This file is the how-to.
 - Quit the installed copy before running a Debug build, or the two fight over the shortcuts. Smoke run:
   `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug`,
   wait for "Finished launching AltTab", then `kill -TERM <pid>` (which restores the system Cmd+Tab).
-  `bash ai/run.sh` does the same and streams the log.
+  `bash scripts/run.sh` does the same and streams the log.
 
 ## Snapshot mode (Debug only)
 
-`bash ai/build.sh && bash ai/snapshot.sh <dir outside the repo>`. `src/debug/UiSnapshots.swift` walks the
+`bash scripts/build.sh && bash scripts/snapshot.sh <dir outside the repo>`. `src/debug/UiSnapshots.swift` walks the
 switcher (dark and light), the app windows panel, every Settings page, the Shortcuts in switcher sheet, the
 permissions window, Debug Logs, the Reset confirmation (never confirmed) and About, then checks Dock previews with
 real pointer moves (never clicks). It takes about two minutes: windows pop up, it briefly hides the Dock-hovered
@@ -41,7 +41,7 @@ app, and beeps once. Don't touch the mouse while it runs.
 - Compare before and after: copy the unchanged build's `DerivedData/Build/Products/Debug/AltTab.app` to a scratch
   directory (name ending in `.app`), make the change, run
   `open -n --stdout <dir>.log --stderr <dir>.log -a <copied app> --args --logs=debug --benchmark snapshot <dir>`
-  and `bash ai/snapshot.sh <dir2>`, and diff the sorted `snapshot:` lines.
+  and `bash scripts/snapshot.sh <dir2>`, and diff the sorted `snapshot:` lines.
 - A new step that presses a button by title must match plain `NSButton`s only (`type(of:) == NSButton.self`).
   Keys go to AltTab's own windows through `NSApp.sendEvent`, never as global events. Never signal another process:
   on macOS 27 a Dock sent SIGTERM exits cleanly and launchd does not restart it. To restart the Dock by hand, use

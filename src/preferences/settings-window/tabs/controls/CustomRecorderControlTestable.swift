@@ -58,13 +58,13 @@ class CustomRecorderControlTestable {
         return .accepted
     }
 
-    /// The registered value as its recorder holds it. nextWindowShortcut is registered (`ControlsTab.shortcuts`)
+    /// The registered value as its recorder holds it. nextWindowShortcut is registered (`ShortcutRegistry.shortcuts`)
     /// combined with the hold, while its recorder and its saved preference hold the press alone (the recorder doesn't
     /// allow the hold's modifiers, see `ControlsTab.shortcutChangedCallback`), so the hold is stripped.
     private static func recordedValue(_ id: String) -> Shortcut? {
-        guard let saved = ControlsTab.shortcuts[id]?.shortcut else { return nil }
+        guard let saved = ShortcutRegistry.shortcuts[id]?.shortcut else { return nil }
         guard id == "nextWindowShortcut" else { return saved }
-        let holdModifiers = ControlsTab.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
+        let holdModifiers = ShortcutRegistry.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
         return Shortcut(code: saved.keyCode, modifierFlags: saved.modifierFlags.subtracting(holdModifiers), characters: nil, charactersIgnoringModifiers: nil)
     }
 
@@ -74,28 +74,28 @@ class CustomRecorderControlTestable {
 
     static func newCombinationsFromCandidate(_ candidateId: String, _ candidateShortcut: Shortcut) -> [(String, Shortcut)] {
         var combos = [(String, Shortcut)]()
-        for atShortcut in ControlsTab.shortcuts.values {
-            guard atShortcut.id != candidateId && !isUnassigned(atShortcut) else { continue }
+        for binding in ShortcutRegistry.shortcuts.values {
+            guard binding.id != candidateId && !isUnassigned(binding) else { continue }
             if candidateId == "holdShortcut" {
                 // combine the candidate's (new) hold modifiers with a local shortcut, which is stored raw
-                if !isTrigger(atShortcut.id) {
-                    combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
+                if !isTrigger(binding.id) {
+                    combos.append((binding.id, Shortcut(code: binding.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, binding.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
                 } else {
                     // nextWindowShortcut is stored COMBINED with the CURRENT (old) hold, so strip the old hold before
                     // applying the candidate's new hold — otherwise changing the hold (e.g. ⌘→⌥) leaks the old
                     // modifier (⌥⌘⇥ instead of ⌥⇥) and a real conflict is missed.
-                    let oldHoldModifiers = ControlsTab.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
-                    combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags.subtracting(oldHoldModifiers)], characters: nil, charactersIgnoringModifiers: nil)))
+                    let oldHoldModifiers = ShortcutRegistry.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
+                    combos.append((binding.id, Shortcut(code: binding.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, binding.shortcut.modifierFlags.subtracting(oldHoldModifiers)], characters: nil, charactersIgnoringModifiers: nil)))
                 }
-            } else if atShortcut.id == "holdShortcut" {
+            } else if binding.id == "holdShortcut" {
                 // the press and every local shortcut combine with the hold
-                combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
+                combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, binding.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
             }
         }
         return combos
     }
 
-    private static func isUnassigned(_ s: ATShortcut) -> Bool {
+    private static func isUnassigned(_ s: ShortcutBinding) -> Bool {
         s.shortcut.keyCode == .none && s.shortcut.modifierFlags == []
     }
 
@@ -122,14 +122,14 @@ class CustomRecorderControlTestable {
 
     /// hold × non-hold chords over the shortcut registry, skipping the ids `isExcluded` rejects.
     private static func combinations(_ isExcluded: (String) -> Bool) -> [(String, Shortcut)] {
-        var holds = [ATShortcut]()
-        var nonHolds = [ATShortcut]()
-        for atShortcut in ControlsTab.shortcuts.values {
-            guard !isExcluded(atShortcut.id) && !isUnassigned(atShortcut) else { continue }
-            if atShortcut.id == "holdShortcut" {
-                holds.append(atShortcut)
+        var holds = [ShortcutBinding]()
+        var nonHolds = [ShortcutBinding]()
+        for binding in ShortcutRegistry.shortcuts.values {
+            guard !isExcluded(binding.id) && !isUnassigned(binding) else { continue }
+            if binding.id == "holdShortcut" {
+                holds.append(binding)
             } else {
-                nonHolds.append(atShortcut)
+                nonHolds.append(binding)
             }
         }
         var combos = [(String, Shortcut)]()

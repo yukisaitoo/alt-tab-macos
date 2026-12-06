@@ -5,7 +5,7 @@
 Three things move MRU slot 0 inside the reducer: a decision from `AttentionModel` arriving as
 `.attentionCommitted`, a structural repair, and the activation of an app shown only by its windowless entry,
 which moves only that entry. On a cold model, where no window has a focus time yet, the z-order seed
-(`.zOrderRead`) also orders the never-focused windows. `window-tracking/AttentionOrderSpecs.md` states the same
+(`.zOrderRead`) also orders the never-focused windows. `attention/AttentionOrderSpecs.md` states the same
 rule for the whole app; this covers the reducer's half of it. Everything the WindowServer says about order and
 focus is kept for what it is authoritative about — a window exists, is on screen, moved, changed Space — and is
 refused as a statement about the user.

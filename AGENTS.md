@@ -35,6 +35,6 @@ The general rules are in the user-level instructions. In this repo, the outside-
   and write an equivalent change. `upstream` is fetch-only.
 
 # Workflow
-- How to build, test, install, run snapshot mode and edit the Xcode project: `ai/README.md`.
-- After a change, run `bash ai/build.sh` (the app) and `bash ai/test.sh` (unit tests). Run both: the `unit-tests` target has its own source list and never builds the app target.
+- How to build, test, install, run snapshot mode and edit the Xcode project: `scripts/README.md`.
+- After a change, run `bash scripts/build.sh` (the app) and `bash scripts/test.sh` (unit tests). Run both: the `unit-tests` target has its own source list and never builds the app target.
 - Commit messages are one short, plain line describing the change for a user (e.g. "Remove Settings search and add a Debug snapshot mode for checking the UI"). The owner makes the commits; propose a message rather than committing

@@ -16,14 +16,6 @@ func _AXUIElementCreateWithRemoteToken(_ data: CFData) -> Unmanaged<AXUIElement>
 let kAXFullscreenAttribute = "AXFullScreen"
 let kAXStatusLabelAttribute = "AXStatusLabel"
 
-/// for some reason, these notifications are missing from ApplicationServices.HIServices.AXNotificationConstants
-enum MissionControlState: String, CaseIterable {
-    case showAllWindows = "AXExposeShowAllWindows"
-    case showFrontWindows = "AXExposeShowFrontWindows"
-    case showDesktop = "AXExposeShowDesktop"
-    case inactive = "AXExposeExit"
-}
-
 /// this function from ApplicationServices.HIServices.Processes has been deprecated and removed, with no replacement
 /// returns info about a given psn
 /// * removed from the SDK headers in 10.9; still exported by the system, and called on every supported macOS (12.0+)

@@ -1,6 +1,17 @@
 import Cocoa
 
 enum ShortcutActions {
+    /// The shortcuts the "Shortcuts in switcher" sheet lets the user rebind, with the names it shows, in its order.
+    /// They fire only while the switcher is open. The arrow keys do too; they are fixed, so they are not listed.
+    static let inSwitcher: [(id: String, label: String)] = [
+        ("focusWindowShortcut", NSLocalizedString("Focus selected window", comment: "")),
+        ("cancelShortcut", NSLocalizedString("Cancel", comment: "")),
+        ("closeWindowShortcut", NSLocalizedString("Close window", comment: "")),
+        ("minDeminWindowShortcut", NSLocalizedString("Minimize or restore window", comment: "")),
+        ("toggleFullscreenWindowShortcut", NSLocalizedString("Enter or exit fullscreen", comment: "")),
+        ("hideShowAppShortcut", NSLocalizedString("Hide or show app", comment: "")),
+    ]
+
     static func execute(_ id: String) {
         switch id {
             case "focusWindowShortcut", "holdShortcut": Switcher.focusTarget()

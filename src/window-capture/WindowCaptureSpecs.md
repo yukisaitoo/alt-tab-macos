@@ -1,4 +1,4 @@
-# WindowCaptureEvents — Specs
+# Window capture — Specs
 
 ## Summary
 

@@ -82,10 +82,10 @@ enum ReducerInput: Equatable {
                       placedByWindowServer: Set<CGWindowID>, topologyChanged: Bool)
     /// An AX `kAXFocusedWindow` read landed. `viaActivationRead` means the attention model requested the
     /// bounded read for a factless activation; false means the per-app discovery seed (`Window.checkIfFocused`)
-    /// or the read after AltTab's own focus (`WindowServerEvents.readFocusedWindowAfterFocusing`).
+    /// or the read after AltTab's own focus (`FocusedWindowReads.afterFocusing`).
     case axFocusedWindowRead(pid: pid_t, wid: CGWindowID, viaActivationRead: Bool)
     /// The bounded `kAXFocusedWindow` read an activation asked for came back with nothing — the app is wedged,
-    /// or genuinely has no focused window (`WindowServerEvents.readFocusedWindowOnActivation`). Reported rather than
+    /// or genuinely has no focused window (`FocusedWindowReads.onActivation`). Reported rather than
     /// dropped: unknown is a value, so the model records the silence instead of leaving the read outstanding
     /// and dating every later answer from it.
     case axFocusedWindowReadFailed(pid: pid_t)

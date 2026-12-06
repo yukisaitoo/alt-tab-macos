@@ -7,7 +7,7 @@ Carbon hotkey has already matched (see `CGSSymbolicHotKey`).
 
 `NativeHotkeyResolver.resolve` takes the configured shortcuts (`ShortcutSnapshot`) and the hold shortcut's
 modifier flags (nil when unset, which counts as no modifiers: an exact ⌘⇧⇥ still disables native ⌘⇧⇥), and returns disjoint `disable` / `enable` sets over `CGSSymbolicHotKey`.
-`ControlsTab.toggleNativeCommandTabIfNeeded` builds the inputs from `ControlsTab.shortcuts` and applies the result.
+`ShortcutRegistry.toggleNativeCommandTabIfNeeded` builds the inputs from `ShortcutRegistry.shortcuts` and applies the result.
 
 - **Only global shortcuts count** (the Trigger's hold and press). The local ones (Cancel, Close window, …) work only
   while the switcher is open and don't change which native hotkeys are disabled. The adapter runs only when a global

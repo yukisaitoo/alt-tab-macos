@@ -5,40 +5,36 @@ class TilesPanel {
     static let shared = TilesPanel()
 }
 
-class ControlsTab {
+enum ShortcutRegistry {
     // The hold is ⌥ (production defaults to ⌘). As in production, nextWindowShortcut is stored combined with the hold.
     static let defaultShortcuts = [
-        "holdShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥")!, "holdShortcut", .global, .up),
-        "nextWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "⌥⇥")!, "nextWindowShortcut", .global, .down),
-        "→": ATShortcut(Shortcut(keyEquivalent: "→")!, "→", .local, .down),
-        "←": ATShortcut(Shortcut(keyEquivalent: "←")!, "←", .local, .down),
-        "↑": ATShortcut(Shortcut(keyEquivalent: "↑")!, "↑", .local, .down),
-        "↓": ATShortcut(Shortcut(keyEquivalent: "↓")!, "↓", .local, .down),
-        "focusWindowShortcut": ATShortcut(Shortcut(keyEquivalent: " ")!, "focusWindowShortcut", .local, .down),
-        "cancelShortcut": ATShortcut(Shortcut(keyEquivalent: "⎋")!, "cancelShortcut", .local, .down),
-        "closeWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "w")!, "closeWindowShortcut", .local, .down),
-        "minDeminWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "m")!, "minDeminWindowShortcut", .local, .down),
-        "toggleFullscreenWindowShortcut": ATShortcut(Shortcut(keyEquivalent: "f")!, "toggleFullscreenWindowShortcut", .local, .down),
-        "hideShowAppShortcut": ATShortcut(Shortcut(keyEquivalent: "h")!, "hideShowAppShortcut", .local, .down),
+        "holdShortcut": ShortcutBinding(Shortcut(keyEquivalent: "⌥")!, "holdShortcut", .global, .up),
+        "nextWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "⌥⇥")!, "nextWindowShortcut", .global, .down),
+        "→": ShortcutBinding(Shortcut(keyEquivalent: "→")!, "→", .local, .down),
+        "←": ShortcutBinding(Shortcut(keyEquivalent: "←")!, "←", .local, .down),
+        "↑": ShortcutBinding(Shortcut(keyEquivalent: "↑")!, "↑", .local, .down),
+        "↓": ShortcutBinding(Shortcut(keyEquivalent: "↓")!, "↓", .local, .down),
+        "focusWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: " ")!, "focusWindowShortcut", .local, .down),
+        "cancelShortcut": ShortcutBinding(Shortcut(keyEquivalent: "⎋")!, "cancelShortcut", .local, .down),
+        "closeWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "w")!, "closeWindowShortcut", .local, .down),
+        "minDeminWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "m")!, "minDeminWindowShortcut", .local, .down),
+        "toggleFullscreenWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "f")!, "toggleFullscreenWindowShortcut", .local, .down),
+        "hideShowAppShortcut": ShortcutBinding(Shortcut(keyEquivalent: "h")!, "hideShowAppShortcut", .local, .down),
     ]
     static var shortcuts = defaultShortcuts
-
-    static func executeAction(_ action: String) {
-        shortcutsActionsTriggered.append(action)
-        if action == "holdShortcut" {
-            SwitcherSession.current = nil
-        }
-        if action == "nextWindowShortcut", SwitcherSession.current == nil {
-            SwitcherSession.current = SwitcherSession()
-        }
-    }
-
-    static var shortcutsActionsTriggered: [String] = []
 }
 
 enum ShortcutActions {
+    static var executed: [String] = []
+
     static func execute(_ id: String) {
-        ControlsTab.executeAction(id)
+        executed.append(id)
+        if id == "holdShortcut" {
+            SwitcherSession.current = nil
+        }
+        if id == "nextWindowShortcut", SwitcherSession.current == nil {
+            SwitcherSession.current = SwitcherSession()
+        }
     }
 }
 

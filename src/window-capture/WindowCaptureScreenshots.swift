@@ -244,7 +244,7 @@ class WindowCaptureScreenshots {
             finish()
             guard let window else { return }
             guard let sampleBuffer, error == nil else { Logger.error { "\(window.debugId) noSampleBuffer:\(sampleBuffer == nil) error:\(error)" }; return }
-            // The status never refuses a frame (WindowCaptureEventsSpecs.md). One saying no frame was generated
+            // The status never refuses a frame (WindowCaptureSpecs.md). One saying no frame was generated
             // is logged, so a real capture can show whether refusing it would be safe.
             if let status = sampleBuffer.frameStatus, [.idle, .blank, .suspended].contains(status) {
                 Logger.debug { "\(window.debugId) frameStatus:\(status.rawValue) hasImage:\(sampleBuffer.imageBuffer != nil)" }

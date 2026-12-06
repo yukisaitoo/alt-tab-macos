@@ -66,7 +66,7 @@ struct FocusIntentPolicy {
     private var nextGeneration = UInt64(1)
     private(set) var current: Intent?
     /// **The switch AltTab has asked for and not yet heard about.** Once an operation has run, it reads the
-    /// app's focused window back (`readFocusedWindowAfterFocusing`); until that answer lands, what the app
+    /// app's focused window back (`FocusedWindowReads.afterFocusing`); until that answer lands, what the app
     /// would say about its focused window is about the window the user is LEAVING. Readers go through
     /// `awaitedAnswer`, and none writes the order from the request either: attention refuses to reuse that
     /// previous answer on the activation this focus provokes, and waits for the real one.

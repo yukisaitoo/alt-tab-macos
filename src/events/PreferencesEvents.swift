@@ -11,7 +11,7 @@ class PreferencesEvents {
     static func initialize() {
         guard !initialized else { return }
         initialized = true
-        ControlsTab.initializePreferencesDependentState()
+        ShortcutRegistry.applyPreferences()
         // Delayed to keep its plist write under ~/Library/LaunchAgents off the launch path.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             LoginItem.applyCurrentPreference()
@@ -23,6 +23,7 @@ class PreferencesEvents {
             if key == "startAtLogin" { LoginItem.applyCurrentPreference() }
             return
         }
+        ShortcutRegistry.preferenceChanged(key)
         ControlsTab.preferenceChanged(key)
         switch key {
         case "menubarIconShown": Menubar.menubarIconCallback()

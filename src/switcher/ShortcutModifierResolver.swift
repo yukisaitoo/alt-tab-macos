@@ -1,10 +1,10 @@
 import Foundation
 
-/// Pure decision kernel for `ATShortcut.modifiersMatch`: given a keyboard event's modifier set and a
+/// Pure decision kernel for `ShortcutBinding.modifiersMatch`: given a keyboard event's modifier set and a
 /// configured shortcut's modifiers, decide whether they match — accounting for the activation (hold)
 /// modifiers and the current context (the holdShortcut / nextWindowShortcut special cases). The branch
-/// *order* is unit-tested; `ATShortcut` is the thin adapter that gathers the inputs from `SwitcherSession` /
-/// `ControlsTab`.
+/// *order* is unit-tested; `ShortcutBinding` is the thin adapter that gathers the inputs from `SwitcherSession` /
+/// `ShortcutRegistry`.
 ///
 /// All modifier args are *cleaned* Carbon bitmasks (see `CarbonModifierFlags.cleaned()`). The kernel
 /// only compares bits, so unit tests can use opaque bit values rather than real Carbon constants.

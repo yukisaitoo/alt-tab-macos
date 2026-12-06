@@ -212,7 +212,7 @@ enum SwitcherSelection {
         let nextIndex = SelectionResolver.indexAfterCycling(Windows.list.map(\.shouldShowTheUser), from: selectedIndex, step: step)
         // don't wrap around at the end while key-repeating, or when the caller disallows wrapping
         if (((step > 0 && nextIndex < selectedIndex) || (step < 0 && nextIndex > selectedIndex)) &&
-            (!allowWrap || ATShortcut.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended))
+            (!allowWrap || ShortcutBinding.lastEventIsARepeat || !KeyRepeatTimer.timerIsSuspended))
                // don't cycle to another row, if !allowWrap
                || (!allowWrap && Windows.list[nextIndex].rowIndex != Windows.list[selectedIndex].rowIndex) {
             return

@@ -1,6 +1,6 @@
 import XCTest
 
-final class TrackingTypesTests: XCTestCase {
+final class QueryIssueOrderTests: XCTestCase {
     func testSnapshotAnswersOnlyApplyForTheNewestIssue() {
         var order = QueryIssueOrder()
         let old = order.issue()

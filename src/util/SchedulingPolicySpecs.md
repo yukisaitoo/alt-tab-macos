@@ -28,7 +28,7 @@ brute-force scans, testable without real clocks or queues:
   changed since we last looked. Used by `InactiveTabDiscovery.scan`.
 - **`AxTraversalPolicy`** — the 250ms time budget and start anchor for private AXUIElementID sweeps. Used by
   `AXUIElement`'s brute-force walk and `InactiveTabDiscovery.scan`.
-- **`CaptureOrder`** — on-screen tiles first in a capture burst. Used by `WindowCaptureEvents`.
+- **`CaptureOrder`** — on-screen tiles first in a capture burst. Used by `WindowCaptureScreenshots`.
 
 ## ThrottleDecision
 

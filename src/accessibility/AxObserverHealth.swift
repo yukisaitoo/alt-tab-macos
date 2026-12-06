@@ -1,6 +1,13 @@
 import Foundation
 import CoreGraphics
 
+/// A monotonic clock reading, for the AX observer health policy's budgets and cooldowns. Monotonic because a
+/// wall-clock jump must not make a retry look overdue or a cooldown look expired.
+struct MonotonicTimestamp: RawRepresentable, Hashable, Comparable {
+    let rawValue: UInt64
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
 /// Correlates an AX destroy with the WindowServer order-out for that same surface. Delivery for one window
 /// says nothing about whether the app will announce its next close, so the exemption is single-use and
 /// scoped by wid rather than becoming a permanent per-process capability.

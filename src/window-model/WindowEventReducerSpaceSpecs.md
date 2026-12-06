@@ -80,7 +80,7 @@ holds no per-transition state, so the second is exactly the first.
 
 Space queries run on a concurrent lane. Each receives a `QueryIssueOrder` token before leaving main, and only
 the newest issued answer may replace `Spaces` topology (the token's own tests are in
-`window-tracking/TrackingTypesTests.swift`). A response cannot become newer merely by reaching main
+`QueryIssueOrderTests.swift`). A response cannot become newer merely by reaching main
 last. Every reactive topology read advances the fence, including the leading edge of a later Space transition.
 
 Known gap: the fence covers the whole `.spacesSynced` answer, not only its topology, so a topology-only read

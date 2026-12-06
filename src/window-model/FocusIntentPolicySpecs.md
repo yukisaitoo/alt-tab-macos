@@ -44,7 +44,7 @@ interleave; nothing else in `focus()` moves them apart.
   reaches without a target wid — still supersedes what is pending, with nothing to repair to
 
 The window order does not follow the intent: it follows what the OS reports once an operation or a repair
-has run (`WindowServerEvents.readFocusedWindowAfterFocusing`). A repair that re-fronts the wrong window is
+has run (`FocusedWindowReads.afterFocusing`). A repair that re-fronts the wrong window is
 therefore visible in the next switcher as the window the user is actually in, rather than hidden behind an
 order that claims the switch succeeded.
 

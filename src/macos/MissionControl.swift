@@ -130,3 +130,11 @@ class MissionControl {
         return ids.prefix(Int(count)).map { CGDisplayBounds($0).size }
     }
 }
+
+/// The Dock's Mission Control notifications, which are missing from ApplicationServices.HIServices.AXNotificationConstants.
+enum MissionControlState: String, CaseIterable {
+    case showAllWindows = "AXExposeShowAllWindows"
+    case showFrontWindows = "AXExposeShowFrontWindows"
+    case showDesktop = "AXExposeShowDesktop"
+    case inactive = "AXExposeExit"
+}
