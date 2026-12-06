@@ -112,7 +112,7 @@ is decoration. Add one when adding an invariant.
 - **`Windows.removeWindows`**: view/scheduler/subscription cleanup stays live; the reducer decides WHEN
   (`removeWindow` effect) and the harness twins the model part. The MRU-shift semantics exist twice
   (live + harness twin) — the one accepted duplication.
-- **Timers** (`WindowServerEvents.armHoldReleaseCheck` / `armDragOutCheck` / `armStandaloneTabCheck`), the
+- **Timers** (the `schedule…Check` effects, which `TrackedWindowStateBridge.execute` runs after `recheckInterval`), the
   NSWorkspace observers, the factless activation's bounded focused-window read, the Space-transition
   debounce, `Window.init`'s `checkIfFocused` seed, and the full-rescan sweeps (`discardDeadPhantomWindows`) —
   pure IO or init-time seeding.

@@ -14,7 +14,7 @@ enum ReducerEffect: Equatable {
     /// batched WS geometry/fullscreen query; feeds back `windowServerStateRead`
     /// (`Applications.updateWindowStatesViaWindowServer`); one active batch plus a deduplicated pending set
     case queryWindowServerState(wids: [CGWindowID])
-    /// the same query, after the length of an OS animation (`WindowServerEvents.requeryLater`)
+    /// the same query, after the length of an OS animation (`TrackedWindowStateBridge.recheckInterval`)
     case queryWindowServerStateLater(wids: [CGWindowID])
     /// brute-force an app for inactive-tab windows (`Applications.discoverInactiveTabs`). `requesterWid` is
     /// the window whose AXTabGroup named the missing titles — the scan needs it to reject a candidate that is
@@ -40,9 +40,9 @@ enum ReducerEffect: Equatable {
     /// hold every capture of this window until its restore animation is over, then take one
     /// (`WindowThumbnails.deferCaptureUntilRestoreEnds`)
     case deferCaptureUntilRestoreEnds(wid: CGWindowID)
-    /// re-arm the hold-release re-check (`WindowServerEvents.armHoldReleaseCheck`)
+    /// re-arm the hold-release re-check, `TrackedWindowStateBridge.recheckInterval` from now
     case scheduleHoldReleaseCheck(wid: CGWindowID, attempt: Int)
-    /// re-arm the drag-out re-check (`WindowServerEvents.armDragOutCheck`)
+    /// re-arm the drag-out re-check, same interval
     case scheduleDragOutCheck(wid: CGWindowID, previousRepWid: CGWindowID, attempt: Int)
     /// confirm that a completed standalone AX read is a real split, not a transient tab-bar gap
     case scheduleStandaloneTabCheck(wid: CGWindowID, siblingWid: CGWindowID, attempt: Int)

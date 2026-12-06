@@ -21,12 +21,6 @@ class WindowServerEvents {
     private static var ingress = WsEventIngress()
     private static var ingressDrainScheduled = false
 
-    /// The cadence the shell re-arms the reducer's re-checks on (hold-release, drag-out). The reducer owns the
-    /// attempt CAPS (`WindowEventReducer.holdReleaseMaxAttempts` / `dragOutMaxAttempts`); the wall-clock
-    /// backstop is `cap × this`, so changing this silently rescales those caps — keep the two in view together.
-    /// It also spaces the re-reads `WindowEventReducer.transparentRereadLimit` bounds (through `requeryLater`)
-    /// and the standalone-tab check's single re-check.
-    static let recheckInterval: TimeInterval = 0.4
     /// Space switches emit storms of transient animation/snapshot windows. While this holds, the create, order
     /// in/out, move/resize and Space-membership inputs carry `inSpaceTransition` for the reducer to discount;
     /// destroy is never muted.
@@ -205,37 +199,6 @@ class WindowServerEvents {
     /// The ones AltTab tracks (Settings) still get their Space-membership changes.
     private static func isOwnWindow(_ wid: CGWindowID) -> Bool {
         NSApp.windows.contains { $0.windowNumber == Int(wid) }
-    }
-
-    /// Arm the hold-release re-check (the reducer's `scheduleHoldReleaseCheck` effect): the shell owns the
-    /// timer (`recheckInterval`), the reducer owns the release decision (`.holdReleaseCheck`). Re-checking rather than
-    /// waiting a fixed delay makes the hold last exactly as long as a discovery is pending: a fixed delay can
-    /// expire mid-gap on a slow OS and drop the tile.
-    static func armHoldReleaseCheck(_ wid: CGWindowID, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval) {
-            TrackedWindowStateBridge.dispatch(.holdReleaseCheck(wid: wid, attempt: attempt))
-        }
-    }
-
-    /// Arm the drag-out re-check (the reducer's `scheduleDragOutCheck` effect), mirroring the hold-release
-    /// split: shell timer, reducer verdict (`.dragOutCheck`).
-    static func armDragOutCheck(_ wid: CGWindowID, previousRepWid: CGWindowID, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval) {
-            TrackedWindowStateBridge.dispatch(.dragOutCheck(wid: wid, previousRepWid: previousRepWid, attempt: attempt))
-        }
-    }
-
-    static func requeryLater(_ wids: [CGWindowID]) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval) {
-            Applications.updateWindowStatesViaWindowServer(wids)
-        }
-    }
-
-    static func armStandaloneTabCheck(_ wid: CGWindowID, siblingWid: CGWindowID, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval) {
-            TrackedWindowStateBridge.dispatch(.standaloneTabCheck(wid: wid, siblingWid: siblingWid,
-                                                                  attempt: attempt))
-        }
     }
 
     /// A plain activation names only a process. When the model has no focused-window fact for it, perform the

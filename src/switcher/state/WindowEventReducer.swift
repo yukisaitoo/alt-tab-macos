@@ -23,7 +23,7 @@ enum WindowEventReducer {
     static let recentPairingWindow: TimeInterval = 0.5
 
     /// Re-check caps, in ATTEMPTS. The shell re-arms each check on a fixed interval
-    /// (`WindowServerEvents.recheckInterval`, 0.4s), so the wall-clock backstop is `cap × interval`:
+    /// (`TrackedWindowStateBridge.recheckInterval`, 0.4s), so the wall-clock backstop is `cap × interval`:
     /// hold-release ≈ 20s, drag-out ≈ 3.2s. Kept as counts because the reducer is pure and does not own the
     /// clock — but the two files must be read together, hence the cross-reference. These are BACKSTOPS, not
     /// the mechanism: both checks release on a real signal first (the incoming tab's claim / the joiner's

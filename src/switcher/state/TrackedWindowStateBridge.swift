@@ -12,6 +12,10 @@ class TrackedWindowStateBridge {
     /// Orchestration state with no live-model home — the activation entries, the handover halves, the
     /// off-screen set — parked here between dispatches. See `TrackedWindowState.Carried`.
     static var carried = TrackedWindowState.Carried()
+    /// How long the shell waits before each of the reducer's re-checks (hold-release, drag-out, the standalone-tab
+    /// check) and before the re-reads `WindowEventReducer.transparentRereadLimit` bounds. The reducer owns the
+    /// attempt caps (`holdReleaseMaxAttempts`, `dragOutMaxAttempts`), so the wall-clock backstop is cap × this.
+    private static let recheckInterval: TimeInterval = 0.4
 
     /// Snapshot → reduce → apply → execute, in one call — the shell's one entry point into the reducer.
     static func dispatch(_ input: ReducerInput) {
@@ -150,6 +154,10 @@ class TrackedWindowStateBridge {
         }
     }
 
+    private static func recheckLater(_ work: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + recheckInterval, execute: work)
+    }
+
     private static func execute(_ effects: [ReducerEffect]) {
         for effect in effects {
             switch effect {
@@ -164,7 +172,7 @@ class TrackedWindowStateBridge {
             case .queryWindowServerState(let wids):
                 Applications.updateWindowStatesViaWindowServer(wids)
             case .queryWindowServerStateLater(let wids):
-                WindowServerEvents.requeryLater(wids)
+                recheckLater { Applications.updateWindowStatesViaWindowServer(wids) }
             case .discoverInactiveTabs(let pid, let untrackedTitles, let requesterWid, let windowIdTabCount):
                 if let app = Applications.list.first(where: { $0.pid == pid }) {
                     Applications.discoverInactiveTabs(app, untrackedTitles, requesterWid, windowIdTabCount)
@@ -195,11 +203,13 @@ class TrackedWindowStateBridge {
                     dst.capturedArea = src.capturedArea
                 }
             case .scheduleHoldReleaseCheck(let wid, let attempt):
-                WindowServerEvents.armHoldReleaseCheck(wid, attempt: attempt)
+                // Re-checked, not released after one fixed delay: the hold then lasts exactly as long as a
+                // discovery is pending, where a fixed delay can expire mid-gap on a slow OS and drop the tile.
+                recheckLater { dispatch(.holdReleaseCheck(wid: wid, attempt: attempt)) }
             case .scheduleDragOutCheck(let wid, let previousRepWid, let attempt):
-                WindowServerEvents.armDragOutCheck(wid, previousRepWid: previousRepWid, attempt: attempt)
+                recheckLater { dispatch(.dragOutCheck(wid: wid, previousRepWid: previousRepWid, attempt: attempt)) }
             case .scheduleStandaloneTabCheck(let wid, let siblingWid, let attempt):
-                WindowServerEvents.armStandaloneTabCheck(wid, siblingWid: siblingWid, attempt: attempt)
+                recheckLater { dispatch(.standaloneTabCheck(wid: wid, siblingWid: siblingWid, attempt: attempt)) }
             case .refreshSpacesTopology:
                 Spaces.refresh()
             case .refreshSpacesTopologyAndSync:
