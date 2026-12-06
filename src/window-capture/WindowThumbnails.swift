@@ -5,27 +5,11 @@ enum WindowThumbnails {
     /// ≤1 thumbnail capture per window per 200ms.
     static let screenshotThrottler = ThrottlerWithKey(delayInMs: 200)
     static func screenshotThrottleKey(_ wid: CGWindowID) -> String { "capture-wid-\(wid)" }
-    /// ≤1 background capture of a given focused window per 800ms.
-    private static let focusedCaptureThrottler = ThrottlerWithKey(delayInMs: 800)
 
-    /// Capture the just-focused window's thumbnail in the BACKGROUND (switcher closed). When that window later
-    /// backgrounds as a new tab takes over, its tile is kept visible (`windowsHeldVisibleForTab`) but a
-    /// backgrounded window can't be screenshotted — and with the switcher closed it may never have been
-    /// captured — so without this it renders as the app icon through the ~640ms new-tab discovery gap. Grabbing
-    /// its thumbnail while it's still frontmost lets that tile show a real screenshot instead. No-op while the
-    /// switcher is open (the normal refresh captures then); throttled per wid; obeys the screenshot guards below.
-    static func captureFocusedInBackground(_ window: Window) {
-        guard !SwitcherSession.isActive, let wid = window.cgWindowId, wid != CGWindowID(bitPattern: -1) else { return }
-        focusedCaptureThrottler.throttleOrProceed(key: "\(wid)") {
-            refreshAsync([window], .refreshUiAfterExternalEvent)
-        }
-    }
-
-    /// The window left the model: drop its throttle slots, which also cancels a pending capture of it, and its
+    /// The window left the model: drop its throttle slot, which also cancels a pending capture of it, and its
     /// partial-frame count.
     static func forgetWindow(_ wid: CGWindowID) {
         screenshotThrottler.removeEntry(withKey: screenshotThrottleKey(wid))
-        focusedCaptureThrottler.removeEntry(withKey: "\(wid)")
         partialFrameRetries[wid] = nil
     }
 

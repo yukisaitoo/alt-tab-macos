@@ -494,11 +494,21 @@ enum WindowEventReducer {
         return abs(ts.width - hs.width) < 1 && abs(tp.x - hp.x) < 1 && abs(tp.y - hp.y) < 1
     }
 
-    /// **The one place the window order is written.** The trio every focus-bump site fires (focusedWindow +
-    /// shortcut re-check + background capture — one effect), then the MRU promotion and the re-render of the
-    /// windows that moved. `at` is the time the OS brought the window forward: the input's own `now` wherever
-    /// the input carries one, and `state.now` (the time of the input being reduced) for the branches that
-    /// move the MRU without an event of their own.
+    /// **The one place the window order is written.** The pair every focus-bump site fires (focusedWindow +
+    /// shortcut re-check — one effect), then the MRU promotion, a repaint, and a capture of at most two
+    /// windows. `at` is the time the OS brought the window forward: the input's own `now` wherever the input
+    /// carries one, and `state.now` (the time of the input being reduced) for the branches that move the MRU
+    /// without an event of their own.
+    ///
+    /// The captures run with the switcher closed too:
+    /// - `wid`, because a tab can only be captured while it is the active one (`WindowCaptureSpecs.md`), and
+    ///   it must have a thumbnail by the time a new tab takes its place and its tile is held visible;
+    /// - the window that held the front, when this call moved it: the next summon waits for the selected
+    ///   tile's capture only (`Switcher.revealPanelAfterCapture`), so without a capture now this window's
+    ///   tile opens on pixels from before the user worked in it and swaps once its own capture lands.
+    /// Every other window whose rank moved kept its pixels, and the tile order reads no rank
+    /// (`WindowOrderResolver`), so they are not captured: a new window starts at the back, and promoting it
+    /// moves the rank of every window there is (the cost of a capture: `widsOnVisibleSpaces`).
     ///
     /// `source` says what entitles this call to write, and only two things do: an attention decision, which
     /// is the model saying the user is now looking at this window, and a structural repair, which is not a
@@ -515,9 +525,10 @@ enum WindowEventReducer {
         if state.clearPhantomOnFocus(wid), let pid = state.window(wid)?.pid {
             effects.append(.removeWindowlessPlaceholder(pid: pid))
         }
-        let changed = state.noteFocus(wid, at: at ?? state.now)
-        effects.append(source == .attentionReducer ? .refreshUiImmediately(wids: changed)
-            : .refreshUi(wids: changed, onlyWhileSwitcherOpen: false))
+        let previousFront = state.windows.first { $0.lastFocusOrder == 0 }?.wid
+        let toCapture = state.noteFocus(wid, at: at ?? state.now).filter { $0 == wid || $0 == previousFront }
+        effects.append(source == .attentionReducer ? .refreshUiImmediately(wids: toCapture)
+            : .refreshUi(wids: toCapture, onlyWhileSwitcherOpen: false))
         return effects
     }
 

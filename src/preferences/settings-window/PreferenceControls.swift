@@ -4,7 +4,7 @@ import ShortcutRecorder
 enum PreferenceControls {
     static func makeRecorder(_ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true) -> CustomRecorderControl {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
-        setupControl(input, rawName, extraAction: { _ in ControlsPage.shortcutChangedCallback(input) })
+        setupControl(input, rawName, extraAction: ControlsPage.shortcutChangedCallback)
         ControlsPage.shortcutChangedCallback(input)
         ControlsPage.shortcutControls[rawName] = input
         return input

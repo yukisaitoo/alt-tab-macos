@@ -22,10 +22,11 @@ enum ReducerEffect: Equatable {
     /// when titles can't name the tabs (`BruteForceWindowMatch.windowIdTabCount`): the scan then matches
     /// windows by id instead, bounded by the tab bar's count.
     case discoverInactiveTabs(pid: pid_t, untrackedTitles: [String], requesterWid: CGWindowID, windowIdTabCount: Int?)
-    /// set `application.focusedWindow`, re-check shortcut disabling, capture the frontmost in background —
-    /// the trio every focus-bump site fires
+    /// set `application.focusedWindow` and re-check shortcut disabling — the pair every focus-bump site fires
     case applyFocus(CGWindowID)
-    /// `Switcher.refreshOpenUiAfterExternalEvent(wids)`; some call sites fire only while the switcher is open
+    /// `Switcher.refreshOpenUiAfterExternalEvent(wids)`: capture `wids`, then repaint whatever is open.
+    /// `onlyWhileSwitcherOpen` skips both unless the switcher is open or the app windows panel wants the
+    /// refresh (`AppWindowsPanel.wantsRefresh`); without it the capture runs with everything closed as well.
     case refreshUi(wids: [CGWindowID], onlyWhileSwitcherOpen: Bool)
     /// Reconcile attention's default selection before a modifier release can commit it.
     case refreshUiImmediately(wids: [CGWindowID])

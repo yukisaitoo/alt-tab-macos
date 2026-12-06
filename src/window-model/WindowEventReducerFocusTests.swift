@@ -293,6 +293,22 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertTrue(effects.contains(.refreshUiImmediately(wids: [Self.reaperMainWid, Self.finderWid])))
     }
 
+    /// Bringing forward the least recent of three windows moves every rank, but only two windows are captured:
+    /// the one now in front and the one that held the front. The window between them kept its pixels.
+    func testAFocusCapturesOnlyTheNewAndThePreviousFront() {
+        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "REAPER", order: 2),
+                       trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Insert", order: 1),
+                       trackedWindow(Self.finderWid, Self.finderPid, "Finder", order: 0)],
+                      frontmost: Self.finderPid)
+        s.now = 100
+        let effects = WindowEventReducer.reduce(&s, .attentionCommitted(wid: Self.reaperMainWid,
+                                                                        observed: Self.reaperMainWid, at: 100))
+        XCTAssertEqual(s.mruFrontWid, Self.reaperMainWid)
+        XCTAssertEqual(s.window(Self.reaperDialogWid)?.lastFocusOrder, 2)
+        XCTAssertTrue(effects.contains(.refreshUiImmediately(wids: [Self.reaperMainWid, Self.finderWid])),
+                      "\(effects)")
+    }
+
     /// A commit naming a window nobody tracks is ignored rather than fabricating one.
     func testCommittedAttentionForAnUnknownWindowIsIgnored() {
         var s = twoAppState()

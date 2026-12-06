@@ -176,7 +176,6 @@ class TrackedWindowStateBridge {
                 if let w = Windows.byWindowId[wid] {
                     w.application.focusedWindow = w
                     App.checkIfShortcutsShouldBeDisabled(w, nil)
-                    WindowThumbnails.captureFocusedInBackground(w)
                 }
             case .refreshUi(let wids, let onlyWhileSwitcherOpen):
                 if !onlyWhileSwitcherOpen || SwitcherSession.isActive || AppWindowsPanel.wantsRefresh(for: wids) {

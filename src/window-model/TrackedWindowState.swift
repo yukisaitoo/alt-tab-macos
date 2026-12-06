@@ -533,7 +533,7 @@ struct TrackedWindowState: Equatable {
     /// already left) or landing at the back (wrong — a WeChat window discovered 80ms late would go last).
     ///
     /// STRICTLY older news is refused: a report about T1 cannot undo what the OS said at T2 > T1.
-    /// Returns the wids to re-render — this one, plus every window whose rank moved.
+    /// Returns this wid, then every other window whose rank moved.
     mutating func noteFocus(_ wid: CGWindowID, at: TimeInterval) -> [CGWindowID] {
         guard let fi = windowIndex(wid), at >= windows[fi].focusedAt else { return [wid] }
         windows[fi].focusedAt = at
