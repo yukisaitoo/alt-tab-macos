@@ -1289,10 +1289,9 @@ enum WindowEventReducer {
             if r.changed || tabCountMoved {
                 changed = true
                 // Membership moved, so the DERIVED per-member facts must be re-derived — above all the
-                // fullscreen mirror, which is copied from each group's active tab. Without it a tab that had
-                // left a fullscreen group kept that group's mirrored fullscreen flag until some unrelated
-                // later pass ran: not a reconcile fixed point
-                // (`testTitleReadThatChangesMembershipLeavesAFixedPoint`).
+                // fullscreen mirror, which is copied from each group's active tab: a tab that moved into another
+                // group takes that group's flag, and one left in no group has its own re-read. Without it the
+                // state is not a reconcile fixed point (`testTitleReadThatChangesMembershipLeavesAFixedPoint`).
                 effects.append(contentsOf: reconcile(&state))
             }
         }
@@ -1374,8 +1373,9 @@ enum WindowEventReducer {
             // land (`testTheWindowServerQueryResyncsTheOnScreenBit`).
             let staleRestorePair = !snap.isVisible && snap.isMinimized
                 && !state.carried.offScreen.contains(snap.wid)
+            // A mirrored flag confirmed by the answer still changes: it becomes genuine, which grouping reads.
             var changed = state.windows[i].position != snap.position || state.windows[i].size != snap.size
-                || state.windows[i].isFullscreen != snap.isFullscreen
+                || state.windows[i].isFullscreen != snap.isFullscreen || state.windows[i].isFullscreenMirrored
                 || (state.windows[i].isOrderedIn != snap.isVisible && !staleRestorePair)
             state.windows[i].position = snap.position
             state.windows[i].size = snap.size
@@ -1637,7 +1637,8 @@ enum WindowEventReducer {
     /// Re-derive the tab state AX can't keep live, in order:
     /// 1. `inferTabGroupsByGeometry` — link siblings AX can't name (a tab switch; anything fullscreen).
     /// 2. `normalizeGroupVisibility` — each group shows exactly ONE tile, and members that left are unlinked.
-    /// 3. `mirrorActiveTabStateToInactiveTabs` — push the visible tab's fullscreen/minimized onto its tabs.
+    /// 3. `mirrorActiveTabStateToInactiveTabs` — push the visible tab's fullscreen/minimized onto its tabs, and
+    ///    ask the WindowServer about a window left in no group still wearing a copied fullscreen flag.
     /// All three read only geometry/Space/fullscreen facts that change on WindowServer events, so this runs
     /// from those reactive handlers — NOT from the synchronous show path, where mutating the model mid-render
     /// reorders tiles (UI jump). By the time the switcher opens the model is already grouped. Cheap and
@@ -1648,7 +1649,7 @@ enum WindowEventReducer {
         var effects = [ReducerEffect]()
         inferTabGroupsByGeometry(&state, newlyDiscovered: newlyDiscovered, into: &effects)
         normalizeGroupVisibility(&state, into: &effects)
-        mirrorActiveTabStateToInactiveTabs(&state)
+        effects += mirrorActiveTabStateToInactiveTabs(&state)
         return effects
     }
 
@@ -1829,8 +1830,19 @@ enum WindowEventReducer {
     /// visible tab does) and its `isFullscreen` is never read from AX, so those flags would otherwise stay
     /// stale (a fullscreened window's inactive tabs kept showing as non-fullscreen). Mirror the active
     /// sibling onto every inactive tab — the same idea as the spaceIds propagation.
-    private static func mirrorActiveTabStateToInactiveTabs(_ state: inout TrackedWindowState) {
-        for i in state.windows.indices where state.isTabbed(state.windows[i]) {
+    /// The copy reaches only tabs, so a window left in no group still wearing a copied flag is asked about once:
+    /// only the WindowServer knows whether it is fullscreen on its own. Its value is kept until an answer lands
+    /// (one dropped by a newer event of the window is not asked again; that event's own query, if any, answers),
+    /// because closing the active tab of a fullscreen window leaves a window that really is fullscreen
+    /// (`testAWindowLeftInNoGroupWithAMirroredFullscreenFlagIsAskedOnce`).
+    private static func mirrorActiveTabStateToInactiveTabs(_ state: inout TrackedWindowState) -> [ReducerEffect] {
+        var ungroupedMirrored = Set<CGWindowID>()
+        for i in state.windows.indices {
+            guard state.isTabbed(state.windows[i]) else {
+                if state.windows[i].isFullscreenMirrored, let wid = state.windows[i].wid,
+                   state.groups.groupId(of: wid) == nil { ungroupedMirrored.insert(wid) }
+                continue
+            }
             guard let active = state.activeTabSibling(of: state.windows[i]) else { continue }
             // MARK the mirror: this is a display/filter fact, not OS evidence (see
             // `TrackedWindow.isFullscreenMirrored`).
@@ -1840,6 +1852,9 @@ enum WindowEventReducer {
             }
             state.windows[i].isMinimized = active.isMinimized
         }
+        let unasked = ungroupedMirrored.subtracting(state.carried.fullscreenRechecksAsked)
+        state.carried.fullscreenRechecksAsked = ungroupedMirrored
+        return unasked.isEmpty ? [] : [.queryWindowServerState(wids: unasked.sorted())]
     }
 
     // MARK: - updateTabState

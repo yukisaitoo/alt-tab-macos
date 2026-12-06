@@ -764,6 +764,40 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertFalse(harness.state.window(21)!.isFullscreenMirrored)
     }
 
+    /// Closing the active tab of a fullscreen window leaves its other tab in no group, still wearing the
+    /// fullscreen flag copied from the closed one. The next reconcile asks the WindowServer once, keeps the
+    /// value until the answer lands, and the answer replaces it.
+    func testAWindowLeftInNoGroupWithAMirroredFullscreenFlagIsAskedOnce() {
+        var s = TrackedWindowState()
+        finderApp(&s)
+        s.windows = [
+            win(20, size: CGSize(width: 900, height: 600), spaceIds: [1], focus: 0),
+            win(30, size: CGSize(width: 1440, height: 900), spaceIds: [100], fullscreen: true, focus: 1),
+            win(21, size: CGSize(width: 900, height: 600), spaceIds: [100], borrowed: true, fullscreen: true, focus: 2),
+        ]
+        s.windows[0].isOrderedIn = true
+        s.windows[2].isFullscreenMirrored = true
+        s.visibleSpaces = [1]
+        s.spaceIndexById = [1: 1, 100: 2]
+        s.formGroup([30, 21], representative: 30, reason: "fixture")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.windowDestroyed(wid: 30)),
+            .input(.windowOrderedOut(wid: 20, inSpaceTransition: false)),
+            .input(.windowOrderedOut(wid: 20, inSpaceTransition: false)),
+        ])
+        let asked = harness.requests.filter {
+            if case .queryWindowServerState(let wids) = $0 { return wids.contains(21) } else { return false }
+        }
+        XCTAssertEqual(asked.count, 1, "\(harness.trace)")
+        XCTAssertTrue(harness.state.window(21)!.isFullscreen, "kept until the answer lands")
+        harness.run([.input(.windowServerStateRead([WsWindowSnapshot(wid: 21, position: .zero,
+            size: CGSize(width: 900, height: 600), isFullscreen: false, isVisible: true)]))])
+        XCTAssertFalse(harness.state.window(21)!.isFullscreen, "\(harness.trace)")
+        XCTAssertFalse(harness.state.window(21)!.isFullscreenMirrored)
+        XCTAssertTrue(harness.state.carried.fullscreenRechecksAsked.isEmpty)
+    }
+
     /// The stuck switcher: two alt-tabs in a row into the SAME app, 219ms apart in a captured log. The first is a
     /// cross-app activation, the second a switch inside the app that is already frontmost — which produces no
     /// activation at all, so the app's answer (its AX focus notification, or the read AltTab makes after its

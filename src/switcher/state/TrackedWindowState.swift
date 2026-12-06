@@ -511,6 +511,10 @@ struct TrackedWindowState: Equatable {
     /// belongs at the top level, `TrackedWindowStateFieldsTests` will fail until it is classified, because
     /// that is the only thing standing between this class of bug and a green test suite.
     struct Carried: Equatable {
+        /// Windows in no group still wearing a mirrored fullscreen flag, already asked about
+        /// (`WindowEventReducer.mirrorActiveTabStateToInactiveTabs`). Rebuilt on every reconcile, so the next one
+        /// after the answer clears its flag, it rejoins a group, or it is gone takes it out.
+        var fullscreenRechecksAsked = Set<CGWindowID>()
         /// Leading move-discovery attempts, including those whose asynchronous admission has not landed yet.
         var moveDiscoveryAt = [CGWindowID: TimeInterval]()
         /// Wids the WindowServer took OFF screen (an 816) and has not put back yet. It exists to tell the two
