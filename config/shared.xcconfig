@@ -1,0 +1,7 @@
+// Shared by the app (base.xcconfig) and the unit tests (test-base.xcconfig). The tests don't include base.xcconfig,
+// which would give them the app's Info.plist and entitlements.
+
+MACOSX_DEPLOYMENT_TARGET = 12.0 // the lowest target current Xcode supports
+SWIFT_VERSION = 5.8
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+DEAD_CODE_STRIPPING = YES

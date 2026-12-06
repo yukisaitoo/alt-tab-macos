@@ -710,6 +710,9 @@ final class TestReducerRunnerTests: XCTestCase {
     /// A title read that CHANGES group membership must leave the state at a reconcile fixed point, so derived
     /// per-member facts — above all the fullscreen mirror, copied from each group's active tab — are current:
     /// a tab that left a fullscreen group must not keep wearing that group's fullscreen flag.
+    /// The move here is a background tab dragged from a fullscreen window into a windowed one. The title path
+    /// cannot claim it (its fullscreen window is still on screen), but the token path can: a dragged tab reads
+    /// the destination's `AXTabGroup` element from then on.
     func testTitleReadThatChangesMembershipLeavesAFixedPoint() {
         var s = TrackedWindowState()
         finderApp(&s)
@@ -719,19 +722,28 @@ final class TestReducerRunnerTests: XCTestCase {
             win(30, size: CGSize(width: 1440, height: 900), spaceIds: [100], fullscreen: true, focus: 1),
             win(21, size: windowed, spaceIds: [100], borrowed: true, fullscreen: true, focus: 2), // frozen tab of 30
         ]
+        s.windows[0].isOrderedIn = true
+        s.windows[1].isOrderedIn = true
+        s.windows[2].isFullscreenMirrored = true      // its fullscreen flag is MIRRORED from 30, not its own
         s.visibleSpaces = [1]
         s.spaceIndexById = [1: 1, 100: 2]
-        s.windows[2].isFullscreenMirrored = true      // its fullscreen flag is MIRRORED from 30, not its own
         s.formGroup([30, 21], representative: 30, reason: "fixture")
+        s.groups.recordToken(7, for: 30)
+        s.groups.recordToken(42, for: 20)
         let harness = TestReducerRunner(initial: s)
-        // the windowed active's AX read claims 21 as ITS tab, moving it out of the fullscreen group
-        harness.run([.input(.titleAndTabsRead(wid: 20, tabTitles: ["lwouis", "lwouis"], tabGroupToken: nil, reconcileTabs: true,
-                                              changedSoFar: false))])
+        harness.run([
+            // dropped into 20's bar, 21 is selected there and reads 20's element; with 20 still on screen it
+            // names no claimable window, so the group it came from is kept
+            .input(.titleAndTabsRead(wid: 21, tabGroup: .group(titles: ["lwouis", "lwouis"], token: 42),
+                                     reconcileTabs: true, changedSoFar: false)),
+            // the user selects 20 again, and its read claims 21 by that element
+            .input(.titleAndTabsRead(wid: 20, tabGroup: .group(titles: ["lwouis", "lwouis"], token: 42),
+                                     reconcileTabs: true, changedSoFar: false)),
+        ])
         XCTAssertEqual(harness.violations, [], "convergence: \(harness.trace)")
-        // and it no longer wears the fullscreen flag it inherited from the group it left
-        if harness.state.groups.siblingWids(of: 21)?.contains(20) == true {
-            XCTAssertFalse(harness.state.window(21)!.isFullscreen, "stale mirror survived the move")
-        }
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 21)?.sorted(), [20, 21], "\(harness.trace)")
+        XCTAssertFalse(harness.state.window(21)!.isFullscreen, "stale mirror survived the move")
+        XCTAssertFalse(harness.state.window(21)!.isFullscreenMirrored)
     }
 
     /// The stuck switcher: two alt-tabs in a row into the SAME app, 219ms apart in a captured log. The first is a

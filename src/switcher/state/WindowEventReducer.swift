@@ -1308,7 +1308,8 @@ enum WindowEventReducer {
                 // Membership moved, so the DERIVED per-member facts must be re-derived — above all the
                 // fullscreen mirror, which is copied from each group's active tab. Without it a tab that had
                 // left a fullscreen group kept that group's mirrored fullscreen flag until some unrelated
-                // later pass ran: not a reconcile fixed point (generator seed 30).
+                // later pass ran: not a reconcile fixed point
+                // (`testTitleReadThatChangesMembershipLeavesAFixedPoint`).
                 effects.append(contentsOf: reconcile(&state))
             }
         }

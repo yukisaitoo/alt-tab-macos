@@ -198,9 +198,7 @@ struct TestScenarioGenerator {
     /// bug this generator has found lived in a race, not in an exotic action sequence.
     ///
     /// When a seed does land here and the cause is in `matchSiblings`, resist bolting on another guard: it is
-    /// pinned by several tests and deserves a considered change. In particular, widening the title path's
-    /// `belongsToAWindowOnAnotherSpace` to the full `settledOnAnotherWindowsSpace` rule the geometry path uses
-    /// breaks `testTitleReadThatChangesMembershipLeavesAFixedPoint`.
+    /// pinned by several tests and deserves a considered change.
     ///
     /// Current entry, untriaged; it fails under `.prompt`, so it is not a late-read race:
     /// - `94` — `[newWindow, openTab, switchTab, openTab, minimize, show]`: a 3-tab window shows TWO tiles.

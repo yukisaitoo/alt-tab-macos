@@ -19,7 +19,106 @@ front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in once its sho
 line `show[reveal] capture|timeout|nothing to wait for after Nms` says how the wait went.
 
 **Dock previews hug portrait windows**: the minimum tile width is the title row's buttons
-and icon (86pt), so a narrow window's title truncates. Not checked on screen.
+and icon (86pt), so a narrow window's title truncates.
+
+## Remaining tasks
+
+Every open item lives here and nowhere else. Strike an item by deleting it when it's done.
+
+### On-screen checks not done yet
+The owner prefers one check session over testing piecemeal.
+- **Switcher and menubar:** the real keys; clicking a switcher tile and its window buttons (gray at rest, coloured on
+  the selected or hovered tile); left- and right-click on the menubar icon open the menu; an app with windows on
+  several Spaces under each "Windows from" choice; a hidden app; Mission Control open; a playing video's tile opening
+  on the current frame (and how often `show[reveal]` says `timeout`), and the same in a Dock preview.
+- **Dock previews:** the panel's clicks, buttons, fade-in and "+N more" label (every app had one window); sweeping
+  quickly along the Dock shows no stale preview; hovering then clicking an icon doesn't bring the preview back; moving
+  into the preview while an auto-hidden Dock hides; a narrow portrait window's tile (title truncates at 86pt).
+- **Windows and menubar items:** About opened from the menubar then closed hides AltTab; the menubar's Screen
+  Recording items when that permission is off; the Exceptions table with keyboard, + and −; ⌘, from About or Debug
+  Logs.
+- **Shortcuts:** launch with an ignore=.always app frontmost → AltTab's shortcut is dead there, alive after switching
+  away; Settings › General › Reset restarts cleanly and ⌘⇥ shows only AltTab; hold ⌥→⌘⌥ with Cancel=⎋ and Close
+  window=⇧⎋ shows two alerts in turn (also from "Shortcuts in switcher"); recording ⌘⌥⎋ for Cancel shows an OK-only
+  alert.
+- **Switcher details:** Shift + mouse wheel scrolls vertically; clicking a tile focuses it; window-button tooltips
+  show; Up/Down from a middle tile lands toward the centre; App Name titles + windowless app → full-tile highlight; a
+  Hebrew title "מה חדש?" puts "?" at the left, next to the icon; a "WWWW" or emoji badge is fully visible; drop shadow
+  appears when a first capture lands; key repeat follows a System Settings change without relaunch.
+- **Tabs and windows:** Finder tabs A→B→A quickly → no second tile; tear a tab out and drop it at the parent's frame →
+  it leaves the group; stock Terminal second tab, then move a separate same-frame Terminal window to another desktop →
+  it keeps its own tile; Finder Cmd+T bursts → one tile per window; restore from the Dock a minimized window AltTab
+  wasn't tracking → no minimized indicator; a window opened over a fullscreen app shows up.
+- **Fullscreen exceptions:** Remote Desktop fullscreen with the default exception, swipe back → Cmd-Tab goes to the
+  remote; two displays, RDP fullscreen on one, click its windowed window on the other → AltTab works there.
+- **Resilience:** `killall Dock` while busy → Mission Control detection, Dock previews and badges still work; lock
+  >60s, unlock → windows listed and switching immediate; close repeatedly on a beach-balling app, switch away →
+  instant.
+- **Settings:** Exceptions summaries ("Hide: When no open window", "Ignore shortcuts: When fullscreen"), Bundle ID
+  field (clear → beep + revert; another entry's id → that entry selected), `com.apple` shows the generic icon, a stored
+  entry with `"hide":"9"` keeps the others and `defaults read` still shows the original JSON; the Exceptions divider
+  spans the card; Appearance spacing matches General; Reset dialog: Cancel is default, Return and Escape cancel; change Show scroll bars to Always with
+  Settings open → thin bars and layout kept; permission cards centred, the window resizes downward, Grant after Skip
+  shows "Grant permission" at once.
+- **Debug logs:** an other-Space window of a long-running app beyond AX id ~10k is acquired on attempt 2; on macOS
+  26+, `frameStatus:` lines from fullscreen windows on an inactive Space show whether a capture status filter would
+  be safe.
+
+### Code tasks
+Details and reasoning for the doc:N items are in
+`~/.claude/plans/i-m-using-you-as-replicated-bengio-of-1a2b52d3-e0e8-457d-b1be-2f446d169ef2.md`.
+- **Stale fullscreen mirror on a window that stops being a tab:** `mirrorActiveTabStateToInactiveTabs` only updates
+  tabs, so a window that leaves a group to stand alone, or becomes the representative, keeps its mirrored fullscreen
+  flag until a WindowServer geometry snapshot clears it. The reconcile fixed-point check can't see this. Clearing the
+  mirror on every non-tab is wrong (a tab just selected inside the same fullscreen window really is fullscreen), so it
+  needs a real design. `testTitleReadThatChangesMembershipLeavesAFixedPoint` covers the tab-to-tab move.
+- **Generator-seed citations in comments:** about a dozen comments in `WindowEventReducer.swift` justify a rule with
+  "(generator seed N)". Seeds reshuffle whenever the generator changes, so these likely no longer point at the
+  scenario they name. Replace each with the test that pins the rule, or with the rule itself.
+- **One highlight redraw per change (doc:959/1869):** `Windows` calls `highlight(_:)` several times per mutation, and
+  `highlightStartView` highlights twice. Any single-redraw version changes edge cases (a stale index after the list
+  shrinks, zero-frame tiles, no selected window with a hovered tile), so it needs an on-screen session: Tab,
+  Shift-Tab, hover, and closing a window while the switcher is open.
+- **When Dock code next changes (doc:252b):** a pure, tested Dock-item matcher shared by badges and Dock previews, so
+  badges also match symlinked or translocated app paths.
+- **When selection code next changes (doc:1962):** move the cycling wrap/row rule from
+  `Windows.cycleSelectedWindowIndex` into `SelectionResolver` with tests. Keep the caller's clamp until then: the
+  function reads `list[selectedIndex]`.
+- **Optional (doc:1120):** give `AxChildrenTraversal` its own file pair instead of living in the TabReadPolicy files.
+
+### Open behaviour questions
+- After Reset the app restarts without reopening Settings (`settingsWindowShownOnFirstLaunch` survives Reset); reopen
+  it if the owner wants that.
+- Dock previews pick the first instance when one app runs as two processes with two Dock icons.
+
+### Known gaps, left by decision
+- A minted tab switch delivered leave-first would show two tiles (every capture is join-first; repro: generator seed
+  139 shrunk; possible live fix in `TestScenarioSimulatorSpecs.md`).
+- A borrowed Space still counts as a group's screen claim (the obvious fix makes the ghost flicker; needs a redesign).
+- A corpse of an app that pushes titles is only probed by the 5-per-pass backstop.
+- The inactive-tab gate waves candidates through when the requester has no surface row.
+- The Debug Logs buffer grows without limit while the window is open (needs a size decision).
+- After a standalone tab read the reducer issues a WindowServer query nothing reads.
+- Generator seed 94 still fails (two tiles for a 3-tab window; `TestScenarioGenerator.knownFailingSeeds`).
+
+### Parked until the owner revisits
+- One simpler attention model (`src/window-tracking/Attention*`).
+- One AX scheduling model: two serial queues per app instead of `AXCallScheduler` lanes and caps.
+
+### Last: retire this file
+The owner considers the fork nearly feature complete and plans to delete this note once the tasks above are done.
+Before deleting it, move what must outlive it:
+- **"Working in this codebase"** (build/test commands and filters, snapshot mode, pbxproj scripts, the shell gotchas,
+  the Release compile check, the local signing setup) → `AGENTS.md` or a short `ai/README.md`.
+- **"The owner and how to work with them"**, the owner decisions not to re-propose, and the UI taste rules → the
+  Claude memory directory (one memory per fact; update `MEMORY.md`, and delete the `fork-handoff-doc` memory).
+- **Facts still true about the code** ("What the fork is", the Release optimizer workaround, the Settings probe
+  results, the Known gaps if not fixed) → the code comment or `*Specs.md` beside the code they describe, unless they
+  are already there.
+- **History** (Recent rounds, Cleanup round) → nothing; it is in `git log`.
+Then delete `docs/fork-handoff.md` and any reference to it (grep for `fork-handoff`).
+
+## Recent rounds
 
 **Adversarial review round (2026-12-05).** The owner asked for a skeptical whole-project review: what can
 be cut or simplified without hurting speed or correctness. Three Opus reviewers each read one area; every bug claim
@@ -44,19 +143,7 @@ revealing on the previous one, even when the throttle delays it (a reveal-early 
 was tested against the real captures first and fails `terminalForeignSpaceBackgroundTabs`, where five background
 tabs report a foreign Space and would show as five extra tiles. Considered and kept on the merits: the Mission
 Control background look (keeps a window-list read off main at summon and focus), the two small call schedulers, the
-adaptive repaint backoff, `WindowLifecycleState`, the Specs files that state real rules. Parked until the owner
-revisits: one simpler attention model (`src/window-tracking/Attention*`) and one AX scheduling model (two serial
-queues per app instead of `AXCallScheduler` lanes and caps).
-
-**Not verified on screen (saved for one owner check at the end; the owner prefers not to test until then):** the
-real keys; clicking a switcher tile and its window buttons (gray at rest, coloured on the selected or hovered tile);
-left- and right-click on the menubar icon open the menu; the Dock panel's clicks, buttons, fade-in and "+N more"
-label (every app had one window); sweeping quickly along the Dock shows no stale preview; hovering then clicking an
-icon doesn't bring the preview back; moving into the preview while an auto-hidden Dock hides; an app with windows
-on several Spaces under each "Windows from" choice; a hidden app; Mission Control open; About opened from the
-menubar then closed hides AltTab; the menubar's Screen Recording items when that permission is off; the Exceptions
-table with keyboard, + and −; ⌘, from About or Debug Logs; a playing video's tile opening on the current frame
-(and how often `show[reveal]` says `timeout`), and the same in a Dock preview.
+adaptive repaint backoff, `WindowLifecycleState`, the Specs files that state real rules.
 
 **Cleanup-review round, simple fixes (2026-12-05).** The owner had Claude act as an adversarial reviewer of the
 automated cleanup review in `~/.claude/plans/optimized-rolling-cloud-of-b05d8969-ad8d-4acd-b855-40d72f0e2980.md`
@@ -72,9 +159,7 @@ removed; dead code, parameters and defaults dropped; access narrowed; vacuous te
   `rawExistingWindowIds`; LoginItem no longer falls back to a literal `~/Library`; Carbon hotkey handlers stay
   installed once added (`removeHandlerIfNeeded` almost never fired).
 
-`testTitleReadThatChangesMembershipLeavesAFixedPoint` passes vacuously: made unconditional, its asserts fail
-because the fixture never moves 21 into 20's group, so its stale-mirror check has never run; it needs a fixture
-that really moves membership. Light/Dark switching was checked on screen by the owner and the titles follow.
+Light/Dark switching was checked on screen by the owner and the titles follow.
 
 **Cleanup-review round 2 (2026-12-06):** the review's architecture items, round 1's deferred items and its
 "Uncertain" section, planned in the same plan file (decisions D1-D9 approved as recommended). Fixes:
@@ -93,9 +178,6 @@ Swift 6.4.2's Release optimizer crashed (CopyPropagation ownership error) compil
 once file batching changed; `ExceptionMatcher.hidesWindow` is `@inline(never)` to avoid it. Debug builds and the
 unit tests never hit it, so run `bash ai/install.sh` (Release) after changes that move files.
 
-Skipped with reasons in the plan; `highlight(_:)` → one `refreshHighlight()` (doc:959/1869) needs an owner
-on-screen session, because any single redraw changes edge cases (a stale index, zero-frame tiles).
-
 **Checked on screen by the owner (round 2):** live title updates for an app activated before permissions were
 granted; Settings opens once after ⌘W and after minimizing; the Exceptions separators and the permissions window;
 icons after several size changes; ⌘H hides AltTab and picking Settings in the switcher brings it back. ⌘H is new:
@@ -109,13 +191,7 @@ nothing on screen and are gone (a click on blank page space doesn't end shortcut
 accepts that). The per-tile `_windowChangedKeyState`/`_layoutSubtreeWithOldSize:` no-ops were never called (logged
 during summon, cycle, hover and app switches) and are gone; `TilesDocumentView` stops both walks.
 
-**Open:** after Reset the app restarts without reopening Settings (`settingsWindowShownOnFirstLaunch` survives
-Reset); reopen it if the owner wants that. Dock previews pick the first instance when one app runs as two processes
-with two Dock icons.
-
-## Full-review fix round (2026-12-04/05)
-
-A full review (998 confirmed findings) was worked through in five phases: the two highs, the mediums, the owner's
+**Full-review fix round (2026-12-04/05).** A full review (998 confirmed findings) was worked through in five phases: the two highs, the mediums, the owner's
 decisions, the lows, then architecture/style/slop by folder. Every batch was built and tested, every risky batch got an
 independent Opus review, and the reviews' findings were fixed before the next batch (several real regressions were
 caught that way: an A→B→A tab-switch ghost, focus waiting behind a per-app cap, a 5s quit hang, an anchored AX sweep
@@ -129,39 +205,6 @@ JSON is kept; bundle-id exceptions match at a dot boundary; the 2020 login-item 
 overlay scroll bars (following the system squeezes its fixed-width pages by 17pt) and re-forces them; RTL titles take
 their natural direction; native ⌘⇥ is turned off only for global shortcuts; Cancel is the reset dialog's default;
 key repeat follows System Settings live; no change to the Mission Control read on dismissal.
-
-**On-screen checks for this round** (on top of the list above):
-- Shortcuts: launch with an ignore=.always app frontmost → AltTab's shortcut is dead there, alive after switching away;
-  Settings › General › Reset restarts cleanly and ⌘⇥ shows only AltTab; hold ⌥→⌘⌥ with Cancel=⎋ and Close window=⇧⎋
-  shows two alerts in turn (also from "Shortcuts in switcher"); recording ⌘⌥⎋ for Cancel shows an OK-only alert.
-- Switcher: Shift + mouse wheel scrolls vertically; clicking a tile focuses it; window-button tooltips show; Up/Down
-  from a middle tile lands toward the centre; App Name titles + windowless app → full-tile highlight; a Hebrew title
-  "מה חדש?" puts "?" at the left, next to the icon; a "WWWW" or emoji badge is fully visible; drop shadow appears when
-  a first capture lands; key repeat follows a System Settings change without relaunch.
-- Tabs and windows: Finder tabs A→B→A quickly → no second tile; tear a tab out and drop it at the parent's frame → it
-  leaves the group; stock Terminal second tab, then move a separate same-frame Terminal window to another desktop → it
-  keeps its own tile; Finder Cmd+T bursts → one tile per window; restore from the Dock a minimized window AltTab wasn't
-  tracking → no minimized indicator; a window opened over a fullscreen app shows up.
-- Fullscreen exceptions: Remote Desktop fullscreen with the default exception, swipe back → Cmd-Tab goes to the
-  remote; two displays, RDP fullscreen on one, click its windowed window on the other → AltTab works there.
-- Resilience: `killall Dock` while busy → Mission Control detection, Dock previews and badges still work; lock >60s,
-  unlock → windows listed and switching immediate; close repeatedly on a beach-balling app, switch away → instant.
-- Settings: Exceptions summaries ("Hide: When no open window", "Ignore shortcuts: When fullscreen"), Bundle ID field
-  (clear → beep + revert; another entry's id → that entry selected), `com.apple` shows the generic icon, a stored
-  entry with `"hide":"9"` keeps the others and `defaults read` still shows the original JSON; the Exceptions divider
-  spans the card; Appearance spacing matches General; Reset dialog: Cancel is default, Return and Escape cancel;
-  change Show scroll bars to Always with Settings open → thin bars and layout kept; permission cards centred, the
-  window resizes downward, Grant after Skip shows "Grant permission" at once.
-- Debug logs: an other-Space window of a long-running app beyond AX id ~10k is acquired on attempt 2; on macOS 26+,
-  `frameStatus:` lines from fullscreen windows on an inactive Space show whether a capture status filter would be safe.
-
-**Known gaps, left by decision:** a minted tab switch delivered leave-first would show two tiles (every capture is
-join-first; repro: generator seed 139 shrunk; possible live fix in `TestScenarioSimulatorSpecs.md`); a borrowed Space
-still counts as a group's screen claim (the obvious fix makes the ghost flicker; needs a redesign); a corpse of an app
-that pushes titles is only probed by the 5-per-pass backstop; the inactive-tab gate waves candidates through when the
-requester has no surface row; the Debug Logs buffer grows without limit while the window is open (needs a size
-decision); after a standalone tab read the reducer issues a WindowServer query nothing reads; generator seed 94 still
-fails (two tiles for a 3-tab window; `TestScenarioGenerator.knownFailingSeeds`).
 
 ## The owner and how to work with them
 
