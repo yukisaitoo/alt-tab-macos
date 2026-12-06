@@ -44,7 +44,6 @@ callers pass closures that carry values, and running the one that scheduled the 
 second value and drop its last, leaving a window with a stale title.
 
 - The tail counts as a run: the next call inside the window after it schedules a new tail.
-- A tail with no work pending runs nothing and leaves the window alone.
 - A leading-edge run empties the slot and retires the queued tail, so a tail its queue ran late cannot land
   older work over newer, nor run newer work before its own tail is due.
 - A reset makes the next offer a leading edge again and retires the tail queued for the abandoned window.

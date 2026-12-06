@@ -127,13 +127,6 @@ extension String {
     }
 }
 
-/// Whether AltTab's non-switcher windows may take key focus. They are only ever flipped together,
-/// while the switcher's panel is ordered out: a window taking key focus there would steal it from the
-/// app the user is switching to (`App.hideTilesPanelWithoutChangingKeyWindow`).
-enum SecondaryWindows {
-    static var canBecomeKey = true
-}
-
 extension NSPanel {
     /// The chrome AltTab's two floating panels (the switcher and the per-app window panel) share.
     /// `.canJoinAllSpaces` matters because triggering AltTab before or during a Space transition

@@ -61,8 +61,9 @@ because the screenshot API fails when their Space is inactive.
 ## Summon
 
 - A burst is enqueued in the caller's order with the on-screen tiles first (`CaptureOrder`). The switcher passes
-  its tile order, so the window the user was just in is captured first, unless ScreenCaptureKit doesn't know it
-  yet (a new window waits for discovery behind the known ones) or its per-window 200ms throttle defers it.
+  the selected window (the one the user is on) first, then the rest in tile order, so that window is captured
+  first, unless ScreenCaptureKit doesn't know it yet (a new window waits for discovery behind the known ones) or
+  its per-window 200ms throttle defers it.
 - The switcher is ordered front and key at the press but stays invisible until that window's capture lands, at
   most 100ms, so keys pressed meanwhile reach it. A window that kept changing while
   the switcher was closed (a playing video) would otherwise open on the frame from the last summon and then

@@ -45,7 +45,7 @@ struct QueryIssueOrder: Equatable {
     func accepts(_ sequence: UInt64) -> Bool { sequence == latest }
 }
 
-/// What entitles a call to move the window order. See `WindowEventReducer.applyFocusAndBump` and
+/// What entitles a call to move the focus order. See `WindowEventReducer.applyFocusAndBump` and
 /// `AttentionOrderSpecs.md`.
 enum AttentionWriteSource: Equatable {
     /// the attention reducer committed a decision — the only source that may claim the user moved

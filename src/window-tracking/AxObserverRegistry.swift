@@ -1,5 +1,4 @@
 import Cocoa
-import ApplicationServices
 
 /// **One `AXObserver` per live process generation, and nothing per window.**
 ///
@@ -14,7 +13,7 @@ import ApplicationServices
 /// surfaces. An AX failure must not remove a window, block another process, or delay the first frame.
 ///
 /// Focus answers go to `AttentionEngine.axSemanticFocus`; see `AttentionOrderSpecs.md` for how they reach the
-/// window order.
+/// focus order.
 ///
 /// Threading: `observers` and `health` belong to `BackgroundWork.axSemanticsThread` and are only touched
 /// there. Callbacks arrive on that thread and hand any IPC to `AXCallScheduler`, so a wedged app stalls its
@@ -28,9 +27,9 @@ class AxObserverRegistry {
     /// AX thread, but the decision "may this window's title read be skipped" is taken on main, on the event
     /// path, so the one bit main needs is mirrored here. An app missing from it is simply read the old way,
     /// which is why losing an entry can never lose a title.
-    private static let titleCapablePids = ConcurrentMap<pid_t, Bool>()
+    private static let titleCapablePids = Locked<[pid_t: Bool]>([:])
 
-    private static let destroyCorrelations = ConcurrentMap<pid_t, AxDestroyCorrelation>()
+    private static let destroyCorrelations = Locked<[pid_t: AxDestroyCorrelation]>([:])
 
     /// **The join `AXUIElementDestroyed` needs.** Its element is dead by callback time, so it cannot be asked
     /// its wid — but `CFEqual` recognises it against the element AltTab cached for the window when it was
@@ -38,7 +37,7 @@ class AxObserverRegistry {
     /// because the callback arrives on the AX thread.
     /// An entry going missing costs only the signal: an unmatched destroy is dropped, and removal falls back
     /// to the WindowServer's order-out.
-    private static let trackedElements = ConcurrentMap<pid_t, [CGWindowID: AXUIElement]>()
+    private static let trackedElements = Locked<[pid_t: [CGWindowID: AXUIElement]]>([:])
 
     /// Whether this app pushes its title changes, so a title-only AX read for one of its windows is work
     /// the notification has already done (`Applications.refreshWindowTitleAndTabs`).
@@ -90,7 +89,7 @@ class AxObserverRegistry {
     ///
     /// Bounded and FIFO, so a page that re-creates its nodes cannot grow it without limit: it keeps the 32 most
     /// recently learned descendants, and an evicted one is learned again with one read.
-    private static let nonWindowElements = ConcurrentMap<pid_t, [AXUIElement]>()
+    private static let nonWindowElements = Locked<[pid_t: [AXUIElement]]>([:])
     private static let nonWindowElementsCapacity = 32
 
     private static func isKnownNonWindow(_ element: AXUIElement, pid: pid_t) -> Bool {

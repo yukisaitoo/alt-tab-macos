@@ -6,18 +6,18 @@
 window list changes (a window opens/closes, an app steals focus, a filter drops a window), the
 switcher calls `SelectionResolver.decide(_:)` with a snapshot of the current state and gets back a
 `SelectionDecision` enum; the wrapper (`Windows`) turns that into highlight redraws, scroll-to-visible,
-target bookkeeping, and the preview. Pure data in, `Equatable` decision out — no globals, no AppKit.
+and target bookkeeping. Pure data in, `Equatable` decision out — no globals, no AppKit.
 
 ### The core idea: a stable "target"
 
 Once the user moves the highlight, the selected window's id is remembered as the **target**. On every
-refresh the resolver tries to keep the highlight on that same window even as the list reorders — this is
-#5665: a background app finishing its launch must not yank the highlight away mid-pick.
+refresh the resolver tries to keep the highlight on that same window even as the list reorders: a background
+app finishing its launch must not yank the highlight away mid-pick.
 
 ### Actions before a deferred repaint
 
-`Windows.selectedWindow()` resolves the selected identity before focusing, closing, minimizing, hiding,
-quitting, or displaying Preview. Its cached index is a fast path only while it still names that identity.
+`Windows.selectedWindow()` resolves the selected identity before focusing, closing, minimizing, hiding, or
+toggling fullscreen. Its cached index is a fast path only while it still names that identity.
 Removing a preceding window, inserting a window, or reordering the list cannot redirect an action to a
 neighbor while the repaint is pending. A missing or no-longer-visible target yields no action. The next
 selection refresh chooses a visible replacement and updates the target even when its index is unchanged.
@@ -28,7 +28,7 @@ selection refresh chooses a visible replacement and updates the target even when
 2. **No target yet, or the user has not moved the selection** (`selectedTarget == nil` or
    `!userPickedSelection`) → "from scratch" initial pick.
 3. **Target still present** → follow it to its new index (`selectAt`).
-4. **Target gone after a shortcut action** (close, minimize, hide, quit, fullscreen) → the heir recorded at the
+4. **Target gone after a shortcut action** (close, minimize, hide app, fullscreen) → the heir recorded at the
    press: after closing a native tab, a sibling tab that was hidden (the same window, now drawn by another
    tab); then the next drawn window, then the previous ones. Closing the frontmost window `[A1, A2, B]` makes
    the app focus A2, before or after the removal lands; following ids ends on B if the focus arrives first

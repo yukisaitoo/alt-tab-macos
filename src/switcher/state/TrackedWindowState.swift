@@ -5,9 +5,11 @@ import Foundation
 ///
 /// **The synthetic-fact rule lives here.** Facts the adapter writes that aren't raw OS reports — the hold
 /// (`held`), a borrowed Space (`spaceIsBorrowed`), the mirrored fullscreen flag (`isFullscreenMirrored`) —
-/// are first-class fields, and `TrackedWindowState.tabWindow` is THE projection to the kernels' `TabWindow`,
-/// masking or forwarding each, so no kernel can read a synthetic fact as OS evidence. "The" is literal: the
-/// live `TabGroups` re-pick goes through it too, and a second copy would drift.
+/// are first-class fields, so no kernel can read a synthetic fact as OS evidence. `genuineIsFullscreen` masks the
+/// mirrored copy for the projections that must see only OS evidence (`tabWindow` and `Windows.describedSurfaces`);
+/// `storedWindowState` keeps the mirrored value, so the filters treat a fullscreen window's background tabs as
+/// fullscreen. `TrackedWindowState.tabWindow` is the only projection to the tab kernels' `TabWindow`, forwarding
+/// the hold and the borrow: the live `TabGroups` re-pick goes through it too, and a second copy would drift.
 struct TrackedWindow: Equatable {
     /// stable identity: "wid-N" for tracked windows, "pid-N" for an app's
     /// windowless placeholder (placeholders hold MRU slots, so they must exist here for the shifts to match)
@@ -24,7 +26,7 @@ struct TrackedWindow: Equatable {
     /// borrow onto a representative that just backgrounded) rather than reported by CGS/WindowServer. A
     /// borrowed Space is OUR annotation, not evidence: rules that read "holds a Space" as "genuinely
     /// on-screen" must see this flag, or the annotation defeats them (see `TabGroupResolver`'s annotated-Space
-    /// rule). Cleared whenever genuine Space evidence arrives (a CGS map hit, a 1325/1326 delta).
+    /// rule). Cleared whenever genuine Space evidence arrives (a CGS map hit, a 1325 delta).
     ///
     /// Leaving the group does NOT clear it, and does not strip the Space either: stripping writes a fact
     /// nobody told us — "CGS places this window nowhere" — which is precisely the strong phantom signal, so an
@@ -42,6 +44,8 @@ struct TrackedWindow: Equatable {
     /// (`testFullscreenMirroredTabsAreNeverClaimedAcrossFrames`). Cleared whenever the WindowServer
     /// reports the flag genuinely.
     var isFullscreenMirrored = false
+    /// Fullscreen as the OS reported it, with the mirrored copy masked: what tab grouping and admission read.
+    var genuineIsFullscreen: Bool { isFullscreen && !isFullscreenMirrored }
     var isMinimized = false
     var isWindowlessApp = false
     /// the latched CGS phantom verdict; the user-facing value is the derived `isPhantom(app:held:groups:spaceIdsOf:)`
@@ -122,7 +126,7 @@ struct TrackedWindow: Equatable {
         lifecycle == .axElementEnded && !isOrderedIn && !appHidden
     }
 
-    /// The STORED kernel record: `isPhantom` carries the CGS latch and `isTabbed` the dead stored value,
+    /// The STORED kernel record: `isPhantom` carries the CGS latch and `isTabbed` is always false,
     /// because both live facts are derived by whoever holds the tab registry — `TrackedWindowState` for the
     /// reducer, the live `Window` for the shell. Feed this to `syncVerdict`; the derived record is
     /// `TrackedWindowState.windowState(_:)` on one side and `Window.state` on the other.
@@ -598,9 +602,8 @@ struct TrackedWindowState: Equatable {
 
     // MARK: kernel projections
 
-    /// The `TabWindow` snapshot the tab kernels see — the ONE synthetic-fact chokepoint, for the reducer and
-    /// the live `TabGroups` alike: mirrored fullscreen is masked (kernels see GENUINE fullscreen only), the
-    /// hold and the borrow are forwarded as the first-class flags they are.
+    /// The `TabWindow` snapshot the tab kernels see, for the reducer and the live `TabGroups` alike:
+    /// fullscreen arrives as `genuineIsFullscreen`, the hold and the borrow as the first-class flags they are.
     func tabWindow(_ w: TrackedWindow) -> TabWindow {
         tabWindow(w, in: groups)
     }
@@ -611,7 +614,7 @@ struct TrackedWindowState: Equatable {
         let wid = w.wid ?? 0
         return TabWindow(pid: w.pid, wid: wid, size: w.size, position: w.position,
             spaceIds: w.spaceIds, title: w.title, isTabbed: table.isTabbed(wid),
-            isFullscreen: w.isFullscreen && !w.isFullscreenMirrored,
+            isFullscreen: w.genuineIsFullscreen,
             isMinimized: w.isMinimized, tabbedSiblingWids: table.siblingWids(of: wid),
             isHeld: held.contains(wid),
             spaceIsBorrowed: w.spaceIsBorrowed,
@@ -821,20 +824,20 @@ struct TrackedWindowState: Equatable {
     // MARK: Space-membership deltas
 
     /// Apply one 1325/1326 delta: mutate `spaceIds` directly
-    /// from the payload — no CGS re-query — and re-derive `spaceIndexes`/`isOnAllSpaces`. A delta is genuine
-    /// CGS evidence, so the borrow marker clears; a latch taken while the window was briefly Space-less is
-    /// dropped once membership recovers. Returns whether the membership or its provenance changed (a borrowed
-    /// Space replaced by the same Space reported genuinely counts, since the kernels read the marker), and
-    /// whether a real window just un-phantomed (its app's stale windowless placeholder must be dropped — an
-    /// effect).
+    /// from the payload — no CGS re-query — and re-derive `spaceIndexes`/`isOnAllSpaces`. A 1325 is genuine
+    /// CGS evidence, so it replaces a borrowed membership and clears the marker; a 1326 on a borrowed window is
+    /// a no-op, because the lent Space was never in its genuine membership. A latch taken while the window was
+    /// briefly Space-less is dropped once membership recovers. Returns whether the membership or its provenance
+    /// changed (a borrowed Space replaced by the same Space reported genuinely counts, since the kernels read the
+    /// marker), and whether a real window just un-phantomed (its app's stale windowless placeholder must be
+    /// dropped — an effect).
     mutating func applySpaceMembershipDelta(_ wid: CGWindowID, spaceId: UInt64, added: Bool)
         -> (changed: Bool, unphantomedRealWindow: Bool) {
         guard let i = windowIndex(wid) else { return (false, false) }
         let wasEmpty = windows[i].spaceIds.isEmpty
         let wasPhantom = isPhantom(windows[i])
-        // A BORROWED membership is our own annotation, not CGS evidence, so an incoming delta must not be
-        // UNIONED with it — that would launder the guess into fact. It replaces it: the event says where the
-        // window actually is.
+        // The event replaces a borrowed membership, never merges with it. See TabGroupResolverSpecs.md
+        // § "A borrowed membership is never merged with an event".
         var ids = windows[i].spaceIsBorrowed ? [] : windows[i].spaceIds
         if added {
             guard !ids.contains(spaceId) else { return (false, false) }

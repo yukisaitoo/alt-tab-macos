@@ -32,8 +32,8 @@ app had already said. There is one engine, no mode and no runtime switch: an 808
 exactly as they found them, with one exception. An 815 on a wid we do not track yet, while its app is frontmost,
 is remembered as a circumstantial promotion, and once discovery confirms the window is that app's it is placed
 at its order-in time, never ahead of later attention (a discovery-gap repair: a window re-shown under the same
-wid, #5785; see "A promotion held over the discovery gap"). A wake or Mission Control re-showing every window
-at once (#5936) and an app raising all of its windows (#5974) are bursts of those events, so they need no rule
+wid; see "A promotion held over the discovery gap"). A wake or Mission Control re-showing every window
+at once and an app raising all of its windows are bursts of those events, so they need no rule
 of their own.
 
 A committed attention decision moves the order and asks for immediate selection reconciliation and painting:
@@ -41,7 +41,7 @@ a modifier release can arrive before a trailing repaint, and must not commit the
 decision naming a window nobody tracks is dropped, never fabricated into one. Structural repairs are not
 claims about the user, so they are never gated, and they keep the coalesced repaint path.
 
-## The removal repair (#5346)
+## The removal repair
 
 **macOS never moves focus to another app because a window closed.** When the removed window held slot 0, the
 front goes to the frontmost app's own next window, not to the global runner-up. The reporter's REAPER window
@@ -55,7 +55,7 @@ already-frontmost app emits nothing at all.
 - Minimizing slot 0 is the same structural vacancy as removing it; a background app's minimize does not
   trigger the repair.
 
-## Windowless app continuity (#6154)
+## Windowless app continuity
 
 With `Show apps with no open window: Show`, the running-app entry keeps the most recent position of the
 windows it replaces. This transfers the existing focus time, never the time the close was processed, so a

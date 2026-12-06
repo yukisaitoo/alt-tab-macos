@@ -12,6 +12,7 @@ class PreferencesEvents {
         guard !initialized else { return }
         initialized = true
         ControlsTab.initializePreferencesDependentState()
+        // Delayed to keep its plist write under ~/Library/LaunchAgents off the launch path.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             LoginItem.applyCurrentPreference()
         }
@@ -19,11 +20,7 @@ class PreferencesEvents {
 
     static func preferenceChanged(_ key: String) {
         if !initialized {
-            if key == "startAtLogin" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    LoginItem.applyCurrentPreference()
-                }
-            }
+            if key == "startAtLogin" { LoginItem.applyCurrentPreference() }
             return
         }
         ControlsTab.preferenceChanged(key)

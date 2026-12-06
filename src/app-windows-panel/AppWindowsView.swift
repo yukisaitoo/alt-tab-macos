@@ -3,7 +3,7 @@ import Cocoa
 /// The per-app window panel's content: one tile per window that fits, placed by `TileGridLayout`, then a "+N more"
 /// label for the rest. Each tile names the app the way a switcher tile does, so there is no header.
 final class AppWindowsView: NSView {
-    private let effectView = makeEffectView()
+    private let effectView = makeEffectView(material: .popover)
     private let content = FlippedView(frame: .zero)
     private var tiles = [AppWindowTile]()
     private let overflowLabel = makeOverflowLabel()
@@ -12,8 +12,6 @@ final class AppWindowsView: NSView {
     init() {
         super.init(frame: .zero)
         effectView.updateAppearance(cornerRadius: AppWindowsPanelLayout.cornerRadius)
-        // below macOS 26, where this is an `NSVisualEffectView`: `updateAppearance` applies the switcher's material
-        (effectView as? NSVisualEffectView)?.material = .popover
         addSubview(effectView)
         effectView.hostView.addSubview(content)
         content.addSubview(overflowLabel)

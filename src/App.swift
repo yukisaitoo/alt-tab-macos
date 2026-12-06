@@ -98,8 +98,8 @@ class App: ExceptionGuardApplication {
         MainMenu.toggle(true)
     }
 
-    /// Ordering the panel out makes AppKit make another of AltTab's windows key; `SettingsWindow`,
-    /// `PermissionsWindow` and `DebugLogsWindow` refuse key meanwhile.
+    /// Ordering the panel out makes AppKit make another of AltTab's windows key; the `SecondaryWindows` refuse
+    /// key meanwhile.
     static func hideTilesPanelWithoutChangingKeyWindow() {
         SecondaryWindows.canBecomeKey = false
         TilesPanel.shared.orderOut(nil)
@@ -125,11 +125,12 @@ class App: ExceptionGuardApplication {
         }
         if SettingsWindow.shared == nil { _ = SettingsWindow() }
         showSecondaryWindow(SettingsWindow.shared!)
-        if SettingsWindow.shared!.isVisible != true {
-            let window = SettingsWindow()
-            showSecondaryWindow(window)
-            window.orderFrontRegardless()
-        }
+    }
+
+    /// ⌘H. AppKit disables the standard `hide:` menu item for an accessory (`LSUIElement`) app, so that item's key
+    /// equivalent never fires; calling `hide` directly still hides it.
+    @objc static func hideApp() {
+        App.shared.hide(nil)
     }
 
     @objc static func showAboutWindow() {
@@ -141,6 +142,9 @@ class App: ExceptionGuardApplication {
     static func showSecondaryWindow(_ window: NSWindow) {
         DismissalInput.cancel()
         NSScreen.updatePreferred()
+        // A hidden app's windows stay off screen through `makeKeyAndOrderFront` (`SettingsWindow.close()` hides AltTab).
+        if App.shared.isHidden { App.shared.unhide(nil) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
         App.shared.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // ObjCExceptionCatcher guards a corrupt persisted frame (non-finite / out of Int32 bounds):
@@ -155,17 +159,9 @@ class App: ExceptionGuardApplication {
         }
     }
 
-    /// `showSettingsWindow()` relies on a saved autosave frame to position the window. On first
-    /// launch there's no saved frame, and `showSecondaryWindow`'s fallback centering doesn't always
-    /// stick (the window has been observed at the lower-left corner). Force a center pass after
-    /// showing so the user sees the window in the middle of the screen.
     private static func showSettingsWindowOnFirstLaunchIfNeeded() {
         guard !Preferences.settingsWindowShownOnFirstLaunch else { return }
         showSettingsWindow()
-        if let window = SettingsWindow.shared {
-            NSScreen.preferred.repositionPanel(window)
-            window.center()
-        }
         Preferences.markSettingsWindowShownOnFirstLaunch()
     }
 
@@ -384,6 +380,9 @@ class App: ExceptionGuardApplication {
         didContinueAppLaunch = true
         Logger.info { "System permissions are granted; continuing launch" }
         BackgroundWork.start()
+        // The WindowServer tap runs before the permission gate, so the apps it created by now have no AX observer:
+        // `AxObserverRegistry` drops work until `start()` makes its thread. A second registration is refused.
+        Applications.list.forEach { AxObserverRegistry.shared.processStarted($0.pid) }
         NSScreen.updatePreferred()
         Appearance.update()
         TilesPanel.updateMaxPossibleThumbnailSize()
@@ -510,4 +509,11 @@ extension App: NSApplicationDelegate {
         makeSureAllCapturesAreFinished()
         return .terminateNow
     }
+}
+
+/// Whether `SettingsWindow`, `PermissionsWindow` and `DebugLogsWindow` may take key focus. Only flipped while the
+/// switcher's panel is ordered out (`App.hideTilesPanelWithoutChangingKeyWindow`): one of them taking key focus
+/// there would steal it from the app the user is switching to.
+enum SecondaryWindows {
+    static var canBecomeKey = true
 }

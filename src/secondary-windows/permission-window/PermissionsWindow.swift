@@ -8,8 +8,9 @@ import Cocoa
 /// close box for "I'll deal with this later". Losing the titlebar means losing the drag handle too, hence
 /// `isMovableByWindowBackground`.
 class PermissionsWindow: NSWindow {
-    static let contentWidth = CGFloat(440)
-    static let contentInset = CGFloat(22)
+    private static let contentWidth = CGFloat(440)
+    private static let contentInset = CGFloat(22)
+    private static let cardWidth = contentWidth - 2 * contentInset
     static var shared: PermissionsWindow!
     override var canBecomeKey: Bool { SecondaryWindows.canBecomeKey }
 
@@ -79,8 +80,6 @@ class PermissionsWindow: NSWindow {
             bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            accessibilityView.widthAnchor.constraint(equalTo: content.widthAnchor),
-            screenRecordingView.widthAnchor.constraint(equalTo: content.widthAnchor),
         ])
         contentView = root
     }
@@ -106,7 +105,8 @@ class PermissionsWindow: NSWindow {
         accessibilityView = PermissionView(
             1,
             Self.accessibilityPermissionName(),
-            NSLocalizedString("AltTab requires this permission to focus windows for you.", comment: "Permissions window"))
+            NSLocalizedString("AltTab requires this permission to focus windows for you.", comment: "Permissions window"),
+            width: Self.cardWidth)
         return accessibilityView
     }
 
@@ -125,6 +125,7 @@ class PermissionsWindow: NSWindow {
             2,
             NSLocalizedString("Screen Recording", comment: ""),
             NSLocalizedString("AltTab requires this permission to show you pictures of each window.", comment: "Permissions window"),
+            width: Self.cardWidth,
             onGrantAfterSkip: { Self.grantScreenRecording() })
         return screenRecordingView
     }
@@ -135,11 +136,7 @@ class PermissionsWindow: NSWindow {
         }
         primaryButton.keyEquivalent = "\r"
         waiveView = makeWaiveView()
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
-        return PermissionsBottomBar(views: [spacer, waiveView, primaryButton])
+        return PermissionsBottomBar(views: [waiveView, primaryButton])
     }
 
     /// "Continue without thumbnails", with what it costs written underneath. Styled as a link, not a bordered
@@ -230,12 +227,16 @@ extension PermissionsWindow: NSWindowDelegate {
 }
 
 /// The bar holding the window's action: a hairline above it and a recessed fill, so it reads as window
-/// chrome rather than as part of the steps. Its first view is a spacer that is the gap before the others.
+/// chrome rather than as part of the steps. Its views sit at the trailing edge, after a spacer.
 private class PermissionsBottomBar: NSView {
     private let stack: NSStackView
 
     init(views: [NSView]) {
-        stack = NSStackView(views: views)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+        stack = NSStackView(views: [spacer] + views)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -243,7 +244,7 @@ private class PermissionsBottomBar: NSView {
         stack.alignment = .centerY
         stack.spacing = 16
         // no gap after the spacer, or the bar exceeds the window width
-        stack.setCustomSpacing(0, after: views[0])
+        stack.setCustomSpacing(0, after: spacer)
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),

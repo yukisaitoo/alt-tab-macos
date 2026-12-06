@@ -853,9 +853,9 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testCoherentGroupThatLostItsVisibleRecoversViaTheFocusedMember() {
-        // Modelled on `finderFocusedWindowWronglyTabbed`: every member tabbed, but they AGREE on their link —
-        // so this is not stale, it's a group whose visible got wrongly tabbed. It must recover, and the
-        // FOCUSED member is its active tab by definition. Treating "all tabbed" as stale stranded it hidden.
+        // Live 2026-07-15, Finder: the most recently focused window read tabbed and hidden. Every member is
+        // tabbed, but they AGREE on their link — so this is not stale, it's a group whose visible got wrongly
+        // tabbed. It must recover, and the FOCUSED member is its active tab by definition. Treating "all tabbed" as stale stranded it hidden.
         let focused = tw(wid: 74626, spaceIds: [3628], isTabbed: true, tabbedSiblingWids: [74626, 74820], lastFocusOrder: 0)
         let other = tw(wid: 74820, spaceIds: [3628], isTabbed: true, tabbedSiblingWids: [74626, 74820], lastFocusOrder: 3)
         XCTAssertEqual(TabGroupResolver.groupRepresentative([other, focused]), 74626,

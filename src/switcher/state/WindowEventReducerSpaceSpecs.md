@@ -113,3 +113,10 @@ membership is already known keeps it: live Space events are newer than the disco
 An app can create a window at 0x0 and size it a millisecond later. The resize then reaches AltTab while the
 window is still untracked, and nothing re-reads the frame afterwards, so a landing with a zero-size frame
 queries the WindowServer for that window (macOS 26, 2026-10-05). A landing with a real frame adds no query.
+
+## A member that left a fullscreen group lends the group nothing
+
+A tab dragged out of a fullscreen window onto its own fullscreen Space keeps the group's membership until the
+reconcile pass unlinks it. A representative still waiting for its own capture borrows a sibling's thumbnail,
+and only from the members left after that unlink: the departed tab is a separate window by then, and its pixels
+on the group's tile would show the wrong window.

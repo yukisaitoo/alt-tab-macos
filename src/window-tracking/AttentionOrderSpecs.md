@@ -1,11 +1,13 @@
-# What may move the window order — Specs
+# What may move the focus order — Specs
 
 One engine decides which window the user is looking at: `AttentionModel`, fed by `AttentionDriver`, driven by
 `AttentionEngine`.
 
-The order is where the rule is enforced, but it binds every statement AltTab makes about where the user is:
-the drawn list, which tile is preselected, what a tile says. Reading it as "the stored order only" is what
-lets AltTab's own request back in through some other surface.
+The focus order ranks windows by when the user last used them. It is where the rule is enforced, but it binds
+every statement AltTab makes about where the user is: which tile is preselected, which tab a group draws, the
+order of the per-app window panel, what a tile says. Reading it as "the stored order only" is what lets AltTab's
+own request back in through some other surface. It does not decide the order tiles are drawn in, which is by
+Space or by name (`WindowOrderResolverSpecs.md`).
 
 ## The whole system, in one place
 
@@ -72,7 +74,8 @@ those mechanisms, but cannot by itself create or dissolve that group.
 ## Where the decision lands
 
 Inside the same dispatch that produced it (`TrackedWindowStateBridge.dispatch`). A decision deferred to the
-next runloop turn would let the switcher draw one frame with the old order first.
+next runloop turn would let the switcher draw one frame from the old focus order first: a stale preselected
+tile or group tab.
 
 A decision naming an already-represented window checks its cached process owner before committing; this is
 an in-memory comparison, not IPC. One that beat discovery waits for the matching WindowServer row, process
@@ -87,7 +90,7 @@ The engine cannot invent an attention edge it never observed. When an app activa
 accessibility never answers, the order does not move: the last confirmed window keeps the front. That is a
 worse-looking but safer answer than guessing from z-order, and it is the central discipline of the design.
 
-A window that never took keys has no attention record at all, so it sorts behind every window with confirmed
+A window that never took keys has no attention record at all, so it ranks behind every window with confirmed
 focus history.
 
 The type-13 channel makes a cross-app click trackable even when the target app is wedged, including when the

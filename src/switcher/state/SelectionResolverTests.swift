@@ -85,25 +85,10 @@ final class SelectionResolverTests: XCTestCase {
                        "an untouched default must re-derive, not follow the window it happened to land on")
     }
 
-    /// A7. The same target, but the USER chose it — now it is a commitment and must be followed (#5665).
+    /// A7. The same target, but the USER chose it — now it is a commitment and must be followed.
     func testUserPickedTargetIsFollowedNotRederived() {
         let settled = [w("current"), w("prev"), w("other")]
         let i = inputs(list: settled, selectedIndex: 2, selectedTarget: "other", userPickedSelection: true)
-        XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
-    }
-
-    /// `performUserSelection` marks the pick as committed before its body moves the selection, so the next
-    /// decision follows the target instead of re-deriving the default.
-    func testPerformUserSelectionMarksThePickAsCommitted() {
-        let session = SwitcherSession()
-        session.performUserSelection {
-            XCTAssertTrue(session.userPickedSelection)
-            session.selectedIndex = 2
-            session.selectedTarget = "other"
-        }
-        let settled = [w("current"), w("prev"), w("other")]
-        let i = inputs(list: settled, selectedIndex: session.selectedIndex,
-            selectedTarget: session.selectedTarget, userPickedSelection: session.userPickedSelection)
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
     }
 
@@ -116,7 +101,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .resetThenSelect(3))
     }
 
-    // MARK: - B. Preserve target across reorders — the #5665 regression cluster
+    // MARK: - B. Preserve target across reorders while a background app finishes launching
 
     /// B1. Trivial preservation — target's still at its index after a benign refresh.
     func testPreserveTargetSameIndex() {
@@ -125,7 +110,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
-    /// B2. #5665 regression — user picked "b" at slot 1, then Photoshop ("p") finished launching
+    /// B2. The user picked "b" at slot 1, then Photoshop ("p") finished launching
     /// and stole focus. List reorders so p=0, a=1, b=2. The user's selection must follow "b" to
     /// slot 2, a higher index. Re-picking from scratch would jump the highlight.
     func testPreserveTargetMovedToHigherIndexAfterPhotoshopLaunch() {
@@ -136,7 +121,7 @@ final class SelectionResolverTests: XCTestCase {
         ]
         let i = inputs(list: listAfterReorder, selectedIndex: 1, selectedTarget: "b")
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2),
-                       "regression for #5665 — the user picked 'b'; the highlight must follow 'b' " +
+                       "the user picked 'b'; the highlight must follow 'b' " +
                        "to its new slot, not jump back to a 'previous app' re-pick.")
     }
 
@@ -147,7 +132,7 @@ final class SelectionResolverTests: XCTestCase {
                     w("target", focusOrder: 2), w("c", focusOrder: 3)]
         let i = inputs(list: list, selectedIndex: 4, selectedTarget: "target")
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2),
-                       "regression for #5665 — target moved to a different slot; highlight must follow.")
+                       "target moved to a different slot; highlight must follow.")
     }
 
     /// B5. New window appears at the END of the list — target slot is unchanged.
@@ -279,7 +264,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(2))
     }
 
-    /// C7b. With tabs shown as separate windows, a sibling is an ordinary tile: the next window inherits.
+    /// C7b. A sibling already drawn is an ordinary tile: the next window inherits.
     func testActionHeirIgnoresTabSiblingsThatWereAlreadyDrawn() {
         let before = [w("X"), w("T1"), w("Y"), w("T2")]
         var i = inputs(list: [w("X"), w("Y"), w("T2")], selectedIndex: 1, selectedTarget: "T1")
@@ -287,7 +272,7 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertEqual(SelectionResolver.decide(i), .selectAt(1))
     }
 
-    /// C8. Quitting an app takes its other windows too; the heir is the first neighbor still drawn.
+    /// C8. Hiding an app takes its other windows too; the heir is the first neighbor still drawn.
     func testActionHeirSkipsNeighborsThatLeftToo() {
         var i = inputs(list: [w("X"), w("A2", visible: false), w("B")], selectedIndex: 1, selectedTarget: "A1")
         i.removalFallback = SelectionResolver.removalFallback([w("X"), w("A1"), w("A2"), w("B")], target: "A1", tabSiblings: [])

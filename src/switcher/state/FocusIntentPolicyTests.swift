@@ -215,7 +215,7 @@ final class FocusIntentPolicyTests: XCTestCase {
         XCTAssertFalse(policy.answeredTooEarly(pid: safari, wid: 1, attempt: 0, now: 0.01))
     }
 
-    /// #6055: a switch that did not take keeps naming the window that kept focus, and that is the truth.
+    /// A switch that did not take keeps naming the window that kept focus, and that is the truth.
     func testAnAnswerThatPersistsThroughTheRereadsIsBelieved() {
         var policy = FocusIntentPolicy()
         _ = policy.request(wid: 1, pid: safari, now: 0)

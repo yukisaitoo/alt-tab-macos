@@ -189,7 +189,7 @@ class Preferences {
 /// switcher reads dozens of preferences per show, so what reaches `UserDefaults` from here is what this
 /// class failed to absorb.
 class CachedUserDefaults {
-    private static let cache = ConcurrentMap<String, Any>()
+    private static let cache = Locked<[String: Any]>([:])
     /// Bumped by every `removeFromCache`, only under `cache`'s lock. A miss stores what it read only if nothing was
     /// invalidated since its lookup: an off-main reader (`SystemPermissions.detect` reads
     /// `screenRecordingPermissionSkipped`) racing a main-thread write would otherwise cache the old value until the

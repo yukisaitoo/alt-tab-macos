@@ -13,9 +13,9 @@ enum RefreshCausedBy {
 @available(macOS 26.0, *)
 class WindowCaptureScreenshots {
     // SCShareableContent.getExcludingDesktopWindows is expensive for the OS; we cache as much as possible.
-    // Wrapped in ConcurrentArray because reads and writes happen from different operations on
+    // Locked because reads and writes happen from different operations on
     // BackgroundWork.screenshotsQueue, which is concurrent (maxConcurrentOperationCount = 8).
-    static let cachedSCWindows = ConcurrentArray<SCWindow>()
+    static let cachedSCWindows = Locked<[SCWindow]>([])
     private static let shareableContentLock = NSLock()
     private static let maxPendingShareableCaptures = 256
     private static var shareableCaptures = CaptureDiscovery<PendingCapture>(capacity: maxPendingShareableCaptures)
@@ -197,7 +197,7 @@ class WindowCaptureScreenshots {
     }
 
     private static func oneTimeCapture(_ scWindow: SCWindow, _ request: CaptureRequest, _ source: RefreshCausedBy, _ isPrioritized: Bool) {
-        Applications.screenshotThrottler.throttleOrProceed(key: Applications.screenshotThrottleKey(scWindow.windowID), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) {
+        WindowThumbnails.screenshotThrottler.throttleOrProceed(key: WindowThumbnails.screenshotThrottleKey(scWindow.windowID), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) {
             guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, request.window != nil else { return }
             let area = captureArea(request, scWindow.windowID)
             let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, request.scaleFactor)
@@ -270,9 +270,9 @@ class WindowCaptureScreenshotsPrivateApi {
         for window in ordered {
             guard let wid = window.cgWindowId else { continue }
             let isPrioritized = prioritized.contains(wid)
-            Applications.screenshotThrottler.throttleOrProceed(key: Applications.screenshotThrottleKey(wid), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window] in
+            WindowThumbnails.screenshotThrottler.throttleOrProceed(key: WindowThumbnails.screenshotThrottleKey(wid), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) { [weak window] in
                 guard source.isStillWanted else { return }
-                guard let wid = window?.cgWindowId, let cgImage = oneTimeCapture(wid) else { return }
+                guard window != nil, let cgImage = oneTimeCapture(wid) else { return }
                 guard source.isStillWanted else { return }
                 DispatchQueue.main.async { [weak window] in
                     guard source.isStillWanted else { return }

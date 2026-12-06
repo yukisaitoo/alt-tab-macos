@@ -16,13 +16,10 @@ import Foundation
 enum PhantomWindowDetector {
     /// Synchronous, cheap — evaluated on every read (the derived `Window.isPhantom`). It sees the two exact
     /// facts, plus the latched CGS verdict fed in through `s.isPhantom` (`TrackedWindow.cgsPhantomLatch`,
-    /// set by `WindowEventReducer` from `cgsVerdict`).
-    ///
-    /// Production never reaches the `isTabbed` line: its one caller, `TrackedWindow.isPhantom`, decides the
-    /// tab exemption before calling here and passes `storedWindowState`, whose `isTabbed` is always false.
+    /// set by `WindowEventReducer` from `cgsVerdict`). The tab exemption is not decided here: its one caller,
+    /// `TrackedWindow.isPhantom`, owns it and passes `storedWindowState`, whose `isTabbed` is always false.
     static func syncVerdict(_ s: WindowState, _ app: ApplicationState,
                             isOrderedIn: Bool, alpha: Float) -> Bool {
-        if s.isTabbed { return false }
         // Exact, and the only signal for this family: AX cannot see an alpha-0 window as anything unusual.
         if alpha == 0 { return true }
         // Exact, and the reason the Space-based inference below cannot hide a live window: whatever

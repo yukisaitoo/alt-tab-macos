@@ -42,6 +42,9 @@ class MainMenu {
         let settings = NSMenuItem(title: "Settings…", action: #selector(App.showSettingsWindow), keyEquivalent: ",")
         settings.target = App.self
         menu.addItem(settings)
+        let hide = NSMenuItem(title: "Hide AltTab", action: #selector(App.hideApp), keyEquivalent: "h")
+        hide.target = App.self
+        menu.addItem(hide)
         return menuBarItem(menu)
     }
 

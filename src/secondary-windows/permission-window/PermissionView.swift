@@ -20,12 +20,13 @@ class PermissionView: NSView {
     private var expandedHeightConstraint: NSLayoutConstraint!
     private var state = PermissionFlow.StepState.upcoming
 
-    init(_ stepNumber: Int, _ title: String, _ justification: String, onGrantAfterSkip: @escaping () -> Void = {}) {
+    init(_ stepNumber: Int, _ title: String, _ justification: String, width: CGFloat, onGrantAfterSkip: @escaping () -> Void = {}) {
         badge = PermissionStepBadge(stepNumber)
         grantAfterSkip = Button(NSLocalizedString("Grant permission", comment: "Permissions window button")) { _ in onGrantAfterSkip() }
         trailingRow = NSStackView(views: [status, grantAfterSkip])
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: width).isActive = true
         wantsLayer = true
         layer!.cornerRadius = 10
         self.title.stringValue = title
@@ -35,7 +36,7 @@ class PermissionView: NSView {
         self.justification.textColor = .secondaryLabelColor
         self.justification.isSelectable = false
         // set up front, so the window's first `fittingSize` wraps it at its real width
-        self.justification.preferredMaxLayoutWidth = PermissionsWindow.contentWidth - 2 * PermissionsWindow.contentInset - 2 * Self.horizontalInset - Self.detailIndent
+        self.justification.preferredMaxLayoutWidth = width - 2 * Self.horizontalInset - Self.detailIndent
         status.font = .systemFont(ofSize: 11.5, weight: .medium)
         grantAfterSkip.isBordered = false
         grantAfterSkip.attributedTitle = NSAttributedString(string: grantAfterSkip.title, attributes: [

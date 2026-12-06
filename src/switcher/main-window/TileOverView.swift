@@ -10,11 +10,6 @@ class TileOverView: FlippedView {
     var previousTarget: TileView?
     private var previousHoveredButton: TrafficLightButton?
 
-    // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
-    @objc func _windowChangedKeyState() {}
-    // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
-    @objc func _layoutSubtreeWithOldSize(_ oldSize: NSSize) {}
-
     private static func tooltip(_ type: TrafficLightButtonType) -> String {
         switch type {
             case .close: return NSLocalizedString("Close window", comment: "")

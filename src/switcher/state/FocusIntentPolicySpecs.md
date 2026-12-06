@@ -15,7 +15,7 @@ Focusing a window across apps takes two kinds of call, and only one of them fron
 returns without waiting. Two alt-tabs in quick succession are therefore two operations running concurrently:
 they start in order and finish in any order. `raiseWindow` is a raw `AXUIElementPerformAction` against a
 foreign app, bounded only by the process-wide 1s messaging timeout, and the stale-element retry behind it
-(#5586) costs up to 1.25s more — so an operation can stay in flight for seconds against a re-switch the user
+costs up to 1.25s more — so an operation can stay in flight for seconds against a re-switch the user
 performs in ~200ms.
 
 When the older operation's z-order call lands after the newer one's front-switch, the menu bar names the new
@@ -46,7 +46,7 @@ interleave; nothing else in `focus()` moves them apart.
 The window order does not follow the intent: it follows what the OS reports once an operation or a repair
 has run (`WindowServerEvents.readFocusedWindowAfterFocusing`). A repair that re-fronts the wrong window is
 therefore visible in the next switcher as the window the user is actually in, rather than hidden behind an
-order that claims the switch succeeded (#6055).
+order that claims the switch succeeded.
 
 ## What is still awaited
 
@@ -66,7 +66,7 @@ summon's default pick.
 The read itself can be too early. The focus calls return before the app has moved its key window, so a read
 that lands first names the window being left, exactly like the cached answer. An answer naming another window
 of the awaited app is therefore asked again, up to three times 100ms apart, and believed only if it persists:
-then it is a switch that did not take (#6055). Measured in a macOS 27 VM (2026-10-04): the read 7ms after the
+then it is a switch that did not take. Measured in a macOS 27 VM (2026-10-04): the read 7ms after the
 switch named Finder's previous window and left it second in the order, above the window the user came from.
 
 A busy app can also run out the read's 250ms cap. That is not an answer: the activation has already deferred to
@@ -88,12 +88,12 @@ the operation does on its way out — the window ends up on top of the one the u
 window's menu bar. Repairing it would take a re-assert scheduled after the animation, which is not this.
 
 Fronting is what `_SLPSSetFrontProcessWithOptions` does, so a superseded operation that got that far must
-still run the cross-Space origin repair (#4507). That step is gated on having fronted, never on being
+still run the cross-Space origin repair. That step is gated on having fronted, never on being
 current — bailing out of it would leak the clobber it exists to undo.
 
 ## Verifying the result
 
-A switch can report success at every step and still leave the previous app's window over the target (#6064).
+A switch can report success at every step and still leave the previous app's window over the target.
 In the reporter's captures (macOS 26.6.2, Zoom, Finder, Terminal) the target app was front and the raise had
 returned success, yet another app's window stayed above the target from +30ms to +150ms after the switch, and
 nothing moved it on its own. A second raise brought the target forward every time.

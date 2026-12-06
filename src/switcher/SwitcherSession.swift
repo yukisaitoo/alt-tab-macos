@@ -39,9 +39,4 @@ final class SwitcherSession {
     /// Set by a shortcut action on the selected window; see `SelectionRemovalFallback`. Any selection move
     /// the user makes afterwards supersedes it.
     var removalFallback: SelectionRemovalFallback?
-
-    func performUserSelection(_ update: () -> Void) {
-        userPickedSelection = true
-        update()
-    }
 }

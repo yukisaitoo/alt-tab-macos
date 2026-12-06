@@ -28,17 +28,6 @@ class TileView: FlippedView {
     override var canBecomeKeyView: Bool { window != nil }
     override var acceptsFirstResponder: Bool { window != nil }
 
-    // AppKit recursively walks every view in our subtree during makeKeyAndOrderFront and resize:
-    // _windowChangedKeyState marks NSControl subviews needsDisplay; _layoutSubtreeWithOldSize: drives
-    // the autoresize layout pass. The switcher positions its tile views explicitly in
-    // TilesView.updateItemsAndLayout, so both walks are pure overhead on this subtree. Override as
-    // no-ops to stop the recursion at the tile boundary. Views outside the tile subtree still get their
-    // normal passes.
-    // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
-    @objc func _windowChangedKeyState() {}
-    // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
-    @objc func _layoutSubtreeWithOldSize(_ oldSize: NSSize) {}
-
     override func isAccessibilityElement() -> Bool { true }
 
     func mouseMoved() {
@@ -92,11 +81,11 @@ class TileView: FlippedView {
         addSubview(label)
         addSubview(dockLabelIcon)
         label.fixHeight()
-        // Disable implicit CALayer animations on the subviews. The `caTransaction { setDisableActions(true) }`
-        // in `TilesPanel.updateContents` covers the bulk of the relayout, but `NSWindow.setContentSize`
-        // triggers a follow-up layout pass that adjusts subview frames *outside* that transaction, and the
-        // layer's default action dictionary would animate it. No animations are ever desired here.
-        TileView.disableImplicitLayerAnimations(on: label)
+        // Disable implicit CALayer animations on the badge (the label disables its own, in `TileTitleView`).
+        // The `caTransaction { setDisableActions(true) }` in `TilesPanel.updateContents` covers the bulk of the
+        // relayout, but `NSWindow.setContentSize` triggers a follow-up layout pass that adjusts subview frames
+        // *outside* that transaction, and the layer's default action dictionary would animate it. No
+        // animations are ever desired here.
         TileView.disableImplicitLayerAnimations(on: dockLabelIcon)
         applyShadows()
     }

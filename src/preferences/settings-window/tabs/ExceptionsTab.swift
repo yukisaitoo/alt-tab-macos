@@ -120,11 +120,7 @@ class ExceptionsTab {
         segments.setWidth(28, forSegment: 0)
         segments.setWidth(28, forSegment: 1)
         addRemoveButtons = segments
-        let row = NSStackView(views: [segments])
-        row.orientation = .horizontal
-        row.alignment = .leading
-        row.translatesAutoresizingMaskIntoConstraints = false
-        return row
+        return segments
     }
 
     @objc private static func addRemoveClicked(_ sender: NSSegmentedControl) {

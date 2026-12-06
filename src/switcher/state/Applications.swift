@@ -13,9 +13,6 @@ class Applications {
     static let fullRescanThrottler = Throttler(delayInMs: 1000)
     // ≤1 Dock-badge fetch per second
     static let dockBadgeThrottler = Throttler(delayInMs: 1000)
-    // ≤1 thumbnail capture per window per 200ms
-    static let screenshotThrottler = ThrottlerWithKey(delayInMs: 200)
-    static func screenshotThrottleKey(_ wid: CGWindowID) -> String { "capture-wid-\(wid)" }
     /// Wids the OS confirmed closed while CGS still lists them: by the liveness probe's second opinion
     /// (`confirmAbsentFromApp`) or by the AX-end reconciliation (`commitAxElementEnd`).
     /// CGS keeps a closed wid in its all-Space list for seconds, and some apps (Slack) keep handing back a
@@ -115,7 +112,7 @@ class Applications {
 
     /// A window can die before discovery subscribes to its destroy event (804), leaving a phantom behind.
     /// Only queried windows that are still phantom when the answer lands may be discarded. A query failure
-    /// cannot establish absence; live windows with empty Space membership (e.g. Slack, #5791) must be kept.
+    /// cannot establish absence; live windows with empty Space membership (e.g. Slack) must be kept.
     static func discardDeadPhantomWindows() {
         let phantomWids = Windows.list.compactMap { $0.isPhantom ? $0.cgWindowId : nil }
         guard !phantomWids.isEmpty else { return }
@@ -379,7 +376,6 @@ class Applications {
             // A retrying app must not retain the startup gate until its full retry budget expires.
             defer { DispatchQueue.main.async { WindowSurfaceInventory.finishAcquisition(wid) } }
             guard let app else { return }
-            guard wid != 0 else { return }
             guard wid != TilesPanel.windowIdSnapshot else { return }
             let isSelf = app.pid == AXUIElement.currentProcessPid
             let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute]
@@ -1118,7 +1114,6 @@ class Applications {
             axTitleIsEmpty: Windows.byWindowId[wid]?.axTitleIsEmpty ?? false) else { return }
         AXCallScheduler.shared.schedule(key: "wid-\(wid)-generic", context: app.debugId, pid: app.pid, scan: true) { [weak app] in
             guard let app else { return }
-            guard wid != 0 else { return }
             guard wid != TilesPanel.windowIdSnapshot else { return }
             let isSelf = app.pid == AXUIElement.currentProcessPid
             // Skip the tab-group read when the caller says not to reconcile tabs (an order-out): an
@@ -1331,10 +1326,7 @@ class Applications {
         dockBadgeThrottler.throttleOrProceed {
             let dockPid = DockEvents.dockPid
             AXCallScheduler.shared.schedule(key: "badges", context: "badges", pid: dockPid) {
-                guard let dockPid,
-                    let axDockChildren = try AXUIElementCreateApplication(dockPid).attributes([kAXChildrenAttribute]).children,
-                    let axListAttrs = (axDockChildren.lazy.compactMap { try? $0.attributes([kAXRoleAttribute, kAXChildrenAttribute]) }.first { $0.role == kAXListRole }),
-                    let axListChildren = axListAttrs.children else { return }
+                guard let dockPid, let axListChildren = try DockEvents.currentList(dockPid)?.attributes([kAXChildrenAttribute]).children else { return }
                 // `try?` per item, deliberately: one Dock tile that fails to answer skips itself rather than
                 // aborting the whole badge refresh.
                 let axAppDockItemUrlAndLabel: [(URL?, String?)] = axListChildren.compactMap {
@@ -1394,15 +1386,5 @@ class Applications {
         let app = Application(runningApp, pid: pid)
         list.append(app)
         return app
-    }
-
-    static func updateAppIcons() {
-        for app in list {
-            BackgroundWork.screenshotsQueue.addOperation { [weak app] in
-                guard let app else { return }
-                let icon = Application.appIconWithoutPadding(app.runningApplication.icon)
-                DispatchQueue.main.async { [weak app] in app?.icon = icon }
-            }
-        }
     }
 }

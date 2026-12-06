@@ -31,18 +31,22 @@ class Throttler {
 
 class ThrottlerWithKey {
     private let delayInNanoseconds: UInt64
-    private let map = ConcurrentMap<String, ThrottleSlot<() -> Void>>()
+    private let map = Locked<[String: ThrottleSlot<() -> Void>]>([:])
 
     init(delayInMs: Int) {
         self.delayInNanoseconds = UInt64(delayInMs) * 1_000_000
     }
 
-    /// Also cancels a pending tail: it finds no slot and runs nothing.
+    /// Drops the key's slot. A tail already queued for it then finds no slot and runs nothing, unless the key
+    /// is offered again before that tail is due: the new slot restarts its generations at 0, so the old tail
+    /// can match one and run the new slot's pending work early, once.
     func removeEntry(withKey key: String) {
         map.withLock { $0[key] = nil }
     }
 
+    /// Without a `queue`, the caller is on main and the block runs there.
     func throttleOrProceed(key: String, queue: LabeledOperationQueue? = nil, priority: Operation.QueuePriority = .normal, _ block: @escaping () -> Void) {
+        if queue == nil { dispatchPrecondition(condition: .onQueue(.main)) }
         let (decision, generation) = map.withLock { map in
             (map[key, default: ThrottleSlot()].offer(block, nowNs: DispatchTime.now().uptimeNanoseconds, delayNs: delayInNanoseconds),
              map[key]!.tailGeneration)
@@ -59,14 +63,9 @@ class ThrottlerWithKey {
             let latest = self.map.withLock { $0[key]?.takeTail(nowNs: DispatchTime.now().uptimeNanoseconds, generation: generation) }
             latest?()
         }
-        guard let queue else {
-            let callerQueue = OperationQueue.current?.underlyingQueue ?? DispatchQueue.main
-            return callerQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(remaining)), execute: tailBlock)
-        }
-        queue.strongUnderlyingQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(remaining))) { [weak queue] in
-            guard let queue else { return }
-            self.run(tailBlock, queue, priority)
-        }
+        let deadline = DispatchTime.now() + .nanoseconds(Int(remaining))
+        guard let queue else { return DispatchQueue.main.asyncAfter(deadline: deadline, execute: tailBlock) }
+        queue.strongUnderlyingQueue.asyncAfter(deadline: deadline) { self.run(tailBlock, queue, priority) }
     }
 
     private func run(_ block: @escaping () -> Void, _ queue: LabeledOperationQueue?, _ priority: Operation.QueuePriority) {
@@ -77,15 +76,17 @@ class ThrottlerWithKey {
     }
 }
 
-final class ConcurrentMap<K: Hashable, V>: @unchecked Sendable {
-    private var map = [K: V]()
-    // os_unfair_lock: a single atomic on the uncontended path, no ObjC dispatch. The hot path holds the lock
-    // for a dictionary lookup or assignment only; contention is rare.
+final class Locked<Value>: @unchecked Sendable {
+    private var value: Value
+    // os_unfair_lock: a single atomic on the uncontended path, no ObjC dispatch. Callers hold the lock for
+    // short in-memory work only; contention is rare.
     private let lock: UnsafeMutablePointer<os_unfair_lock> = {
         let p = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
         p.initialize(to: os_unfair_lock())
         return p
     }()
+
+    init(_ value: Value) { self.value = value }
 
     deinit {
         lock.deinitialize(count: 1)
@@ -94,33 +95,9 @@ final class ConcurrentMap<K: Hashable, V>: @unchecked Sendable {
 
     @discardableResult
     @inline(__always)
-    func withLock<T>(_ block: (inout [K: V]) -> T) -> T {
+    func withLock<R>(_ body: (inout Value) -> R) -> R {
         os_unfair_lock_lock(lock)
         defer { os_unfair_lock_unlock(lock) }
-        return block(&map)
-    }
-}
-
-final class ConcurrentArray<T>: @unchecked Sendable {
-    private var array: [T]
-    private let lock: UnsafeMutablePointer<os_unfair_lock> = {
-        let p = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-        p.initialize(to: os_unfair_lock())
-        return p
-    }()
-
-    init(_ initial: [T] = []) { self.array = initial }
-
-    deinit {
-        lock.deinitialize(count: 1)
-        lock.deallocate()
-    }
-
-    @discardableResult
-    @inline(__always)
-    func withLock<R>(_ block: (inout [T]) -> R) -> R {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return block(&array)
+        return body(&value)
     }
 }

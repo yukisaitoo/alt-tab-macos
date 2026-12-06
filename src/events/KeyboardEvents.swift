@@ -127,8 +127,7 @@ class KeyboardEvents {
     }
 
     static func reEnableTapIfNeeded() {
-        if let eventTap, !CGEvent.tapIsEnabled(tap: eventTap) {
-            CGEvent.tapEnable(tap: eventTap, enable: true)
+        if CGEvent.reEnableTapIfNeeded(eventTap, wanted: true) {
             ModifierReleaseLog.reset()
             Logger.warning { "input tap was disabled; re-enabled" }
         }

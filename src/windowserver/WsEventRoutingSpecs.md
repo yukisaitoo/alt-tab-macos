@@ -9,8 +9,9 @@ confirmed map (the heartbeats 1502/1503, and 1322, whose meaning is unconfirmed)
 ## Reverse-engineered id map (the evidence)
 
 Established live on macOS 26 by registering `SLSRegisterConnectionNotifyProc` across a wide id range and
-driving each change: 806 moved, 807 resized, 811 created, 804 destroyed, 815/816 ordered-in/out, **808 the
-focused/front window changed (confirmed cross-app and intra-app)**, 1325/1326 added/removed-from-Space,
+driving each change: 806 moved, 807 resized, 811 created, 804 destroyed, 815/816 ordered-in/out, **808 a window
+came to the WindowServer front (fires once per on-Space window on an activation; not an attention signal, see
+`WindowEventReducerFocusSpecs.md`)**, 1325/1326 added/removed-from-Space,
 1329 current-Space, 1401 active-Space. Notes that shape the routing:
 - **Minimize is not its own event** — minimizing emits 816 (ordered-out), same as hiding; `WsWindowState`
   then reads the minimized bit.

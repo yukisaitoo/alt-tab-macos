@@ -274,13 +274,11 @@ class Window {
         let wasFullscreen = self.isFullscreen
         let wasMinimized = self.isMinimized
         let pid = application.pid
-        BackgroundWork.addCommand(pid: pid) { [weak self] in
-            guard let self else { return }
+        BackgroundWork.addCommand(pid: pid) {
             if wasFullscreen {
                 try? element.setAttribute(kAXFullscreenAttribute, false)
                 // AX ignores minimizing during the fullscreen exit animation.
-                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) { [weak self] in
-                    guard self != nil else { return }
+                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) {
                     try? element.setAttribute(kAXMinimizedAttribute, true)
                 }
             } else {
@@ -300,8 +298,7 @@ class Window {
         }
         guard let element = axUiElement else { return }
         let wasFullscreen = self.isFullscreen
-        BackgroundWork.addCommand(pid: application.pid) { [weak self] in
-            guard self != nil else { return }
+        BackgroundWork.addCommand(pid: application.pid) {
             try? element.setAttribute(kAXFullscreenAttribute, !wasFullscreen)
         }
     }
@@ -422,9 +419,7 @@ class Window {
         let pid = target.pid
         guard FocusIntents.shared.mayProceed(generation), ProcessInfo.processInfo.systemUptime <= deadline,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
-        let focused = try? app.attributes([kAXFocusedWindowAttribute], pid: pid).focusedWindow
+        let focused = try? AXUIElement.focusedWindow(pid: pid)
         let focusedWid = focused.flatMap { try? $0.cgWindowId(pid: pid) }
         let wid = target.wid
         guard let focused,

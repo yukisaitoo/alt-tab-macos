@@ -34,7 +34,7 @@ struct SelectionRemovalFallback: Equatable {
 }
 
 /// What the kernel recommends. Wrapper translates this into side effects (highlight redraws,
-/// scroll-to-visible, thumbnail preview, etc.).
+/// scroll-to-visible).
 enum SelectionDecision: Equatable {
     /// No visible window in the list. Wrapper: clear `selectedTarget` and the hover.
     case clearTargetAndHover

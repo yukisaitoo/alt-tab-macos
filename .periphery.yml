@@ -14,5 +14,5 @@ index_exclude:
 report_exclude:
   - src/macos/api-wrappers/**
 # Every field of a Codable struct is "assigned but never used" to periphery: JSONEncoder reads them by
-# reflection, which it cannot see (the preference and startup-recovery records are Codable).
+# reflection, which it cannot see (the Exceptions list stores `ExceptionEntry` as JSON).
 retain_assign_only_properties: true

@@ -37,17 +37,6 @@ final class PhantomWindowDetectorTests: XCTestCase {
             isOrderedIn: false, alpha: 1))
     }
 
-    func testTabbedWithEmptySpacesNotRaised() {
-        XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(isTabbed: true, spaceIds: []), appState(),
-            isOrderedIn: false, alpha: 1))
-    }
-
-    func testTabbedClearsAStalePhantom() {
-        // Pins the kernel's own `isTabbed` line (unreachable from production; see `syncVerdict`).
-        XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(isPhantom: true, isTabbed: true, spaceIds: []),
-            appState(), isOrderedIn: false, alpha: 1))
-    }
-
     func testMinimizedWithEmptySpacesNotRaised() {
         XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(isMinimized: true, spaceIds: []), appState(),
             isOrderedIn: false, alpha: 1))

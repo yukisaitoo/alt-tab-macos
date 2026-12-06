@@ -371,18 +371,14 @@ final class TestScenarioSimulatorTests: XCTestCase {
     /// A switch to the tab that is already active is a model no-op: a wasted slot that tests nothing.
     func testGeneratedTabSwitchesNameAnotherTab() {
         for seed in UInt64(0)..<150 {
-            let (scenario, _) = TestScenarioGenerator.scenario(seed: seed)
-            var active = [Int]()
-            var tabs = [Int]()
+            let (scenario, c) = TestScenarioGenerator.scenario(seed: seed)
+            var model = TestInteractionModel(duplicateTitles: c.duplicateTitles, reusesTabWindows: c.reusesTabWindows,
+                tabBarResizesWindow: c.tabBarResizesWindow, composedWindowTitles: c.composedWindowTitles)
             for action in scenario {
-                switch action {
-                case .newWindow: active.append(0); tabs.append(1)
-                case .openTab(let w): active[w] = tabs[w]; tabs[w] += 1
-                case .switchTab(let w, let tab):
-                    XCTAssertNotEqual(tab, active[w], "seed \(seed): \(scenario)")
-                    active[w] = tab
-                default: break
+                if case .switchTab(let w, let tab) = action {
+                    XCTAssertNotEqual(tab, model.world[w].activeTab, "seed \(seed): \(scenario)")
                 }
+                _ = model.apply(action)
             }
         }
     }

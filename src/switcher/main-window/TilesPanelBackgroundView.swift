@@ -26,8 +26,9 @@ extension NSGlassEffectView: EffectView {
 class FrostedGlassEffectView: NSVisualEffectView, EffectView {
     var hostView: NSView { self }
 
-    convenience init() {
+    convenience init(material: NSVisualEffectView.Material) {
         self.init(frame: .zero)
+        self.material = material
         blendingMode = .behindWindow
         state = .active
         wantsLayer = true
@@ -35,7 +36,6 @@ class FrostedGlassEffectView: NSVisualEffectView, EffectView {
     }
 
     func updateAppearance(cornerRadius: CGFloat) {
-        material = .hudWindow
         updateRoundedCorners(cornerRadius)
     }
 
@@ -75,7 +75,8 @@ private func makeGlassEffectView() -> NSGlassEffectView {
     return glass
 }
 
-func makeEffectView() -> EffectView {
+/// `material` applies below macOS 26 only; glass has no material.
+func makeEffectView(material: NSVisualEffectView.Material = .hudWindow) -> EffectView {
     if #available(macOS 26.0, *) { return makeGlassEffectView() }
-    return FrostedGlassEffectView()
+    return FrostedGlassEffectView(material: material)
 }

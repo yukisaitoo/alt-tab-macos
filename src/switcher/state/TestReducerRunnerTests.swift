@@ -1264,24 +1264,3 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(mru(harness), [549, 544])
     }
 }
-
-/// Test shorthand: a COMPLETED Space answer, and nil titles meaning no tab read (`.unknown`).
-extension ReducerInput {
-    static func discoveryLanded(wid: CGWindowID, accepted: Bool, newlyTracked: Bool,
-                                adoptedAsInactiveTab: Bool, queriedSpaceIds: [UInt64], isOrderedIn: Bool,
-                                tabTitles: [String]?, tabGroupToken: TabGroupToken?) -> Self {
-        .discoveryLanded(wid: wid, accepted: accepted, newlyTracked: newlyTracked,
-            adoptedAsInactiveTab: adoptedAsInactiveTab, spaceMembership: .known(queriedSpaceIds),
-            isOrderedIn: isOrderedIn, tabGroup: tabObservation(tabTitles, tabGroupToken))
-    }
-
-    static func titleAndTabsRead(wid: CGWindowID, tabTitles: [String]?, tabGroupToken: TabGroupToken?,
-                                 reconcileTabs: Bool, changedSoFar: Bool) -> Self {
-        .titleAndTabsRead(wid: wid, tabGroup: tabObservation(tabTitles, tabGroupToken), reconcileTabs: reconcileTabs,
-            changedSoFar: changedSoFar)
-    }
-
-    private static func tabObservation(_ titles: [String]?, _ token: TabGroupToken?) -> TabGroupObservation {
-        titles.map { TabGroupObservation.group(titles: $0, token: token) } ?? .unknown
-    }
-}

@@ -356,18 +356,9 @@ enum TabGroupResolver {
         if hasTwinOnAnotherSpace(visible, among: members) {
             background = background.filter { $0.tabbedSiblingWids != nil }
         }
-        // Never absorb a member of ANOTHER established group. Claiming a wid already linked to a group the
-        // visible is not in means MERGING TWO GROUPS, and geometry is a guess that must not overrule the AX
-        // or causal link that built them. This happens whenever the other window's members are all
-        // transiently Space-less — a Spaces re-query issued before that window's new active was tracked
-        // lists none of them — which is ordinary; its whole group would then fold into an unrelated
-        // fullscreen window.
-        //
-        // EXCEPT when the visible is the cluster's most recently FOCUSED member: that is the sanctioned
-        // takeover, a tab that just became active adopting the group it belongs to. Focus is already the
-        // authoritative "which member is the active tab" signal (`groupRepresentative`), and it is what
-        // separates the two cases. `newlyDiscovered` is too narrow a test — one of the two interleavings in
-        // `testFullscreenNewTabRaceBothInterleavingsGroupTheOldActive` has it nil.
+        // Never absorb a member of ANOTHER established group: geometry is a guess and must not overrule the
+        // link that built it. The exception is the takeover by the cluster's most recently FOCUSED member.
+        // See TabGroupResolverSpecs.md § "Geometry never merges two established groups".
         let visibleJustFocused = !members.contains { $0.lastFocusOrder < visible.lastFocusOrder }
         if !visibleJustFocused {
             background = background.filter { m in
@@ -444,24 +435,9 @@ enum TabGroupResolver {
                              confirmedByTabCountOnly: !confirmedBeyondTabCount)
     }
 
-    /// **SPLIT VIEW: a second real window sharing one fullscreen Space.** The fullscreen invariant this file
-    /// rests on — one Space, one window — has exactly one exception, and macOS builds it on purpose: two
-    /// windows tiled side by side occupy a single fullscreen Space. Measured live (macOS 26, two TextEdit
-    /// windows via Window ▸ Full-Screen Tile):
-    ///
-    ///     wid 12542  fullscreen=true  frame=(0,36 1022x1116)    spaces=[2267]
-    ///     wid 36133  fullscreen=true  frame=(1034,0 1014x1152)  spaces=[2267]
-    ///
-    /// Both hold the Space, so neither is background by the Space-less rule — but the fold above deliberately
-    /// absorbs a member SETTLED on the fold Space anyway, to catch the visible's outgoing tab whose 1326 has
-    /// not landed. That is precisely what would swallow a split-view partner and hide a real window, whenever
-    /// the two halves happen to share a size (two Finder windows, say; the pair measured above differ only
-    /// because one had a toolbar showing).
-    ///
-    /// The ORIGIN separates them. A lagging outgoing tab is the visible's OWN window, so it carries the
-    /// visible's frame; split halves sit side by side and cannot share an origin. So: a member that genuinely
-    /// holds the Space and sits at a different origin is a separate window, not a tab. Positions must BOTH be
-    /// known — silence is not a verdict here either, and a brand-new tab is frameless for a beat.
+    /// A member genuinely holding the fold Space at a different origin than the visible is the other half of
+    /// a Split View, a separate window: a lagging outgoing tab wears the visible's own frame. Unknown positions
+    /// decide nothing. See TabGroupResolverSpecs.md § "Split View".
     private static func isSplitViewPartner(_ m: TabWindow, visible: TabWindow) -> Bool {
         guard hasGenuineSpace(m), let pm = m.position, let pv = visible.position else { return false }
         return !samePosition(pm, pv)
@@ -838,16 +814,9 @@ enum TabGroupResolver {
     /// position can't split an already-grouped pair (e.g. after Merge All Windows, where tabs keep distinct
     /// pre-merge positions) — that bypass is what lets this test be exact rather than tolerant.
     ///
-    /// **No position tolerance here, ever.** macOS CASCADES new windows by 29px, so any tolerance near that
-    /// merges real windows: two Finder windows one cascade step apart, both at the default 920×436 and every
-    /// tab titled "lwouis" (Finder names tabs after the folder), were mutually claimable on every fact we
-    /// had. One window's active tab swallowed the other's tabs and the second window lost every member, one
-    /// tile for two windows (`testNearbyButNotIdenticalPositionsIncompatible`).
-    ///
-    /// Exact is also the SAFE side of an asymmetry: failing to claim a real tab is invisible (an unclaimed
-    /// background tab is Space-less ⇒ phantom ⇒ hidden either way, and the group still shows its active tab,
-    /// all the user ever sees), while wrongly claiming a real WINDOW hides it and derails the selection. When
-    /// positions disagree, don't group.
+    /// **No position tolerance here, ever**: macOS cascades new windows by 29px, so a tolerance is where a
+    /// second window lives (`testNearbyButNotIdenticalPositionsIncompatible`). See TabGroupResolverSpecs.md
+    /// § "Functions", `positionsCompatible`.
     ///
     /// The link test looks one way only (does `b` list `a`?), which is sufficient, not sloppy:
     /// `tabbedSiblingWids` is projected from the group REGISTRY, where `siblingWids(of:)` returns the same

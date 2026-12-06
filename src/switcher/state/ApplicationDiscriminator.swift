@@ -2,19 +2,15 @@ class ApplicationDiscriminator {
     static func isActualApplication(_ processIdentifier: pid_t, _ bundleIdentifier: String?,
                                     evidence: ApplicationAdmissionEvidence = .discovery) -> Bool {
         let isZombie = processIdentifier.isZombie()
-        guard !isZombie else {
-            Logger.debug { logTemplate("zombie process", processIdentifier, bundleIdentifier) }
-            return false
-        }
         let isWindowManager = bundleIdentifier == ApplicationAdmissionResolver.windowManagerBundleId
-        // the bundle id alone refuses the window manager, so it never pays the process-type IPC below
-        let isXpc = !isWindowManager && !isNotXpc(processIdentifier, bundleIdentifier)
+        // either fact alone refuses the process, so neither pays the process-type IPC below
+        let isXpc = !isZombie && !isWindowManager && !isNotXpc(processIdentifier, bundleIdentifier)
         let isKnownUserFacingException = isXpc && (isPasswords(bundleIdentifier)
             || isAndroidEmulator(bundleIdentifier, processIdentifier))
-        guard ApplicationAdmissionResolver.accepts(isXpc: isXpc, isZombie: false,
+        guard ApplicationAdmissionResolver.accepts(isXpc: isXpc, isZombie: isZombie,
                   isKnownUserFacingException: isKnownUserFacingException, isWindowManager: isWindowManager,
                   evidence: evidence) else {
-            let reason = isWindowManager ? "window manager" : "XPC process without attention"
+            let reason = isZombie ? "zombie process" : isWindowManager ? "window manager" : "XPC process without attention"
             Logger.debug { logTemplate(reason, processIdentifier, bundleIdentifier) }
             return false
         }
@@ -36,7 +32,7 @@ class ApplicationDiscriminator {
     ///
     /// Locked, not main-thread-confined: `isActualApplication` is called off-main from `ProcessCallScheduler`
     /// (the discovery sweep) AND on main from `Applications.findOrCreate` (the AX/WindowServer new-pid path).
-    private static let xpcByPid = ConcurrentMap<pid_t, (bundleId: String?, isXpc: Bool)>()
+    private static let xpcByPid = Locked<[pid_t: (bundleId: String?, isXpc: Bool)]>([:])
 
     static func forgetProcess(_ processIdentifier: pid_t) {
         xpcByPid.withLock { $0[processIdentifier] = nil }

@@ -2,7 +2,7 @@
 
 ## Summary
 
-A durable corpus of **real data captured from a live machine** (macOS 26, from the #5830 investigation on),
+A durable corpus of **real data captured from a live machine** (macOS 26),
 fed to the pure decision kernels (`TabGroupResolver`, `PhantomWindowDetector`, `WsEventRouting`). The messy
 facts that break tab detection — duplicate `~` titles, identical tab geometry, Space-less background tabs,
 the removed-from-Space event storm — are captured ONCE as `CapturedWindow` / raw-event fixtures, so heuristics
@@ -37,7 +37,7 @@ move up to the coarser layer.
   holds Space 3 + AXTabGroup `["~"×4]`, three background tabs Space-less, no AXTabGroup. A merge never
   converges the tabs' frames: the merged window is a brand-new wid one cascade step past the windows it
   absorbed, and those keep their positions, frozen, so the group spans four origins 29px apart and only the
-  SIZE is shared (re-measured live 2026-07-30: Terminal `757x543@942,277 / @913,248 / @884,219 / @855,190`,
+  SIZE is shared (re-measured live 2026-07-30: Terminal `@942,277 / @913,248 / @884,219 / @855,190`,
   active first; Finder is the same shape at 920×436). The cascade is exactly what `framePartitions` splits on,
   so the AXTabGroup count accounting for every member is what lets the group form.
 - **`finderTabDraggedOutStillClaimsThreeTabs`** — Finder, Window ▸ Move Tab to New Window (live 2026-07-30).
@@ -69,9 +69,6 @@ move up to the coarser layer.
   "lwouis"(inactive)/"git"(active) + a same-app standalone "Movies". Distinct titles, so a clean match.
 - **`tabbedWindowMovedBetweenSpaces`** — a tabbed window changing Space: 1326 (leave old) + 1325 (join new),
   each carrying (spaceId, wid). The events that fire reconcile so the group follows the move.
-- **`missionControlAxCycle`** — MC begin/end from the Dock AX stream (`AXExposeShowAllWindows` / `AXExposeExit`).
-  Reference only: MC has no pure-kernel consumer and moves no window between Spaces (it orders thumbnails in/out);
-  the ids it fires (818, 1327, 1328) are intentionally not routed. `AXExposeExit` is the clean end-of-transition hook.
 - **`terminalLiveGroupActive` / `BackgroundTab`** — a live 2-tab group whose ACTIVE transiently reported a nil
   AXTabGroup. A nil read is routine churn; it must never dissolve a group.
 - **`terminalAfterDissolutionActive` / `Orphans`** — the aftermath of a wrongful dissolution: orphans hold a
@@ -98,9 +95,6 @@ move up to the coarser layer.
   visible's, yet genuinely tabs. Disproves "disjoint Space ⇒ not a tab" outside fullscreen.
 - **`finderTwoWindowsSharingATabTitleActive` / `Other`** — "the void": at launch everything is newly TRACKED,
   so the on-screen claim must not fire, or a real window sharing a tab title is swallowed and hidden.
-- **`finderFocusedWindowWronglyTabbed`** — the focused window can never be a background tab; the focus signal
-  recovers a coherent group whose visible got wrongly tabbed (`groupRepresentative`). Reference only: no test
-  reads the fixture; `testCoherentGroupThatLostItsVisibleRecoversViaTheFocusedMember` is modelled on it.
 - **`finderDuplicateTabTitlesActiveA/B` / `TabsOfB` / `Standalone`** — two groups sharing tab titles; the
   frames are the ground truth (one window's tabs agree on the frame; the standalone sits at its own).
 - **`finderSelfOnlyLinkNewTabGapVisible` / `Backgrounding`** — a window linked only to ITSELF (its tabs
@@ -135,10 +129,10 @@ move up to the coarser layer.
   standalone windows. Each group's `matchSiblings` resolves ONLY its own tabs. `textEditGroup6` is a separate
   single-group capture (distinct titles, the clean-match contrast to `~`).
 
-## Composed window titles (#5785: `composedTitle*`, `reporterComposedTitle*`)
+## Composed window titles (`composedTitle*`, `reporterComposedTitle*`)
 
 Captured 2026-07-26 on macOS 26 by restoring the reporter's Terminal profile (dimensions and active process in
-the title, which is the macOS DEFAULT), plus their own numbers from the #5785 logs. The whole title signal can
+the title, which is the macOS DEFAULT), plus their own numbers from the reporter's logs. The whole title signal can
 be **absent**, not merely noisy: Terminal composes its WINDOW title from components the TAB title has no
 setting for, so the two strings are never equal.
 
@@ -146,7 +140,7 @@ setting for, so the two strings are never equal.
 
 Logged live: `titles=[…3…] matched=[] untracked=[…3…]` — a title comparison cannot discover these tabs at all,
 which is why the AXTabGroup's COUNT confirms the geometry cluster instead (`TabGroupResolverSpecs.md`). Without
-the count, the same two windows are the #5830 case (same app, same size, one briefly Space-less) and stay
+the count, the same two windows look like two separate windows (same app, same size, one briefly Space-less) and stay
 ungrouped. The reporter's capture holds only what their logs contain (size, no position, no AX tab titles), so
 its test supplies `tabCount: 2` itself, justified by the Space-swap signature in their log.
 

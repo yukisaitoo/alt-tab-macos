@@ -15,7 +15,7 @@ class ScreensEvents {
             Screens.refresh()
             // a screen added or removed, or screen resolution change can mess up layout; we reset components
             App.resetPreferencesDependentComponents()
-            // a screen added or removed can shuffle windows around Spaces; we refresh them
+            // re-capture thumbnails and repaint an open switcher against the new screen layout
             App.refreshOpenUiAfterExternalEvent(Windows.list)
             DockPreviews.dockMayHaveRebuiltList(settling: true)
             Logger.info { "screens:\(NSScreen.screens.map { ($0.cachedUuid() ?? "nil" as CFString, $0.frame) })" }

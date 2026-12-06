@@ -65,11 +65,9 @@ class SystemPermissions {
     private static func retryUnknownPermissionCheck(_ unknown: Bool) {
         guard let delay = permissionRetry.nextDelay(unknown: unknown) else { return }
         let generation = permissionRetry.generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            BackgroundWork.permissionsCheckQueue.addOperation {
-                guard permissionRetry.generation == generation else { return }
-                checkPermissions()
-            }
+        BackgroundWork.permissionsCheckQueue.addOperationAfter(deadline: .now() + delay) {
+            guard permissionRetry.generation == generation else { return }
+            checkPermissions()
         }
     }
 

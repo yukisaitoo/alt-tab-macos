@@ -87,42 +87,19 @@ class ExceptionEditorView: NSView {
         addToGroup(rows, view: hideRow, addSeparator: true)
         addToGroup(rows, view: ignoreRow, addSeparator: true)
         addToGroup(rows, view: dockPreviewRow, addSeparator: true)
-        // The card is a background sibling (not the rows' container) so the stack drives its size.
-        let card = TableGroupView.makeCard()
-        let group = NSView()
-        group.translatesAutoresizingMaskIntoConstraints = false
-        group.addSubview(card)
-        group.addSubview(rows)
-        NSLayoutConstraint.activate([
-            card.topAnchor.constraint(equalTo: group.topAnchor),
-            card.leadingAnchor.constraint(equalTo: group.leadingAnchor),
-            card.trailingAnchor.constraint(equalTo: group.trailingAnchor),
-            card.bottomAnchor.constraint(equalTo: group.bottomAnchor),
-            rows.topAnchor.constraint(equalTo: group.topAnchor),
-            rows.leadingAnchor.constraint(equalTo: group.leadingAnchor),
-            rows.trailingAnchor.constraint(equalTo: group.trailingAnchor),
-            rows.bottomAnchor.constraint(equalTo: group.bottomAnchor),
-        ])
-        return group
+        return TableGroupView.cardBehind(rows)
     }
 
     private func addToGroup(_ group: NSStackView, view: NSView, addSeparator: Bool) {
         if addSeparator {
-            let sep = makeSeparator()
-            group.addArrangedSubview(sep)
-            sep.leadingAnchor.constraint(equalTo: group.leadingAnchor).isActive = true
-            sep.trailingAnchor.constraint(equalTo: group.trailingAnchor).isActive = true
+            let separator = TableGroupView.makeRowSeparator()
+            group.addArrangedSubview(separator)
+            separator.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: TableGroupView.padding).isActive = true
+            separator.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -TableGroupView.padding).isActive = true
         }
         group.addArrangedSubview(view)
         view.leadingAnchor.constraint(equalTo: group.leadingAnchor).isActive = true
         view.trailingAnchor.constraint(equalTo: group.trailingAnchor).isActive = true
-    }
-
-    /// NSBox's native separator adapts to Dark/Light by itself.
-    private func makeSeparator() -> NSView {
-        let sep = sidebarSeparatorView()
-        sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        return sep
     }
 
     private func makeBundleIdRow() -> NSView {

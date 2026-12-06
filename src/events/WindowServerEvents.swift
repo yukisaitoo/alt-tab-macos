@@ -254,9 +254,8 @@ class WindowServerEvents {
         readFocusedWindow(pid, key: "pid-\(pid)-post-focus", viaActivationRead: false, attempt: attempt)
     }
 
-    /// A dedicated element carries the measured 250ms cap, so a wedged app can occupy one bounded worker but
-    /// never the main thread or the observer runloop. A read the cap cut short is asked again rather than
-    /// answered empty (`FocusIntentPolicy.focusedWindowAnswer`).
+    /// A read the 250ms cap of `AXUIElement.focusedWindow` cut short is asked again rather than answered empty
+    /// (`FocusIntentPolicy.focusedWindowAnswer`).
     ///
     /// **An activation read reports on every exit**, including a refused process and a read that gives up
     /// after the retry budget: `AttentionDriver` issues no further activation read for a process while one is
@@ -268,13 +267,9 @@ class WindowServerEvents {
             return
         }
         AXCallScheduler.shared.schedule(key: key, pid: pid, onGiveUp: viaActivationRead ? unanswered : nil) {
-            let appAx = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appAx, 0.25)
             // Our own windows (e.g. Preferences) are tracked like any app's; both reads use the pid-aware
             // wrappers so an own-process query runs AppKit on main.
-            let focused = try FocusIntentPolicy.focusedWindowAnswer {
-                try appAx.attributes([kAXFocusedWindowAttribute], pid: pid).focusedWindow
-            }
+            let focused = try FocusIntentPolicy.focusedWindowAnswer { try AXUIElement.focusedWindow(pid: pid) }
             let wid = focused.flatMap { try? $0.cgWindowId(pid: pid) }
             DispatchQueue.main.async { focusedWindowAnswered(pid, wid, viaActivationRead, attempt) }
         }

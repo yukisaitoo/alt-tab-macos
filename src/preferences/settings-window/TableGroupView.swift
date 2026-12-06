@@ -3,7 +3,6 @@ import Cocoa
 /// A Settings page: its views stacked vertically, each run of consecutive views of the same kind (`TableGroupView`
 /// or not) in one wrapping stack.
 class TableGroupSetView: NSStackView {
-    override var acceptsFirstResponder: Bool { true }
     static let spacing = CGFloat(20)
     static let othersSpacing = CGFloat(10)
     static let titleTableGroupSpacing = CGFloat(20)
@@ -123,6 +122,45 @@ class TableGroupView: NSStackView {
         return card
     }
 
+    /// `content` on a card. The card is a background sibling, not `content`'s container, so `content` keeps driving
+    /// the size.
+    static func cardBehind(_ content: NSView) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let card = makeCard()
+        container.addSubviews([card, content])
+        for view in [card, content] {
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: container.topAnchor),
+                view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+        }
+        return container
+    }
+
+    /// A 1pt line between two rows; the caller insets it by `padding` on both sides. System Settings draws its row
+    /// separators at half the strength of the stock separator. The fade goes on a wrapper: an NSBox given an
+    /// alphaValue below 1 before it's laid out never draws its line.
+    static func makeRowSeparator() -> NSView {
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        let separator = NSView()
+        separator.alphaValue = 0.5
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        separator.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.topAnchor.constraint(equalTo: separator.topAnchor),
+            line.bottomAnchor.constraint(equalTo: separator.bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: separator.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: separator.trailingAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1),
+        ])
+        return separator
+    }
+
     fileprivate let title: String?
     private let width: CGFloat
     private let titleLabel = NSTextField(labelWithString: "")
@@ -158,7 +196,6 @@ class TableGroupView: NSStackView {
         spacing = TableGroupView.spacing
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: width).isActive = true
-        wantsLayer = true
         setupTitleView()
         setupTable()
     }
@@ -190,22 +227,7 @@ class TableGroupView: NSStackView {
         tableStackView.orientation = .vertical
         tableStackView.spacing = 0
         tableStackView.translatesAutoresizingMaskIntoConstraints = false
-        // The card is a background sibling (not the rows' container) so the rows stack keeps driving its size.
-        let card = TableGroupView.makeCard()
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(card)
-        container.addSubview(tableStackView)
-        NSLayoutConstraint.activate([
-            card.topAnchor.constraint(equalTo: container.topAnchor),
-            card.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            card.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            card.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            tableStackView.topAnchor.constraint(equalTo: container.topAnchor),
-            tableStackView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            tableStackView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            tableStackView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
+        let container = TableGroupView.cardBehind(tableStackView)
         addArrangedSubview(container)
         container.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
         container.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
@@ -213,7 +235,7 @@ class TableGroupView: NSStackView {
 
     func addRow(_ row: Row) {
         let rowView = createRowView()
-        let (mainRow, rightStackView) = createMainRow(leftViews: [LightLabel(row.leftTitle)], rightViews: row.rightViews)
+        let (mainRow, rightStackView) = createMainRow(leftView: LightLabel(row.leftTitle), rightViews: row.rightViews)
         setMainRow(mainRow, in: rowView)
         if let subText = row.subTitle {
             setSecondaryRow(createSubLabel(with: subText), rowView: rowView, mainRow: mainRow, rightStackView: rightStackView)
@@ -239,7 +261,7 @@ class TableGroupView: NSStackView {
     }
 
     /// The row, and the stack of its right views.
-    private func createMainRow(leftViews: [NSView], rightViews: [NSView]) -> (NSStackView, NSStackView) {
+    private func createMainRow(leftView: NSView, rightViews: [NSView]) -> (NSStackView, NSStackView) {
         let mainRow = NSStackView()
         mainRow.orientation = .horizontal
         mainRow.spacing = 0
@@ -250,7 +272,7 @@ class TableGroupView: NSStackView {
         // with no vertical alignment sat at its top, a few points above the control beside it.
         leftStackView.alignment = .centerY
         leftStackView.spacing = TableGroupView.spacing
-        leftStackView.setViews(leftViews, in: .leading)
+        leftStackView.setViews([leftView], in: .leading)
         let rightStackView = NSStackView()
         rightStackView.orientation = .horizontal
         rightStackView.spacing = TableGroupView.spacing
@@ -309,23 +331,8 @@ class TableGroupView: NSStackView {
 
     private func addSeparatorIfNeeded() {
         guard !rows.isEmpty else { return }
-        let line = NSBox()
-        line.boxType = .separator
-        line.translatesAutoresizingMaskIntoConstraints = false
-        // System Settings draws its row separators at half the strength of the stock separator. The fade
-        // goes on a wrapper: an NSBox given an alphaValue below 1 before it's laid out never draws its line.
-        let separator = NSView()
-        separator.alphaValue = 0.5
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        separator.addSubview(line)
-        NSLayoutConstraint.activate([
-            line.topAnchor.constraint(equalTo: separator.topAnchor),
-            line.bottomAnchor.constraint(equalTo: separator.bottomAnchor),
-            line.leadingAnchor.constraint(equalTo: separator.leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: separator.trailingAnchor),
-        ])
+        let separator = TableGroupView.makeRowSeparator()
         tableStackView.addArrangedSubview(separator)
-        separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
         separator.centerXAnchor.constraint(equalTo: tableStackView.centerXAnchor).isActive = true
         separator.widthAnchor.constraint(equalToConstant: width - 2 * TableGroupView.padding).isActive = true
     }

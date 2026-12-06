@@ -17,9 +17,10 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
   user-visible title, tab detection, the initial per-app focus seed, and the one factless activation. AX
   actions (raise/minimize/close/fullscreen) also remain. Focused/main selects a known group's representative;
   it does not prove full tab membership, which remains a composite of AXTabGroup reads and physical fallback.
-- **Window order → the attention model.** `NSWorkspace` names the front process; AX and the type-13
+- **Focus order → the attention model.** `NSWorkspace` names the front process; AX and the type-13
   cross-app click name a window inside a process. AltTab's own switch names nothing until the OS reports it.
-  Only a committed attention decision or a structural repair may write MRU.
+  Only a committed attention decision or a structural repair may write MRU. MRU picks the preselected tile and
+  the tab a group draws; tiles are drawn by Space or by name.
 - **Accessibility permission is still required** — focusing another app's window is permission-gated
   regardless of AX-vs-SLS. The win here is reliability and no observer churn, not fewer permissions.
 

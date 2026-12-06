@@ -14,9 +14,11 @@ import Cocoa
 /// event-replay reducer and the live model run ONE implementation); this class binds them to the live
 /// world — `TabGroupResolver` re-picks over live snapshots, the log lines.
 ///
-/// Nearly every mutation happens inside the reducer and arrives here as a whole table (`replace`). The
-/// one exception is `remove`, called from `Windows.removeWindows`: the reducer asks the shell to drop a
-/// window and never sees the shortened list until the next snapshot, so the group shrink has to happen live.
+/// Nearly every mutation comes from a reducer pass as a whole table (`replace`). Two shell paths change groups
+/// outside the reducer: `remove`, from `Windows.removeWindows` (the reducer asks the shell to drop a window and
+/// never sees the shortened list until the next snapshot, so the group shrink has to happen live), and
+/// `Windows.restoreSurfaceContinuity`, which re-forms a replaced surface's group on the new wid through
+/// snapshot/apply when discovery admits it.
 class TabGroups {
     private(set) static var table = TabGroupsTable()
 

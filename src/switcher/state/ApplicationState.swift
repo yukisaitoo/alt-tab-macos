@@ -38,7 +38,7 @@ enum ApplicationAdmissionResolver {
     static let windowManagerBundleId = "com.apple.WindowManager"
 
     static func accepts(isXpc: Bool, isZombie: Bool, isKnownUserFacingException: Bool,
-                        isWindowManager: Bool = false, evidence: ApplicationAdmissionEvidence) -> Bool {
+                        isWindowManager: Bool, evidence: ApplicationAdmissionEvidence) -> Bool {
         guard !isZombie, !isWindowManager else { return false }
         return !isXpc || isKnownUserFacingException || evidence == .attention
     }

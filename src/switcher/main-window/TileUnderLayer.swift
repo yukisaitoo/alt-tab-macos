@@ -15,6 +15,10 @@ class TileUnderLayer: CALayer {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override init(layer: Any) {
+        super.init(layer: layer)
+    }
+
     func updateHighlight(focusedView: TileView?, hoveredView: TileView?) {
         updateLayer(focusedLayer, for: focusedView, isFocused: true)
         updateLayer(hoveredLayer, for: hoveredView, isFocused: false)

@@ -69,7 +69,7 @@ answer fronts the window, clears its latch, and drops the placeholder its app gr
 
 Which answers are worth anything is not decided here. `kAXFocusedWindow` reports "which window WOULD take
 keys", which every app has at all times, so an answer from an app the user is not in is a fact about that app
-rather than a bid for the front (#5785). That gate lives in `AttentionModel`; the reducer only sees what it
+rather than a bid for the front. That gate lives in `AttentionModel`; the reducer only sees what it
 committed.
 
 ## A refilled Space drops the latch

@@ -1,10 +1,4 @@
 import Cocoa
-import ApplicationServices.HIServices.AXUIElement
-import ApplicationServices.HIServices.AXValue
-import ApplicationServices.HIServices.AXError
-import ApplicationServices.HIServices.AXRoleConstants
-import ApplicationServices.HIServices.AXAttributeConstants
-import ApplicationServices.HIServices.AXActionConstants
 
 /// common, subscriptions
 extension AXUIElement {
@@ -152,6 +146,14 @@ extension AXUIElement {
     /// pid-aware variant of `attributes(_:)` — routes the own-process read to main. See `onCorrectThread(pid:_:)`.
     func attributes(_ keys: [String], pid: pid_t) throws -> AXAttributes {
         try Self.onCorrectThread(pid: pid) { try attributes(keys) }
+    }
+
+    /// The app's focused window. Call off main: the dedicated element carries the measured 250ms cap, so a wedged
+    /// app holds its worker for at most that long.
+    static func focusedWindow(pid: pid_t) throws -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        return try app.attributes([kAXFocusedWindowAttribute], pid: pid).focusedWindow
     }
 
     private func walkChildren(pageSize: Int, pid: pid_t, mayRead: () -> Bool,

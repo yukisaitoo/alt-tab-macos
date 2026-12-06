@@ -2,6 +2,9 @@ import Cocoa
 
 /// Off-main-thread screenshot capture for window thumbnails.
 enum WindowThumbnails {
+    /// ≤1 thumbnail capture per window per 200ms.
+    static let screenshotThrottler = ThrottlerWithKey(delayInMs: 200)
+    static func screenshotThrottleKey(_ wid: CGWindowID) -> String { "capture-wid-\(wid)" }
     /// ≤1 background capture of a given focused window per 800ms.
     private static let focusedCaptureThrottler = ThrottlerWithKey(delayInMs: 800)
 
@@ -18,9 +21,10 @@ enum WindowThumbnails {
         }
     }
 
-    /// The window left the model: drop its throttle slot, which also cancels a pending focused capture of it,
-    /// and its partial-frame count.
+    /// The window left the model: drop its throttle slots, which also cancels a pending capture of it, and its
+    /// partial-frame count.
     static func forgetWindow(_ wid: CGWindowID) {
+        screenshotThrottler.removeEntry(withKey: screenshotThrottleKey(wid))
         focusedCaptureThrottler.removeEntry(withKey: "\(wid)")
         partialFrameRetries[wid] = nil
     }

@@ -26,3 +26,18 @@ struct ExceptionEntry: Codable, Equatable {
         self.hideDockPreview = try c.decodeIfPresent(Bool.self, forKey: .hideDockPreview) ?? false
     }
 }
+
+/// Stored by raw value in the exceptions JSON, so the raw values must not change. `"3"` is retired: older saves
+/// still hold it (read as `.none` by `ExceptionEntry`), so a new case must not reuse it.
+enum ExceptionHidePreference: String, CaseIterable, Codable {
+    case none = "0"
+    case always = "1"
+    case whenNoOpenWindow = "2"
+}
+
+/// Stored by raw value in the exceptions JSON, so the raw values must not change.
+enum ExceptionIgnorePreference: String, CaseIterable, Codable {
+    case none = "0"
+    case always = "1"
+    case whenFullscreen = "2"
+}

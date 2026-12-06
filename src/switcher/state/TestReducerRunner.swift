@@ -328,9 +328,8 @@ final class TestReducerRunner {
     }
 
     /// The focused window is never hidden: the window ranked first in focus order, when it belongs to the
-    /// frontmost, active app, must be shown (a focused window can never be a background tab —
-    /// `finderFocusedWindowWronglyTabbed`). While another app's window still ranks first, before the attention
-    /// commit lands, nothing is checked.
+    /// frontmost, active app, must be shown (a focused window can never be a background tab). While another
+    /// app's window still ranks first, before the attention commit lands, nothing is checked.
     private func checkFocusedWindowNeverHidden(_ context: String) {
         guard let focused = state.windows.first(where: { $0.lastFocusOrder == 0 }),
               !(focused.wid.map { widsInSpaceTransition.contains($0) } ?? false),
@@ -390,5 +389,41 @@ final class TestReducerRunner {
                 violation(context, "group g\(gid) representative is #\(actual), focus says #\(expected)")
             }
         }
+    }
+}
+
+extension TrackedWindowState {
+    /// The window at the front of the MRU, i.e. the one the model currently calls "where the user is".
+    var mruFrontWid: CGWindowID? { windows.first { $0.lastFocusOrder == 0 }?.wid }
+}
+
+/// The shared `TrackedWindow` fixture for the reducer tests: an ordinary visible window with a thumbnail.
+func trackedWindow(_ wid: CGWindowID, _ pid: pid_t, _ title: String? = nil, order: Int, isMinimized: Bool = false,
+                   spaceIds: [UInt64] = [1], spaceIndexes: [Int] = [1],
+                   size: CGSize? = CGSize(width: 800, height: 600), position: CGPoint? = CGPoint(x: 10, y: 10),
+                   cgsPhantomLatch: Bool = false, isOrderedIn: Bool = false, creationOrder: Int? = nil) -> TrackedWindow {
+    TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: title ?? "w\(wid)", size: size, position: position,
+        spaceIds: spaceIds, spaceIndexes: spaceIndexes, isMinimized: isMinimized, cgsPhantomLatch: cgsPhantomLatch,
+        isOrderedIn: isOrderedIn, lastFocusOrder: order, creationOrder: creationOrder ?? Int(wid), hasThumbnail: true)
+}
+
+/// Test shorthand: a COMPLETED Space answer, and nil titles meaning no tab read (`.unknown`).
+extension ReducerInput {
+    static func discoveryLanded(wid: CGWindowID, accepted: Bool, newlyTracked: Bool,
+                                adoptedAsInactiveTab: Bool, queriedSpaceIds: [UInt64], isOrderedIn: Bool,
+                                tabTitles: [String]?, tabGroupToken: TabGroupToken?) -> Self {
+        .discoveryLanded(wid: wid, accepted: accepted, newlyTracked: newlyTracked,
+            adoptedAsInactiveTab: adoptedAsInactiveTab, spaceMembership: .known(queriedSpaceIds),
+            isOrderedIn: isOrderedIn, tabGroup: tabObservation(tabTitles, tabGroupToken))
+    }
+
+    static func titleAndTabsRead(wid: CGWindowID, tabTitles: [String]?, tabGroupToken: TabGroupToken?,
+                                 reconcileTabs: Bool, changedSoFar: Bool) -> Self {
+        .titleAndTabsRead(wid: wid, tabGroup: tabObservation(tabTitles, tabGroupToken), reconcileTabs: reconcileTabs,
+            changedSoFar: changedSoFar)
+    }
+
+    private static func tabObservation(_ titles: [String]?, _ token: TabGroupToken?) -> TabGroupObservation {
+        titles.map { TabGroupObservation.group(titles: $0, token: token) } ?? .unknown
     }
 }

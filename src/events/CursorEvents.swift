@@ -59,7 +59,7 @@ class CursorEvents {
             case .otherMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleOtherMouseUp(cgEvent)
             case .mouseMoved: return handleMouseMoved(cgEvent)
             case .tapDisabledByUserInput, .tapDisabledByTimeout:
-                if shouldBeEnabled { CGEvent.tapEnable(tap: eventTap!, enable: true) }
+                reEnableTapIfNeeded()
                 return Unmanaged.passUnretained(cgEvent)
             default: return Unmanaged.passUnretained(cgEvent)
         }

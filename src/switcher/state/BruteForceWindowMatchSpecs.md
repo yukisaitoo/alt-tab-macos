@@ -111,7 +111,7 @@ What that shape excludes, measured the same day:
 - **Stray Space-less windows** at other positions, such as a 260×234 Terminal window and a 500×500 TextEdit one.
 
 What it cannot exclude: a window an app keeps after closing it, and the background tabs of another tabbed
-window whose frozen frame is this one's (a same-frame window on another Space, #6146; a fullscreen window, whose
+window whose frozen frame is this one's (a same-frame window on another Space; a fullscreen window, whose
 tabs keep its old windowed frame), are the same shape at the same place. So:
 
 - every window of that shape, tracked or not, counts, and they must number EXACTLY the tab bar's other

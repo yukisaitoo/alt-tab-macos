@@ -35,6 +35,9 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
 - While the panel is open, a 0.2s check of the pointer keeps it while the pointer is in the panel, on the
   shown icon, in the strip between them, or while a new hover is pending (at most 1s). Otherwise the panel
   hides after 0.25s unless one of those comes back.
+- That check polls on purpose: the Dock icon and the strip belong to another process, so no tracking area sees
+  the pointer there; it runs only while the panel is open or a dismissed icon is under the pointer; and the 1s
+  pending limit must expire even when the pointer is still.
 - Moving to another icon keeps the panel until the new one is ready, then it moves and refills in place.
 - Any click in another app, a tile click, the app quitting, or the switcher opening hides it
   (`AppWindowsPanelSpecs.md`).

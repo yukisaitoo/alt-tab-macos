@@ -1,8 +1,8 @@
 import XCTest
 
 /// Pins the `BruteForceWindowMatch` decisions. Pure data in, no AX, no IPC, no globals. Matching inactive tabs
-/// by window id is section G and `isPlausibleInactiveTab` section F, each explained at its MARK.
-/// `isTargetWindowRoot`, the decision extracted from `AXUIElement.windowsByBruteForce`, is sections A–E:
+/// by window id is section E and `isPlausibleInactiveTab` section D, each explained at its MARK.
+/// `isTargetWindowRoot`, the decision extracted from `AXUIElement.windowsByBruteForce`, is sections A–C:
 ///
 /// `_AXUIElementGetWindow` returns the containing window's id for a window's DESCENDANTS too, so a
 /// brute-force scan that stops at the first wid match returns a descendant (`AXOutline` / `AXMenuButton` /
@@ -57,44 +57,7 @@ final class BruteForceWindowMatchTests: XCTestCase {
             candidateWid: nil, candidateRole: kAXWindowRole, targetWid: Self.targetWid))
     }
 
-    // MARK: - D. Scan-order invariant (descendant before root)
-    // D and E run the kernel over rows in scan order with a loop written here; they do not cover the
-    // adapter's own loop in `AXUIElement.windowsByBruteForce`.
-
-    func testScanSelectsRootNotEarlierDescendant() {
-        // Captured Finder rows: the AXOutline sits BEFORE the AXWindow in scan order.
-        let candidates: [(wid: CGWindowID?, role: String?)] = [
-            (Self.targetWid, kAXOutlineRole), // element 697
-            (Self.targetWid, kAXWindowRole),  // element 698 (the real window)
-        ]
-        let picked = candidates.firstIndex {
-            BruteForceWindowMatch.isTargetWindowRoot(candidateWid: $0.wid, candidateRole: $0.role, targetWid: Self.targetWid)
-        }
-        XCTAssertEqual(picked, 1, "the scan must skip the earlier AXOutline and select the AXWindow root")
-    }
-
-    // MARK: - E. One traversal can collect several target roots
-
-    func testBatchCollectsEveryRequestedRootWithoutAcceptingDescendants() {
-        let requested: Set<CGWindowID> = [Self.targetWid, Self.otherWid]
-        let candidates: [(wid: CGWindowID?, role: String?)] = [
-            (Self.targetWid, kAXOutlineRole),
-            (Self.targetWid, kAXWindowRole),
-            (777, kAXWindowRole),
-            (Self.otherWid, kAXGroupRole),
-            (Self.otherWid, kAXWindowRole),
-        ]
-        var remaining = requested
-        for candidate in candidates {
-            guard let wid = candidate.wid, remaining.contains(wid),
-                  BruteForceWindowMatch.isTargetWindowRoot(
-                    candidateWid: wid, candidateRole: candidate.role, targetWid: wid) else { continue }
-            remaining.remove(wid)
-        }
-        XCTAssertTrue(remaining.isEmpty, "one traversal must collect both roots and ignore their earlier descendants")
-    }
-
-    // MARK: - F. Whose tab is it? (the 2026-08-01 cross-window adoption)
+    // MARK: - D. Whose tab is it? (the 2026-08-01 cross-window adoption)
 
     /// The two Finder windows of the capture: parked 520pt apart, every tab titled "lwouis".
     private static let requester = CGRect(x: 80, y: 80, width: 1000, height: 440)
@@ -155,7 +118,7 @@ final class BruteForceWindowMatchTests: XCTestCase {
             otherWindowsOfApp: [(Self.otherWid, Self.otherWindow)]))
     }
 
-    // MARK: - G. Matching inactive tabs by window id (`windowIdTabCount`, `inactiveTabsByWindowId`)
+    // MARK: - E. Matching inactive tabs by window id (`windowIdTabCount`, `inactiveTabsByWindowId`)
 
     // A 3-tab stock Terminal window measured on macOS 27: the visible tab, its two background tabs, Terminal's
     // 1680×30 strips and a small stray window, all ordered out and Space-less like the tabs.

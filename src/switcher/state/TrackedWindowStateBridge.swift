@@ -19,7 +19,7 @@ class TrackedWindowStateBridge {
         var state = snapshot()
         var effects = WindowEventReducer.reduce(&state, input)
         // **The attention decision lands inside the SAME dispatch.** Deferring it to the next runloop turn
-        // would let the switcher draw one frame with the old order.
+        // would let the switcher draw one frame from the old focus order: a stale preselected tile or group tab.
         let attention = AttentionEngine.dispatched(input)
         if let pid = attention.readPid { effects.append(.readFocusedWindowOnActivation(pid: pid)) }
         if let attention = attention.attention {

@@ -74,7 +74,7 @@ Several independent signals locate tabs, used at different times:
     Space-less, a second group at the same frame), which one is undecidable, and guessing would hide a real
     window — so the whole fold is refused. The bound is scoped to that clause because the model legitimately
     holds MORE candidates than the window has tabs while a wid-minting tab switch is in flight (retired wids
-    aren't swept yet, generator seed 163). A group the count alone formed stays count-only
+    aren't swept yet). A group the count alone formed stays count-only
     (`TabGroupsTable.countOnlyGroups`, projected as `groupFormedByTabCountOnly`): its links are the count's
     guess, and taking them as confirmation would lift the bound on every later pass, folding in and hiding a
     separate same-frame window moved to another desktop (Space-less, ordered out). A group keeping a
@@ -199,7 +199,7 @@ Several independent signals locate tabs, used at different times:
     which is why the test is `hasGenuineSpace` on both counts.
   - **No member spoken for by another group** — every member unlinked, or in ONE group the cluster wholly
     contains. A size cluster routinely holds a SUBSET of each of two windows (a tabbed window's members drift
-    apart in size as its tab bar resizes it) and totals one window's tab count by coincidence: generator seed 27
+    apart in size as its tab bar resizes it) and totals one window's tab count by coincidence: the scenario generator
     folded window B's held ex-active into window A, the membership union bridged in the rest, and one group
     spanned two real windows with B showing ZERO tiles. The "geometry never merges two groups" filter does not
     save it — A's active was the most recently focused, so that filter waives itself as a sanctioned takeover,

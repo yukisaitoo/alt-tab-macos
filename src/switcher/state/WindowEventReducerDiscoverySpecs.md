@@ -2,8 +2,8 @@
 
 An untracked surface can be a real window still being prepared, or an auxiliary popup that will never be
 switchable. Moving the latter every display frame must not repeatedly enumerate its app's accessibility
-windows (#6147). On macOS 27 the reporter's 300×200 nonactivating borderless panel reproduced an
-`auxiliarySurface` rejection after almost every frame of a 350ms glide.
+windows. On macOS 27 the reporter's 300×200 nonactivating borderless panel reproduced an
+admission rejection after almost every frame of a 350ms glide.
 
 The first untracked move reserves discovery immediately. Further moves of that wid within one second
 emit nothing, including while discovery is still in flight. Later movement retries with fresh evidence;

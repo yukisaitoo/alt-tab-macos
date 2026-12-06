@@ -33,23 +33,8 @@ enum LabelAndControl {
         button.translatesAutoresizingMaskIntoConstraints = false
         for (i, preference) in macroPreferences.enumerated() {
             button.setWidth(segmentWidth, forSegment: i)
-            var hasImage = false
             if let preference = preference as? SfSymbolMacroPreference {
                 button.setImage(segmentImage(preference.symbol, preference.localizedString, button, segmentWidth), forSegment: i)
-                hasImage = true
-            }
-            // When the segment is too narrow to fit its label, AppKit truncates with `…` and gives
-            // no other affordance to read the full text. Set a tooltip so hovering reveals it.
-            // Skip the tooltip when the label fits cleanly — hovering visible text and seeing it
-            // again as a tooltip is annoying noise. The width math is approximate (AppKit doesn't
-            // expose the exact text-drawing rect inside a segment): we subtract the typical
-            // left+right segment padding plus the symbol image and its gap.
-            let label = preference.localizedString
-            let textWidth = segmentLabelWidth(label, button)
-            let imageWidth: CGFloat = hasImage ? 16 + 4 : 0
-            let availableTextWidth = segmentWidth - 12 - imageWidth
-            if textWidth > availableTextWidth {
-                button.setToolTip(label, forSegment: i)
             }
         }
         button.selectedSegment = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences)

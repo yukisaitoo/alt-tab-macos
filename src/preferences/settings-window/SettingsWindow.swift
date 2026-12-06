@@ -58,13 +58,6 @@ private final class SettingsFlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-private final class SidebarTableView: NSTableView {
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        super.mouseDown(with: event)
-    }
-}
-
 /// Laid out like System Settings: a sidebar of sections and one page per section, headed by its name (see
 /// `SettingsWindowSpecs.md`).
 class SettingsWindow: NSWindow {
@@ -91,11 +84,10 @@ class SettingsWindow: NSWindow {
     private let sidebarContainer = NSView()
     private let contentContainer = NSView()
     private let sidebarScrollView = NSScrollView()
-    private let sidebarTableView = SidebarTableView()
+    private let sidebarTableView = NSTableView()
     private let rightScrollView = NSScrollView()
     private var sections = [SettingsSection]()
     private var selectedSectionId: String?
-    private var liveResizeOriginX: CGFloat?
 
     /// Settings keeps overlay scrollers: its pages are laid out at a fixed width, and a legacy scroller would squeeze
     /// them by its 17pt. AppKit restyles every scroll view when "Show scroll bars" changes, so `SystemScrollerStyleEvents`
@@ -111,10 +103,14 @@ class SettingsWindow: NSWindow {
         maxSize = NSSize(width: windowWidth, height: CGFloat.greatestFiniteMagnitude)
         setupWindow()
         setupView()
-        let hasSavedFrame = setFrameAutosaveNameSafely("SettingsWindow")
-        if !hasSavedFrame {
+        if !setFrameAutosaveNameSafely("SettingsWindow") {
+            // `App.showSecondaryWindow` restores the saved frame, so the first one is saved here rather than left
+            // to AppKit's autosave of frame changes.
             setContentSize(NSSize(width: windowWidth, height: Self.defaultWindowHeight))
+            NSScreen.updatePreferred()
+            NSScreen.preferred.repositionPanel(self)
             center()
+            saveFrame(usingName: frameAutosaveName)
         }
         Self.shared = self
     }
@@ -301,20 +297,6 @@ class SettingsWindow: NSWindow {
 }
 
 extension SettingsWindow: NSWindowDelegate {
-    func windowWillStartLiveResize(_ notification: Notification) {
-        liveResizeOriginX = frame.origin.x
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        guard inLiveResize, let liveResizeOriginX else { return }
-        guard frame.origin.x != liveResizeOriginX else { return }
-        setFrameOrigin(NSPoint(x: liveResizeOriginX, y: frame.origin.y))
-    }
-
-    func windowDidEndLiveResize(_ notification: Notification) {
-        liveResizeOriginX = nil
-    }
-
     func windowWillClose(_ notification: Notification) {
         // Defer to the next runloop tick: tearing down view trees, removing observers,
         // and dropping the last strong ref to `self` while AppKit is still inside its own

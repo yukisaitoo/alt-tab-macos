@@ -1,5 +1,4 @@
 import Cocoa
-import ApplicationServices.HIServices.AXUIElement
 
 @dynamicMemberLookup
 class Application: NSObject {
@@ -46,9 +45,9 @@ class Application: NSObject {
     /// `icon.cgImage(forProposedRect:)` followed by `context.draw` works for every user; `cgImage.draw`,
     /// `icon.draw()` and `icon.bestRepresentation()` > `bestRep.draw(in:)` return nil for some users. Since Big Sur,
     /// macOS pads app icons with a constant margin (larger since Tahoe, see `appIconPadding`); this crops it.
-    static func appIconWithoutPadding(_ icon: NSImage?) -> CGImage? {
+    static func appIconWithoutPadding(_ icon: NSImage?, _ size: NSSize) -> CGImage? {
         guard let icon else { return nil }
-        let finalWidth = max(TilesPanel.maxPossibleAppIconSize.width, TilesPanel.maxPossibleAppIconSize.height)
+        let finalWidth = max(size.width, size.height)
         // we hardcode cropping values based on a reference 1024 icon, and depending on the macOS version
         let padding = appIconPadding * (finalWidth / (1024 - appIconPadding * 2))
         // we need a bigger image size, since we'll crop to reach finalWidth
@@ -147,17 +146,21 @@ class Application: NSObject {
     /// doesn't block the fetch launch makes afterwards.
     private var iconFetchSize: NSSize?
 
-    func fetchAppIcon() {
+    /// `force` re-rasterizes an icon already held, for a new icon size. `screenshotsQueue` runs several
+    /// operations at once, so an older size's result can land after a newer one; it is dropped. A failed
+    /// rasterization keeps the previous icon.
+    func fetchAppIcon(force: Bool = false) {
         let size = TilesPanel.maxPossibleAppIconSize
-        guard icon == nil, iconFetchSize != size else { return }
+        guard force || icon == nil, iconFetchSize != size else { return }
         iconFetchSize = size
         BackgroundWork.screenshotsQueue.addOperation { [weak self] in
             guard let self else { return }
-            let icon = Application.appIconWithoutPadding(self.runningApplication.icon)
+            let icon = Application.appIconWithoutPadding(self.runningApplication.icon, size)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if self.iconFetchSize == size { self.iconFetchSize = nil }
-                if let icon { self.icon = icon }
+                guard let icon, size == TilesPanel.maxPossibleAppIconSize else { return }
+                self.icon = icon
             }
         }
     }

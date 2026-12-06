@@ -65,8 +65,7 @@ class Windows {
         if missionControl == .showAllWindows || missionControl == .showFrontWindows { return false }
         if list.isEmpty { return true }
         // Space/screen membership is refreshed OFF the hot path: reactively on Space change
-        // (WindowServerEvents) and screen change (ScreensEvents), and after show in
-        // `Applications.syncSpacesState`. Here we
+        // (WindowServerEvents), and after show in `Applications.syncSpacesState`. Here we
         // only read the cached values, so there is no blocking SkyLight IPC on the way to rendering. A
         // one-frame staleness (e.g. a window just dragged to another Space) self-corrects via the deferred
         // reconcile. `isPhantom` is DERIVED at read (pure, no IPC — cached `spaceIds` + the CGS latch), so
@@ -175,8 +174,8 @@ class Windows {
         reanchorHover(session, inputs.list)
     }
 
-    /// `closesOneTab`: closing a native tab leaves its window open, drawn by another tab. Minimize, hide,
-    /// quit and fullscreen act on the whole window or app, so its tabs cannot inherit the selection.
+    /// `closesOneTab`: closing a native tab leaves its window open, drawn by another tab. Minimize, hide
+    /// and fullscreen act on the whole window or app, so its tabs cannot inherit the selection.
     static func commitToActionTarget(_ window: Window, closesOneTab: Bool) {
         guard let session = SwitcherSession.current else { return }
         session.userPickedSelection = true
@@ -521,7 +520,7 @@ class Windows {
                   let position = window.position, let size = window.size else { return nil }
             return PhysicalSurface(wid: wid, bounds: CGRect(origin: position, size: size),
                 level: WindowAdmissionResolver.normalLevel, isVisible: isShowing(window),
-                isFullscreen: window.isFullscreen && !window.isFullscreenMirrored)
+                isFullscreen: window.tracked.genuineIsFullscreen)
         }
     }
 
@@ -707,7 +706,6 @@ class Windows {
             if let wid = w.cgWindowId {
                 AXCallScheduler.shared.removeEntries(withPrefix: "wid-\(wid)-")
                 Applications.titleThrottler.removeEntry(withKey: "\(wid)-title")
-                Applications.screenshotThrottler.removeEntry(withKey: Applications.screenshotThrottleKey(wid))
                 Applications.forgetTabRead(wid)
                 Applications.forgetAcquisitionFailure(wid)
                 WindowThumbnails.forgetWindow(wid)

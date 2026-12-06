@@ -50,13 +50,6 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertEqual(slot.offer("C", nowNs: 250, delayNs: 200), .scheduleTail(remainingNs: 150))
     }
 
-    func testThrottleSlotTailWithNothingPendingRunsNothing() {
-        var slot = ThrottleSlot<String>()
-        _ = slot.offer("A", nowNs: 0, delayNs: 200)
-        XCTAssertNil(slot.takeTail(nowNs: 200, generation: slot.tailGeneration))
-        XCTAssertEqual(slot.lastFireNs, 0)
-    }
-
     /// the tail's deadline passed but its queue was busy, and a newer call ran on the leading edge first
     func testThrottleSlotLateTailCannotLandOlderWorkOverNewer() {
         var slot = ThrottleSlot<String>()

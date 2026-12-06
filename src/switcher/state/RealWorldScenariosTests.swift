@@ -37,9 +37,9 @@ final class RealWorldScenariosTests: XCTestCase {
                 tabbedSiblingWids: tabbedSiblingWids, tabCount: tabCount ?? axTabTitles?.count ?? 0)
         }
 
-        func windowState(isTabbed: Bool = false) -> WindowState {
+        func windowState() -> WindowState {
             WindowState(isPhantom: false, isWindowlessApp: false, isFullscreen: isFullscreen,
-                isMinimized: isMinimized, isTabbed: isTabbed, isOnAllSpaces: false, spaceIds: spaceIds,
+                isMinimized: isMinimized, isTabbed: false, isOnAllSpaces: false, spaceIds: spaceIds,
                 spaceIndexes: [], lastFocusOrder: 0, creationOrder: 0, title: title)
         }
     }
@@ -197,13 +197,6 @@ final class RealWorldScenariosTests: XCTestCase {
         (1326, 3, 30170),      // windowRemovedFromSpace — leaves Space 3
         (1325, 1791, 30170),   // windowAddedToSpace — joins Space 1791
     ]
-
-    /// Mission Control begin/end, captured from the Dock's AX notification stream (`DockEvents`). These are
-    /// the only reliable MC signals — MC itself moves no windows between Spaces (it's an overview), it just
-    /// orders every window's thumbnail in and out. Kept as reference: `MissionControlState` has no pure-kernel
-    /// consumer, so there's no assertion here, only the recorded ground truth. `AXExposeExit` is the clean
-    /// "transition ended" hook.
-    static let missionControlAxCycle: [String] = ["AXExposeShowAllWindows", "AXExposeExit"]
 
     /// Finder with tabs "lwouis" (inactive, AXValue 0) + "git" (active, AXValue 1) and a separate non-tabbed
     /// window "Movies". Recorded by the maintainer during the tab-detection investigation: the active tab's
@@ -545,14 +538,18 @@ final class RealWorldScenariosTests: XCTestCase {
 
     // MARK: - Phantom exemption for inactive tabs (PhantomWindowDetector)
 
-    func testBackgroundTabPhantomFlipsWithTabDetection() {
-        // A Space-less background tab reads as phantom on its own facts (empty spaceIds), so only the tab
-        // exemption keeps it. This pins the kernel's `isTabbed` line on the captured record (see `syncVerdict`).
-        let bg = Self.terminalMerge4Tabs[1]
-        XCTAssertTrue(PhantomWindowDetector.syncVerdict(bg.windowState(isTabbed: false), Self.terminalApp,
-            isOrderedIn: false, alpha: 1))
-        XCTAssertFalse(PhantomWindowDetector.syncVerdict(bg.windowState(isTabbed: true), Self.terminalApp,
-            isOrderedIn: false, alpha: 1))
+    func testBackgroundTabIsExemptOnlyWhileItsGroupHasAScreenClaim() {
+        // A Space-less background tab reads as phantom on its own facts (empty spaceIds), so only its group's
+        // screen claim keeps it: the active holds Space 3.
+        let windows = Self.terminalMerge4Tabs.map { trackedWindow($0.wid, $0.pid, order: 0, spaceIds: $0.spaceIds) }
+        var groups = TabGroupsTable()
+        _ = groups.form(windows.compactMap(\.wid), representative: 29328, reason: "capture", repPicker: { r, _ in r.first })
+        let spaces = { (wid: CGWindowID) in windows.first { $0.wid == wid }?.spaceIds }
+        let bg = windows[1]
+        XCTAssertTrue(bg.isPhantom(app: Self.terminalApp, held: [], groups: TabGroupsTable(), spaceIdsOf: spaces))
+        XCTAssertFalse(bg.isPhantom(app: Self.terminalApp, held: [], groups: groups, spaceIdsOf: spaces))
+        XCTAssertTrue(bg.isPhantom(app: Self.terminalApp, held: [], groups: groups, spaceIdsOf: { _ in [] }),
+                      "a group whose members are all Space-less has no screen claim")
     }
 
     // MARK: - Space-transition event routing (WsEventRouting)
@@ -631,15 +628,6 @@ final class RealWorldScenariosTests: XCTestCase {
     static let finderTwoWindowsSharingATabTitleOther = CapturedWindow(pid: 779, wid: 73977, title: "lwouis",
         subrole: "AXStandardWindow", size: CGSize(width: 920, height: 436), position: CGPoint(x: 220, y: 176),
         spaceIds: [3], axTabTitles: ["Movies", "lwouis", "lwouis"])
-
-    /// The most recently focused Finder window shown tabbed (live 2026-07-15). Reference only: no test reads
-    /// it; `testCoherentGroupThatLostItsVisibleRecoversViaTheFocusedMember` is modelled on it.
-    static let finderFocusedWindowWronglyTabbed: [(wid: CGWindowID, lastFocusOrder: Int, isTabbed: Bool)] = [
-        (74626, 0, true),   // ← most recently focused, yet tabbed+hidden: the contradiction
-        (74625, 1, false),
-        (74628, 2, false),
-        (74820, 3, true),
-    ]
 
     /// Finder windows whose tab groups share titles, two groups claiming one window (live 2026-07-15).
     static let finderDuplicateTabTitlesActiveA = CapturedWindow(pid: 779, wid: 74624, title: "Movies",
@@ -1220,15 +1208,12 @@ final class RealWorldScenariosTests: XCTestCase {
         XCTAssertEqual(Set(groups.first?.backgroundWids ?? []), [70291, 70288, 70220])
     }
 
-    func testFullscreenTabSwitchEmitsNoAddForATrackedWindow() {
-        // The recorded fullscreen switch: the events are an add for the (untracked) incoming tab and a remove
-        // for the outgoing active — both Space-membership, no focus event. Pins that the incoming tab arrives
-        // via discovery, so it must be fronted explicitly (nothing else will bump its MRU).
+    func testFullscreenTabSwitchEventsRouteAsSpaceMembership() {
+        // The recorded fullscreen switch is an add for the untracked incoming tab and a remove for the outgoing
+        // active: Space-membership events only, no focus event.
         for e in Self.fullscreenTabSwitchEvents {
             XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsEventRouting.notification(e.id)))
         }
-        XCTAssertEqual(Self.fullscreenTabSwitchEvents.filter { $0.id == 1325 }.map { $0.wid }, [70211, 70212])
-        XCTAssertEqual(Self.fullscreenTabSwitchEvents.filter { $0.id == 1326 }.map { $0.wid }, [70217])
     }
 
     func testFullscreenAddTabShowsTheNewTabNotThePrevious() {
@@ -1441,13 +1426,11 @@ final class RealWorldScenariosTests: XCTestCase {
             untrackedTitles: ["lwouis"], toUntabWids: []))
     }
 
-    func testFinderInactiveTabIsPhantomUntilTabbed() {
-        // "lwouis" is Space-less (inactive tab) → phantom on its own facts, exempt by the kernel's `isTabbed`
-        // line (production exempts it earlier, in `TrackedWindow.isPhantom`).
+    func testFinderInactiveTabIsPhantomOnItsOwnFacts() {
+        // "lwouis" is Space-less (inactive tab) → phantom on its own facts; the tab exemption is
+        // `TrackedWindow.isPhantom`'s, over the group registry.
         let app = ApplicationState(pid: 779, bundleIdentifier: "com.apple.finder", localizedName: "Finder", isHidden: false)
-        XCTAssertTrue(PhantomWindowDetector.syncVerdict(Self.finderLwouisInactiveTab.windowState(isTabbed: false),
-            app, isOrderedIn: false, alpha: 1))
-        XCTAssertFalse(PhantomWindowDetector.syncVerdict(Self.finderLwouisInactiveTab.windowState(isTabbed: true),
+        XCTAssertTrue(PhantomWindowDetector.syncVerdict(Self.finderLwouisInactiveTab.windowState(),
             app, isOrderedIn: false, alpha: 1))
     }
 

@@ -1,6 +1,6 @@
 # Attention model — Specs
 
-The kernel behind `AttentionOrderSpecs.md`, which is the one-page statement of what may move the window
+The kernel behind `AttentionOrderSpecs.md`, which is the one-page statement of what may move the focus
 order. Attention as two levels: which app has it, and which of that app's windows has it. The two come from
 different places and are never compared with each other.
 

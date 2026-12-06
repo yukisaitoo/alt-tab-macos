@@ -14,7 +14,7 @@ decision, not a pure function of its own.
 A minimized window is off-screen by definition, and the OS never orders one in for any other reason — a Space
 re-show brings back the Space's on-screen windows and leaves its minimized ones minimized. So the event
 settles it with no timing at all, and that same `true → false` transition is the one thing that distinguishes
-a restore from a Space re-show. Keying on the flag keeps the rule from widening into Space re-shows (#5849).
+a restore from a Space re-show. Keying on the flag keeps the rule from widening into Space re-shows.
 
 Nothing a query can ask is prompt on this path. MEASURED live on 2026-08-04 (macOS 26, `AXPress` on the
 Dock's `AXMinimizedWindowDockItem`, 8/8): the Dock press emits the 815 within ~30ms, but the app keeps
@@ -68,7 +68,7 @@ Inactive tabs mirror their active tab's minimized state, so the un-minimize re-d
 (`reconcile`) instead of just writing the field; otherwise the background tabs stay flagged minimized behind a
 window plainly on screen.
 
-## The on-screen bit that tab-grouping reads (#5954)
+## The on-screen bit that tab-grouping reads
 
 `TrackedWindow.isOrderedIn` is the WindowServer's ordered-in bit, and `TabGroupResolver` reads it to refuse
 folding a window the OS still shows (an on-screen window is nobody's background tab — a real background tab

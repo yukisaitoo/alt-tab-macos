@@ -63,6 +63,7 @@ enum WindowAdmissionReason: String, Equatable {
     case mainWindow
     case customWindowRoot
     case auxiliarySurface
+    case unplaceableSurface
     case untitledDialog
     case undersizedCustomSurface
     case nonWindowRole
@@ -117,7 +118,7 @@ enum WindowAdmissionResolver {
         if let semantic, isAuxiliary(semantic.subrole) { return .reject(.auxiliarySurface) }
         if evidence == .attention { return attentionDecision(physical, semantic, describedSiblings) }
         guard let semantic else { return .latent(.awaitingAccessibility) }
-        guard admissiblePlacement(physical, semantic) else { return .reject(.auxiliarySurface) }
+        guard admissiblePlacement(physical, semantic) else { return .reject(.unplaceableSurface) }
         if semantic.isWindowRole && semantic.isMain == true { return .destination(.mainWindow) }
         if semantic.subrole == kAXStandardWindowSubrole { return .destination(.conventionalWindow) }
         if semantic.subrole == kAXDialogSubrole {
@@ -182,7 +183,7 @@ enum WindowAdmissionResolver {
     /// (`testExactAttentionKeepsAStandardWindowWithATextFieldRole`).
     private static func attentionDecision(_ physical: PhysicalSurface, _ semantic: SemanticSurface?,
                                           _ describedSiblings: [PhysicalSurface]) -> SwitchDestinationDecision {
-        guard admissiblePlacement(physical, semantic) else { return .reject(.auxiliarySurface) }
+        guard admissiblePlacement(physical, semantic) else { return .reject(.unplaceableSurface) }
         if semantic == nil, let owner = fullscreenChromeOwner(physical, describedSiblings) {
             return .represent(parentWid: owner, .fullscreenChrome)
         }

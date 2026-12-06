@@ -73,7 +73,7 @@ class TilesView {
         let old = TilesPanel.maxPossibleAppIconSize.width
         TilesPanel.updateMaxPossibleAppIconSize()
         if old != TilesPanel.maxPossibleAppIconSize.width {
-            Applications.updateAppIcons()
+            Applications.list.forEach { $0.fetchAppIcon(force: true) }
         }
         rebuildContentHierarchy()
         TilesPanel.shared.contentView = contentView
@@ -136,10 +136,10 @@ class TilesView {
             }
             return leadingSide ? NSMinX($0.frame) < originCenter : NSMaxX($0.frame) > originCenter
         }) ?? iterable.last else { return }
-        guard let targetIndex = TilesView.recycledViews.firstIndex(of: targetView) else { return }
-        SwitcherSession.current?.performUserSelection {
-            Windows.updateSelectedAndHoveredWindowIndex(targetIndex)
-        }
+        guard let targetIndex = TilesView.recycledViews.firstIndex(of: targetView),
+              let session = SwitcherSession.current else { return }
+        session.userPickedSelection = true
+        Windows.updateSelectedAndHoveredWindowIndex(targetIndex)
     }
 
     static func updateItemsAndLayout(_ preservedScrollOrigin: CGPoint?) {
@@ -393,7 +393,11 @@ class ScrollView: NSScrollView {
     }
 }
 
-/// Stops AppKit's recursive key-state and layout walks at the document view; see `TileView`.
+/// AppKit recursively walks every view under a window during makeKeyAndOrderFront and resize:
+/// `_windowChangedKeyState` marks NSControl subviews needsDisplay, and `_layoutSubtreeWithOldSize:` drives the
+/// autoresize layout pass. The switcher positions its tile views explicitly in `TilesView.updateItemsAndLayout`, so
+/// both walks are pure overhead below this view; these no-op overrides stop the recursion here. Measured: AppKit then
+/// never calls those methods on a tile or on the overlay.
 class TilesDocumentView: FlippedView {
     // periphery:ignore - AppKit private overrides, found by the ObjC runtime rather than called
     @objc func _windowChangedKeyState() {}

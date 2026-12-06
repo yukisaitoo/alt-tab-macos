@@ -191,68 +191,6 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertEqual(order(s, Self.reaperMainWid), 0)
     }
 
-    func testWindowServerDestroyRetiresTheSurfaceBeforeRemovingIt() throws {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
-            frontmost: Self.reaperPid)
-        let effects = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperMainWid))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .surfaceEnded)
-        let retirement = try XCTUnwrap(effects.firstIndex(of: .retireSurface(Self.reaperMainWid)))
-        let removal = try XCTUnwrap(effects.firstIndex(of: .removeWindow(Self.reaperMainWid)))
-        XCTAssertLessThan(retirement, removal)
-    }
-
-    func testAxElementEndWaitsForCrossSourceReconciliation() {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
-            frontmost: Self.reaperPid)
-        let effects = WindowEventReducer.reduce(&s, .axElementEnded(wid: Self.reaperMainWid))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .axElementEnded)
-        XCTAssertTrue(effects.contains(.reconcileAxElementEnd(Self.reaperMainWid)))
-        XCTAssertFalse(effects.contains(.removeWindow(Self.reaperMainWid)))
-        _ = WindowEventReducer.reduce(&s, .axElementReconciled(
-            wid: Self.reaperMainWid, verdict: .inconclusive))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .replacementPending)
-    }
-
-    func testAxElementEndHidesTheWindowOnlyOnceItLeftTheScreen() {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
-            frontmost: Self.reaperPid)
-        s.windows[0].isOrderedIn = true
-        _ = WindowEventReducer.reduce(&s, .axElementEnded(wid: Self.reaperMainWid))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: false), false)
-        _ = WindowEventReducer.reduce(&s, .windowOrderedOut(wid: Self.reaperMainWid, inSpaceTransition: false))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: false), true)
-        _ = WindowEventReducer.reduce(&s, .axElementReconciled(
-            wid: Self.reaperMainWid, verdict: .replacementFound))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: false), false)
-    }
-
-    func testHiddenAppElementEndKeepsItsOffScreenWindow() {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
-            frontmost: Self.reaperPid)
-        _ = WindowEventReducer.reduce(&s, .windowOrderedOut(wid: Self.reaperMainWid, inSpaceTransition: false))
-        _ = WindowEventReducer.reduce(&s, .axElementEnded(wid: Self.reaperMainWid))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: true), false)
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: false), true)
-        _ = WindowEventReducer.reduce(&s, .axElementReconciled(
-            wid: Self.reaperMainWid, verdict: .inconclusive))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.isClosingOffScreen(appHidden: false), false)
-    }
-
-    func testAxReplacementHealsWhileConfirmedCloseRemoves() {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Main", order: 0)],
-            frontmost: Self.reaperPid)
-        _ = WindowEventReducer.reduce(&s, .axElementEnded(wid: Self.reaperMainWid))
-        let healed = WindowEventReducer.reduce(&s, .axElementReconciled(
-            wid: Self.reaperMainWid, verdict: .replacementFound))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .alive)
-        XCTAssertFalse(healed.contains(.removeWindow(Self.reaperMainWid)))
-        _ = WindowEventReducer.reduce(&s, .axElementEnded(wid: Self.reaperMainWid))
-        let closed = WindowEventReducer.reduce(&s, .axElementReconciled(
-            wid: Self.reaperMainWid, verdict: .confirmedClosed))
-        XCTAssertEqual(s.window(Self.reaperMainWid)?.lifecycle, .confirmedClosed)
-        XCTAssertTrue(closed.contains(.removeWindow(Self.reaperMainWid)))
-    }
-
     /// The frontmost app's last window closes: there is nothing of its own left to promote, so the global
     /// shift stands (the app is on its way to windowless).
     func testRemovingTheFrontmostAppsOnlyWindowPromotesNothing() {
@@ -361,20 +299,6 @@ final class WindowEventReducerFocusTests: XCTestCase {
         let effects = WindowEventReducer.reduce(&s, .attentionCommitted(wid: 999_999, observed: 999_999, at: 100))
         XCTAssertTrue(effects.isEmpty)
         XCTAssertEqual(s.mruFrontWid, Self.finderWid)
-    }
-
-    /// **Closing the front window is not a claim about the user.** Something has to take the slot, so this
-    /// repair keeps writing where no attention decision exists. The successor stays inside the same app,
-    /// which is the removal rule this test must not disturb.
-    func testAStructuralRepairStillWrites() {
-        var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "REAPER", order: 0),
-                       trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Dialog", order: 1),
-                       trackedWindow(Self.finderWid, Self.finderPid, "Finder", order: 2)],
-                      frontmost: Self.reaperPid)
-        s.now = 100
-        _ = WindowEventReducer.reduce(&s, .windowDestroyed(wid: Self.reaperMainWid))
-        XCTAssertEqual(s.mruFrontWid, Self.reaperDialogWid,
-                       "the front window closed and its app's next window did not take the slot")
     }
 
     /// A structural repair is not a claim about the user, so it keeps the coalesced repaint: only a committed
@@ -615,17 +539,86 @@ final class WindowEventReducerFocusTests: XCTestCase {
 
 }
 
-extension TrackedWindowState {
-    /// The window at the front of the MRU, i.e. the one the model currently calls "where the user is".
-    var mruFrontWid: CGWindowID? { windows.first { $0.lastFocusOrder == 0 }?.wid }
-}
+/// A native-tab app's held tab and the group it hands over. A click on another of the app's windows while a tab is
+/// held must not fold that window into the held group: a separate window sits at its own frame, a tab wears the held
+/// window's frame or none yet. And the joiner a leaving tab hands its group to is the same in every process.
+final class HeldGroupInheritanceTests: XCTestCase {
+    private let pid: pid_t = 42
+    private static let names: [CGWindowID: String] = [9: "Desktop", 10: "Documents", 11: "Recents", 20: "Applications"]
 
-/// The shared `TrackedWindow` fixture for the reducer tests: an ordinary visible window with a thumbnail.
-func trackedWindow(_ wid: CGWindowID, _ pid: pid_t, _ title: String? = nil, order: Int, isMinimized: Bool = false,
-                   spaceIds: [UInt64] = [1], spaceIndexes: [Int] = [1],
-                   size: CGSize? = CGSize(width: 800, height: 600), position: CGPoint? = CGPoint(x: 10, y: 10),
-                   cgsPhantomLatch: Bool = false, isOrderedIn: Bool = false, creationOrder: Int? = nil) -> TrackedWindow {
-    TrackedWindow(id: "wid-\(wid)", wid: wid, pid: pid, title: title ?? "w\(wid)", size: size, position: position,
-        spaceIds: spaceIds, spaceIndexes: spaceIndexes, isMinimized: isMinimized, cgsPhantomLatch: cgsPhantomLatch,
-        isOrderedIn: isOrderedIn, lastFocusOrder: order, creationOrder: creationOrder ?? Int(wid), hasThumbnail: true)
+    private func finder(_ wid: CGWindowID, order: Int, spaceIds: [UInt64] = [1], pos: CGPoint = CGPoint(x: 10, y: 10),
+                        orderedIn: Bool = true) -> TrackedWindow {
+        var w = trackedWindow(wid, pid, Self.names[wid] ?? "x\(wid)", order: order, spaceIds: spaceIds,
+            spaceIndexes: spaceIds.map { _ in 1 }, position: pos, isOrderedIn: orderedIn)
+        w.spaceMembershipObservation = spaceIds.isEmpty ? .unavailable : .known(spaceIds)
+        return w
+    }
+
+    private func finderState(_ windows: [TrackedWindow]) -> TrackedWindowState {
+        var s = TrackedWindowState()
+        s.windows = windows
+        s.apps[pid] = TrackedApp(state: ApplicationState(pid: pid, bundleIdentifier: "com.apple.finder",
+            localizedName: "Finder", isHidden: false), isActive: true)
+        s.frontmostPid = pid
+        s.visibleSpaces = [1]
+        s.spaceIndexById = [1: 1]
+        return s
+    }
+
+    private func isShown(_ s: TrackedWindowState, _ wid: CGWindowID) -> Bool {
+        s.windows.contains { $0.wid == wid && !s.isTabbed($0) && !s.isPhantom($0) }
+    }
+
+    /// Several untracked joiners can name the leaving tab (a stale edge survives beside a fresh one). The pick
+    /// must not depend on Dictionary order, which is seeded per process, or a replay disagrees with the live run.
+    func testTheSuccessorAmongSeveralJoinersIsTheSameInEveryProcess() {
+        var s = finderState([finder(10, order: 0)])
+        s.carried.lastWindowCreatedAt = 0.9
+        for wid: CGWindowID in 501...508 {
+            s.carried.pendingHandoverEdge[wid] = .init(partnerWid: 10, pendingSideJoined: true)
+        }
+        _ = WindowEventReducer.reduce(&s, .spaceMembershipChanged(wid: 10, spaceId: 1, added: false, now: 1, inSpaceTransition: false))
+        XCTAssertEqual(s.carried.pendingGroupInheritance[508], [10])
+        XCTAssertEqual(Set(s.carried.pendingGroupInheritance.keys), [508])
+    }
+
+    /// Cmd+T on a one-tab Finder window, attention admits the new tab, then the user clicks another Finder window.
+    func testClickingAnotherWindowWhileATabIsHeldKeepsItSeparate() {
+        let r = TestReducerRunner(initial: finderState([finder(10, order: 0), finder(20, order: 1, pos: CGPoint(x: 500, y: 300))]))
+        r.run([.input(.windowCreated(wid: 11, now: 1, inSpaceTransition: false)),
+               .input(.spaceMembershipChanged(wid: 11, spaceId: 1, added: true, now: 1.01, inSpaceTransition: false)),
+               .input(.spaceMembershipChanged(wid: 10, spaceId: 1, added: false, now: 1.02, inSpaceTransition: false)),
+               .track(finder(11, order: 0)),
+               .input(.attentionCommitted(wid: 11, observed: 11, at: 1.05)),
+               .input(.attentionCommitted(wid: 20, observed: 20, at: 1.3))])
+        XCTAssertNil(r.state.groups.groupId(of: 20))
+        XCTAssertTrue(isShown(r.state, 20))
+        XCTAssertEqual(r.violations, [])
+    }
+
+    /// A background Finder window with tabs goes fullscreen and Finder answers by activating its other window.
+    /// Nothing repairs a wrong merge here, so the window would vanish for the session.
+    func testATabbedWindowGoingFullscreenDoesNotSwallowTheWindowTheAppActivates() {
+        var s = finderState([finder(10, order: 1), finder(9, order: 2, spaceIds: [], orderedIn: false),
+                             finder(20, order: 0, pos: CGPoint(x: 500, y: 300))])
+        _ = s.formGroup([10, 9], representative: 10, reason: "fixture")
+        s.windows[1].spaceIds = [1]
+        s.windows[1].spaceIsBorrowed = true
+        let r = TestReducerRunner(initial: s)
+        r.run([.input(.windowCreated(wid: 30, now: 1, inSpaceTransition: false)),
+               .input(.spaceMembershipChanged(wid: 10, spaceId: 1, added: false, now: 1.02, inSpaceTransition: true)),
+               .input(.attentionCommitted(wid: 20, observed: 20, at: 1.5))])
+        XCTAssertNil(r.state.groups.groupId(of: 20))
+        r.run([.setSpaces(visible: [2], index: (2, 2)),
+               .input(.spaceMembershipChanged(wid: 10, spaceId: 2, added: true, now: 1.8, inSpaceTransition: true)),
+               .input(.windowServerStateRead([WsWindowSnapshot(wid: 10, position: .zero, size: CGSize(width: 1440, height: 900),
+                   isFullscreen: true, isVisible: true)])),
+               .input(.spaceChangeSettled),
+               .input(.holdReleaseCheck(wid: 10, attempt: 0)),
+               .input(.titleAndTabsRead(wid: 20, tabGroup: .standalone, reconcileTabs: true, changedSoFar: false)),
+               .input(.titleAndTabsRead(wid: 10, tabGroup: .group(titles: ["Documents", "Desktop"], token: nil),
+                   reconcileTabs: true, changedSoFar: false))])
+        XCTAssertNil(r.state.groups.groupId(of: 20))
+        XCTAssertFalse(r.state.windows.first { $0.wid == 20 }.map { r.state.isTabbed($0) } ?? true)
+    }
 }

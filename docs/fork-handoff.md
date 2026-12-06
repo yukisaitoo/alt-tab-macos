@@ -10,9 +10,9 @@ the per-app window panel in `src/app-windows-panel/`), Settings trimmed to what 
 
 Check `git status` and `git log -1` first: the owner commits, sometimes with an earlier suggested message.
 
-**Fresh previews on summon**: captures go in tile order (front window first,
-`CaptureOrder`); Cmd+Tab orders the switcher front and key at alpha 0 and `TilesPanel.reveal()` shows it once the
-front window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). The Dock panel does the same: ordered
+**Fresh previews on summon**: captures put the selected window first, then the
+rest in tile order (`CaptureOrder`); Cmd+Tab orders the switcher front and key at alpha 0 and `TilesPanel.reveal()` shows it once the
+selected window's capture lands, at most 100ms (`App.revealPanelAfterCapture`). The Dock panel does the same: ordered
 front at alpha 0 (so `DockPreviews` sees `visiblePid`), it fades in once its shown windows' captures land, at most
 100ms (`AppWindowsPanel.fadeInAfterCaptures`). A crossfade for later captures was tried and rejected by the owner
 (2026-12-04): new captures just replace the image. Rules in `WindowCaptureEventsSpecs.md` "Summon"; the debug log
@@ -72,11 +72,42 @@ removed; dead code, parameters and defaults dropped; access narrowed; vacuous te
   `rawExistingWindowIds`; LoginItem no longer falls back to a literal `~/Library`; Carbon hotkey handlers stay
   installed once added (`removeHandlerIfNeeded` almost never fired).
 
-Left for later: the review's medium and architecture items and everything its plan lists as Deferred; issue numbers
-on lines the review didn't cite (e.g. several in `WindowEventReducer.swift`). `testTitleReadThatChangesMembershipLeavesAFixedPoint`
-passes vacuously: made unconditional, its asserts fail because the fixture never moves 21 into 20's group, so its
-stale-mirror check has never run; it needs a fixture that really moves membership. Light/Dark switching was
-checked on screen by the owner and the titles follow.
+`testTitleReadThatChangesMembershipLeavesAFixedPoint` passes vacuously: made unconditional, its asserts fail
+because the fixture never moves 21 into 20's group, so its stale-mirror check has never run; it needs a fixture
+that really moves membership. Light/Dark switching was checked on screen by the owner and the titles follow.
+
+**Cleanup-review round 2 (2026-12-06):** the review's architecture items, round 1's deferred items and its
+"Uncertain" section, planned in the same plan file (decisions D1-D9 approved as recommended). Fixes:
+- Apps created before the permission gate (the WindowServer tap runs first) never got an AX observer: work queued
+  on `AxObserverRegistry` before `BackgroundWork.start()` makes its thread is dropped. Known apps are registered
+  right after `start()`.
+- Settings: `showSecondaryWindow` unhides AltTab and deminiaturizes the window before ordering it front, so the
+  fallback that built a second `SettingsWindow` is gone; the first-launch frame is centered and saved in init.
+- One app-icon fetch path that drops results for a stale size; the pre-macOS 26 private-API capture no longer
+  reads `Window.tracked` off main.
+- Also: shared focused-window read, one `Locked` wrapper, taps re-enable through one helper, the permissions window
+  sizes its cards itself, the exception enums live in `ExceptionEntry.swift` for both targets, shared xcconfig
+  settings, unused rpath and codesign flags dropped, and tests moved beside their specs.
+
+Swift 6.4.2's Release optimizer crashed (CopyPropagation ownership error) compiling `AppWindowsSelection.select`
+once file batching changed; `ExceptionMatcher.hidesWindow` is `@inline(never)` to avoid it. Debug builds and the
+unit tests never hit it, so run `bash ai/install.sh` (Release) after changes that move files.
+
+Skipped with reasons in the plan; `highlight(_:)` → one `refreshHighlight()` (doc:959/1869) needs an owner
+on-screen session, because any single redraw changes edge cases (a stale index, zero-frame tiles).
+
+**Checked on screen by the owner (round 2):** live title updates for an app activated before permissions were
+granted; Settings opens once after ⌘W and after minimizing; the Exceptions separators and the permissions window;
+icons after several size changes; ⌘H hides AltTab and picking Settings in the switcher brings it back. ⌘H is new:
+neither upstream nor the fork had it. AppKit disables the standard `hide:` item for an accessory app (measured with a
+standalone probe: disabled under `.accessory`, enabled under `.regular`), so the menu item calls `App.hideApp`.
+
+First launch (saved frame and `settingsWindowShownOnFirstLaunch` deleted) opens Settings centered and alone,
+checked by the owner. Settings AppKit probes, settled on screen with each workaround switched off: the sidebar's
+`makeFirstResponder` subclass, the live-resize x pinning and `TableGroupSetView.acceptsFirstResponder` changed
+nothing on screen and are gone (a click on blank page space doesn't end shortcut recording either way; the owner
+accepts that). The per-tile `_windowChangedKeyState`/`_layoutSubtreeWithOldSize:` no-ops were never called (logged
+during summon, cycle, hover and app switches) and are gone; `TilesDocumentView` stops both walks.
 
 **Open:** after Reset the app restarts without reopening Settings (`settingsWindowShownOnFirstLaunch` survives
 Reset); reopen it if the owner wants that. Dock previews pick the first instance when one app runs as two processes
@@ -159,10 +190,12 @@ fails (two tiles for a 3-tab window; `TestScenarioGenerator.knownFailingSeeds`).
   Exceptions list (prefix matching on bundle ID, at a dot boundary, is intended; the Dock panel follows only each
   entry's "Hide in Dock previews" setting), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
   Reset (in General → Troubleshooting), `Benchmark`, `MainThreadStall`, `MainThreadWatchdog`, snapshot mode, the
-  test scenario simulator (the safety net for window tracking).
+  test scenario simulator (the safety net for window tracking). `Preferences.migrateWindowOrder` moves the old
+  `windowOrder` value to `switcherOrder`; keep it until old installs are gone.
 - **Removed** (find originals with `git log upstream/master -- <path>`): the paid tier, Sparkle, AppCenter,
-  translations, settings export/import, preference migrations, search, window preview, drag and drop, other
-  switcher styles, extra shortcuts and Option+Tab, the preferences symlink warning, "Window title contains", ⌘-drag icon removal, select-previous, vim keys, select-on-hover, cursor-follows-focus,
+  translations, settings export/import, upstream's preference migrations, search, window preview, drag and drop, other
+  switcher styles, extra shortcuts and Option+Tab, the preferences symlink warning, "Window title contains", the
+  recency window orders (recently focused, recently created), ⌘-drag icon removal, select-previous, vim keys, select-on-hover, cursor-follows-focus,
   "Group apps", the "Group tabs" setting, the under-cursor filters, Theme, animations, hide/quit buttons and quitting apps, the custom About
   window, illustrations, the welcome popover, the bundled SF Pro font, QA hooks, telemetry, the CLI.
 - **Shortcuts:** `holdShortcut` (⌘) + `nextWindowShortcut` (⇥). AltTab switches the system ⌘⇥ off while it runs

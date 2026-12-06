@@ -15,9 +15,10 @@ shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs run
 - **`TrackedWindowState`** (pure, both targets): the whole orchestration state — the window list in `Windows.list`
   order (title/geometry matching is order-sensitive), app facts, the `TabGroupsTable` registry, the
   hold/pending sets, the activation entries, Space topology. Synthetic facts (`held`, `spaceIsBorrowed`,
-  `isFullscreenMirrored`) are first-class fields; `TrackedWindowState.tabWindow` is the ONE projection to the
-  kernels, masking or forwarding each — the synthetic-fact rule, enforced in ONE place: the live model's
-  last group mutation (`TabGroups.repPicker`) goes through this same projection rather than a copy of it.
+  `isFullscreenMirrored`) are first-class fields. Tab grouping and admission read fullscreen through
+  `TrackedWindow.genuineIsFullscreen`; the filters read the mirrored value on purpose.
+  `TrackedWindowState.tabWindow` is the only projection to the tab kernels: the live model's last group
+  mutation (`TabGroups.repPicker`) goes through it rather than a copy.
 - **`ReducerInput`**: one WindowServer event (create/destroy/move/resize/order/focus/Space add-remove/Space
   change), one async read RESULT landing (discovery, title+tabs, WS state, the Spaces re-query, liveness,
   the CGS window lists), or one timer check firing (hold release, drag-out, standalone tab). Each case carries

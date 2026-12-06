@@ -1,10 +1,7 @@
-// docs: https://help.apple.com/xcode/mac/11.4/#/itcaec37c2a6
-
 #include "base.xcconfig"
 
 CODE_SIGN_IDENTITY = Local Self-Signed // created by scripts/codesign/setup_local.sh
 CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO // keeps get-task-allow out, so debuggers can't attach
-OTHER_CODE_SIGN_FLAGS = --deep --options runtime // hardened runtime
 SWIFT_COMPILATION_MODE = wholemodule
 SWIFT_OPTIMIZATION_LEVEL = -Osize // smaller binary; the app has no CPU-bound Swift path
 GCC_OPTIMIZATION_LEVEL = s // optimize for size; Xcode default for Release but explicit

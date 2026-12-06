@@ -66,8 +66,8 @@ the tap on `.tapDisabledByTimeout`/`.tapDisabledByUserInput` while it should be 
 wake, where the tap can be disabled without a callback.
 
 **Allowed to block** (nothing the user is mid-gesture for waits on them): `SystemPermissions` checks on
-`permissionsCheckQueue`; `Application.fetchAppIcon` / `Applications.updateAppIcons` on `screenshotsQueue` (56ms
-first read per process, so it must stay there); thumbnail capture on `screenshotsQueue`; window commands on
+`permissionsCheckQueue`; `Application.fetchAppIcon` on `screenshotsQueue` (56ms first read per
+process, so it must stay there); thumbnail capture on `screenshotsQueue`; window commands on
 `accessibilityCommandsQueue`; `UserDefaults` reads through `CachedUserDefaults`; Settings UI.
 
 ## Measuring

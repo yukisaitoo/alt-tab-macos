@@ -55,6 +55,10 @@ enum ExceptionMatcher {
     /// `activeAppOverride` is set when the filter is "Active app" and this window's app is the active
     /// one: the user asked to see this app's windows, which is a stronger intent than the Exceptions
     /// list, so no hide rule applies.
+    ///
+    /// Not inlined: Swift 6.4.2's Release optimizer (CopyPropagation) aborts with an ownership-verifier error
+    /// when this is inlined through `WindowFilterResolver.shouldShow` into `AppWindowsSelection.select`.
+    @inline(never)
     static func hidesWindow(_ s: WindowState, _ app: ApplicationState, exceptions: [ExceptionEntry],
                             activeAppOverride: Bool = false) -> Bool {
         guard !activeAppOverride, let id = app.bundleIdentifier else { return false }
