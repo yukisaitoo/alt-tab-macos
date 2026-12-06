@@ -23,7 +23,6 @@ class Preferences {
         "settingsWindowShownOnFirstLaunch": "false",
         "holdShortcut": defaultShortcut("⌘"),
         "nextWindowShortcut": defaultShortcut("⇥"),
-        "appsToShow": AppsToShowPreference.all.indexAsString,
         "spacesToShow": SpacesToShowPreference.all.indexAsString,
         "screensToShow": ScreensToShowPreference.all.indexAsString,
         "showMinimizedWindows": ShowHowPreference.show.indexAsString,
@@ -55,7 +54,6 @@ class Preferences {
     static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.choice("appearanceSize", AppearanceSizePreference.allCases) }
     static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.choice("showOnScreen", ShowOnScreenPreference.allCases) }
     static var showTitles: ShowTitlesPreference { CachedUserDefaults.choice("showTitles", ShowTitlesPreference.allCases) }
-    static var appsToShow: AppsToShowPreference { CachedUserDefaults.choice("appsToShow", AppsToShowPreference.allCases) }
     static var spacesToShow: SpacesToShowPreference { CachedUserDefaults.choice("spacesToShow", SpacesToShowPreference.allCases) }
     static var screensToShow: ScreensToShowPreference { CachedUserDefaults.choice("screensToShow", ScreensToShowPreference.allCases) }
     static var showMinimizedWindows: ShowHowPreference { CachedUserDefaults.choice("showMinimizedWindows", ShowHowPreference.allCases) }

@@ -47,7 +47,6 @@ class ControlsPage {
     private static func makeFilteringTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Filtering", comment: ""), width: SettingsWindow.contentWidth)
         let rows: [(String, String, [ChoicePreference])] = [
-            (NSLocalizedString("Show windows from apps", comment: ""), "appsToShow", AppsToShowPreference.allCases),
             (NSLocalizedString("Show windows from Spaces", comment: ""), "spacesToShow", SpacesToShowPreference.allCases),
             (NSLocalizedString("Show windows from screens", comment: ""), "screensToShow", ScreensToShowPreference.allCases),
             (NSLocalizedString("Show minimized windows", comment: ""), "showMinimizedWindows", ShowHowPreference.allCases),

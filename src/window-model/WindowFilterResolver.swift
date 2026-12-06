@@ -7,8 +7,6 @@ import Foundation
 /// the cheaper filters.
 enum WindowFilterResolver {
     static func shouldShow(_ s: WindowState, _ app: ApplicationState,
-                           onlyFrontmostApp: Bool = false,       // appsToShow == .active
-                           excludeFrontmostApp: Bool = false,    // appsToShow == .nonActive
                            hideHidden: Bool = false,             // showHiddenWindows == .hide
                            hideWindowless: Bool = false,         // showWindowlessApps == .hide
                            hideFullscreen: Bool = false,         // showFullscreenWindows == .hide
@@ -16,16 +14,11 @@ enum WindowFilterResolver {
                            onlyVisibleSpaces: Bool = false,      // spacesToShow == .visible
                            onlyNonVisibleSpaces: Bool = false,   // spacesToShow == .nonVisible
                            onlyPreferredScreen: Bool = false,    // screensToShow == .showingAltTab
-                           frontmostPid: pid_t? = nil,
                            visibleSpaceIds: [UInt64] = [],       // CGSSpaceID === UInt64
                            exceptions: [ExceptionEntry] = [],
                            isOnPreferredScreen: @autoclosure () -> Bool) -> Bool {
         !s.isPhantom &&
-            // Asking for the active app overrides the Exceptions list's hide rules; see `ExceptionMatcher.hidesWindow`.
-            !ExceptionMatcher.hidesWindow(s, app, exceptions: exceptions,
-                activeAppOverride: onlyFrontmostApp && frontmostPid == app.pid) &&
-            !(onlyFrontmostApp && frontmostPid != app.pid) &&
-            !(excludeFrontmostApp && frontmostPid == app.pid) &&
+            !ExceptionMatcher.hidesWindow(s, app, exceptions: exceptions) &&
             !(hideHidden && app.isHidden) &&
             ((!hideWindowless && s.isWindowlessApp) ||
                 !s.isWindowlessApp &&

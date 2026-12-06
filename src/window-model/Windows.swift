@@ -63,8 +63,6 @@ class Windows {
         guard !window.tracked.isClosingOffScreen(appHidden: window.application.isHidden) else { return false }
         return WindowFilterResolver.shouldShow(
             window.state, window.application.state,
-            onlyFrontmostApp: f.appsToShow == .active,
-            excludeFrontmostApp: f.appsToShow == .nonActive,
             hideHidden: f.showHiddenWindows == .hide,
             hideWindowless: f.showWindowlessApps == .hide,
             hideFullscreen: f.showFullscreenWindows == .hide,
@@ -72,7 +70,6 @@ class Windows {
             onlyVisibleSpaces: f.spacesToShow == .visible,
             onlyNonVisibleSpaces: f.spacesToShow == .nonVisible,
             onlyPreferredScreen: f.screensToShow == .showingAltTab,
-            frontmostPid: Applications.frontmostPid,
             visibleSpaceIds: Spaces.visibleSpaces,
             exceptions: f.exceptions,
             isOnPreferredScreen: window.isOnScreen(NSScreen.preferred))
@@ -485,7 +482,6 @@ class Windows {
 /// The filter preferences, read once per pass of `Windows.shouldShowTheUser` instead of once per window.
 private struct WindowFilters {
     let exceptions: [ExceptionEntry]
-    let appsToShow: AppsToShowPreference
     let showHiddenWindows: ShowHowPreference
     let showWindowlessApps: ShowHowPreference
     let showFullscreenWindows: ShowHowPreference
@@ -496,7 +492,6 @@ private struct WindowFilters {
     static func snapshot() -> WindowFilters {
         WindowFilters(
             exceptions: Preferences.exceptions,
-            appsToShow: Preferences.appsToShow,
             showHiddenWindows: Preferences.showHiddenWindows,
             showWindowlessApps: Preferences.showWindowlessApps,
             showFullscreenWindows: Preferences.showFullscreenWindows,

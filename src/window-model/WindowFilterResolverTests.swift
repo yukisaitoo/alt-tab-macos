@@ -3,8 +3,8 @@ import XCTest
 /// Documents the "which windows show in the switcher" matrix by pinning
 /// `WindowFilterResolver.shouldShow` against canonical `WindowState` / `ApplicationState` snapshots.
 ///
-/// Groups: A always-excluded · B app scope · C hidden apps · D windowless · E fullscreen ·
-/// F minimized · G spaces · H screens · I tabs · J combinations.
+/// Groups: A always-excluded · B hidden apps · C windowless · D fullscreen · E minimized · F spaces ·
+/// G screens · H tabs · I combinations.
 final class WindowFilterResolverTests: XCTestCase {
 
     private func ws(isPhantom: Bool = false, isWindowlessApp: Bool = false, isFullscreen: Bool = false,
@@ -37,47 +37,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       exceptions: [except], isOnPreferredScreen: true))
     }
 
-    /// Asking for the active app overrides a blanket hide rule for the frontmost app.
-    func testActiveAppScopeOverridesABlanketHideForTheFrontmostApp() {
-        let except = ExceptionEntry(bundleIdentifier: "com.x", hide: .always, ignore: .none)
-        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(), appState(pid: 100, bundleIdentifier: "com.x.app"),
-            onlyFrontmostApp: true, frontmostPid: 100, exceptions: [except], isOnPreferredScreen: true))
-    }
-
-    /// Being frontmost alone is not the override: without the active-app scope the hide rule applies.
-    func testBeingFrontmostWithoutTheActiveAppScopeKeepsTheHide() {
-        let except = ExceptionEntry(bundleIdentifier: "com.x", hide: .always, ignore: .none)
-        XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(pid: 100, bundleIdentifier: "com.x.app"),
-            frontmostPid: 100, exceptions: [except], isOnPreferredScreen: true))
-    }
-
-    // MARK: - B. App scope (appsToShow)
-
-    func testOnlyFrontmostAppHidesNonFrontmost() {
-        XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(pid: 100),
-                                                       onlyFrontmostApp: true, frontmostPid: 200,
-                                                       isOnPreferredScreen: true))
-    }
-
-    func testOnlyFrontmostAppShowsFrontmost() {
-        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(), appState(pid: 100),
-                                                      onlyFrontmostApp: true, frontmostPid: 100,
-                                                      isOnPreferredScreen: true))
-    }
-
-    func testExcludeFrontmostAppHidesFrontmost() {
-        XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(pid: 100),
-                                                       excludeFrontmostApp: true, frontmostPid: 100,
-                                                       isOnPreferredScreen: true))
-    }
-
-    func testExcludeFrontmostAppShowsNonFrontmost() {
-        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(), appState(pid: 100),
-                                                      excludeFrontmostApp: true, frontmostPid: 200,
-                                                      isOnPreferredScreen: true))
-    }
-
-    // MARK: - C. Hidden apps (⌘H)
+    // MARK: - B. Hidden apps (⌘H)
 
     func testHideHiddenHidesHiddenApp() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(appIsHidden: true),
@@ -89,7 +49,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       hideHidden: false, isOnPreferredScreen: true))
     }
 
-    // MARK: - D. Windowless apps
+    // MARK: - C. Windowless apps
 
     func testWindowlessShownByDefault() {
         XCTAssertTrue(WindowFilterResolver.shouldShow(ws(isWindowlessApp: true), appState(),
@@ -108,7 +68,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       visibleSpaceIds: [1], isOnPreferredScreen: false))
     }
 
-    // MARK: - E. Fullscreen
+    // MARK: - D. Fullscreen
 
     func testHideFullscreenHidesFullscreen() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(isFullscreen: true), appState(),
@@ -120,7 +80,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       hideFullscreen: false, isOnPreferredScreen: true))
     }
 
-    // MARK: - F. Minimized
+    // MARK: - E. Minimized
 
     func testHideMinimizedHidesMinimized() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(isMinimized: true), appState(),
@@ -132,7 +92,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       hideMinimized: false, isOnPreferredScreen: true))
     }
 
-    // MARK: - G. Spaces
+    // MARK: - F. Spaces
 
     func testOnlyVisibleSpacesHidesWindowNotInVisibleSpace() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(spaceIds: [99]), appState(),
@@ -166,7 +126,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                        isOnPreferredScreen: true))
     }
 
-    // MARK: - H. Screens
+    // MARK: - G. Screens
 
     func testOnlyPreferredScreenHidesOffScreenWindow() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(), appState(),
@@ -198,20 +158,20 @@ final class WindowFilterResolverTests: XCTestCase {
                                                        isOnPreferredScreen: true))
     }
 
-    // MARK: - I. Tabs (macOS native tabs)
+    // MARK: - H. Tabs (macOS native tabs)
 
     func testNonFrontmostTabHidden() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(isTabbed: true), appState(), isOnPreferredScreen: true))
     }
 
-    // MARK: - J. Combinations
+    // MARK: - I. Combinations
 
     func testAllFiltersOnAndWindowPassesEachShows() {
         XCTAssertTrue(WindowFilterResolver.shouldShow(
             ws(spaceIds: [1]), appState(pid: 100),
-            onlyFrontmostApp: true, hideHidden: true, hideWindowless: true, hideFullscreen: true,
+            hideHidden: true, hideWindowless: true, hideFullscreen: true,
             hideMinimized: true, onlyVisibleSpaces: true, onlyPreferredScreen: true,
-            frontmostPid: 100, visibleSpaceIds: [1], isOnPreferredScreen: true))
+            visibleSpaceIds: [1], isOnPreferredScreen: true))
     }
 
     func testPhantomBeatsWindowlessShow() {

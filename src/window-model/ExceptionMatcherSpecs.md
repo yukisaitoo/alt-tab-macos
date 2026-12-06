@@ -17,8 +17,6 @@ All share a **bundle-id gate**: an exception applies to an app iff it *covers* t
 
 - **Hide rules**: `.none` never hides; `.always` always hides; `.whenNoOpenWindow` hides only the
   windowless placeholder row.
-- **Active-app override**: when `activeAppOverride` is set (filter is "Active app" and this is the active
-  app), no hide rule applies: the shortcut intent beats the Exceptions list.
 - **Ignore rules**: `.always` disables shortcuts whenever the app is frontmost; `.whenFullscreen` only
   while the app is in a fullscreen context (see Fullscreen context below); `.none` never.
 - **Bundle-id gate**: an entry covers the bundle id equal to it and every id under it at a component boundary:

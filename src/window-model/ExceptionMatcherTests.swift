@@ -71,16 +71,6 @@ final class ExceptionMatcherTests: XCTestCase {
                                                     exceptions: [entry("com.foo", hide: .none)]))
     }
 
-    func testActiveAppOverrideIgnoresAlwaysHide() {
-        XCTAssertFalse(ExceptionMatcher.hidesWindow(ws(), appState(bundleId: "com.foo.bar"),
-                                                    exceptions: [entry("com.foo", hide: .always)], activeAppOverride: true))
-    }
-
-    func testActiveAppOverrideIgnoresWhenNoOpenWindowHide() {
-        XCTAssertFalse(ExceptionMatcher.hidesWindow(ws(isWindowlessApp: true), appState(bundleId: "com.foo"),
-                                                    exceptions: [entry("com.foo", hide: .whenNoOpenWindow)], activeAppOverride: true))
-    }
-
     // MARK: - C. disablesShortcuts (bundle-id prefix gate + ignore rule)
 
     func testDisablesShortcutsWhenIgnoreAlways() {
