@@ -298,7 +298,7 @@ struct TrackedWindowState: Equatable {
         /// did take keys is fronted by its app's own answer, not from here. Also gates tab-grouping's
         /// `activeIsNewlyDiscovered`. Cleared on focus, destroy and removal.
         var recentlyCreated = Set<CGWindowID>()
-        /// wids that got a `windowRemovedFromSpace` (1326) while still UNtracked — the delta was dropped because
+        /// wid → the Space a `windowRemovedFromSpace` (1326) took it off while it was still UNtracked — the delta was dropped because
         /// there was no `Window` to apply it to. During a rapid tab burst a new tab backgrounds (loses its Space)
         /// before its async discovery lands, so discovery would otherwise keep the wrong current-Space default and
         /// the background tab would show as a separate window until the next show. The reducer's

@@ -14,7 +14,8 @@ class TrackedWindowStateBridge {
     static var carried = TrackedWindowState.Carried()
     /// How long the shell waits before each of the reducer's re-checks (hold-release, drag-out, the standalone-tab
     /// check) and before the re-reads `WindowEventReducer.transparentRereadLimit` bounds. The reducer owns the
-    /// attempt caps (`holdReleaseMaxAttempts`, `dragOutMaxAttempts`), so the wall-clock backstop is cap × this.
+    /// attempt caps (`holdReleaseMaxAttempts`, `dragOutMaxAttempts`), so the wall-clock backstop is cap × this:
+    /// changing this silently rescales those caps, so keep the two in view together.
     private static let recheckInterval: TimeInterval = 0.4
 
     /// Snapshot → reduce → apply → execute, in one call — the shell's one entry point into the reducer.
