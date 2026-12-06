@@ -26,8 +26,8 @@ signal(SIGTRAP) { s in
 // the signal handler and onto a queue. Nothing `emergencyExit` does is async-signal-safe (it messages
 // objects, allocates, logs), and a handler that runs while the interrupted thread holds the objc runtime's
 // lock re-enters it: the process then dies with "BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an
-// os_unfair_lock", from inside `printStackTrace`. Measured over one QA pass: 76 quits, one of them aborted
-// that way (2026-09-17 00:18:30), which reads as the app crashing on whatever was running at the time.
+// os_unfair_lock", from inside the stack dump. Measured over one QA pass: 76 quits, one of them aborted
+// that way.
 // `SIG_IGN` comes first, or the default action kills us before the source is ever dispatched.
 let queuedSignals = [SIGTERM, SIGINT, SIGHUP]
 // On its own queue rather than main: a quit must not wait on a main thread wedged inside a slow app's
@@ -51,29 +51,19 @@ sigemptyset(&handledMask)
 (queuedSignals + [SIGTRAP]).forEach { sigaddset(&handledMask, $0) }
 pthread_sigmask(SIG_UNBLOCK, &handledMask, nil)
 
-// - if the app crashes in objective-c code, an NSException may be sent
-// we intercept the exception, and do an emergency exit
 NSSetUncaughtExceptionHandler { (exception) in
     emergencyExit("Exiting after receiving uncaught NSException", exception)
 }
 
 App.shared.run()
 
-func printStackTrace() {
-    let stackSymbols = Thread.callStackSymbols
-    for symbol in stackSymbols {
-        print(symbol)
-    }
-}
-
-// during an emergency exit, we re-enable the native command+tab, and log
 // note: _exit, not exit. exit runs atexit handlers and static destructors, which tear down
 // framework state (e.g. mutexes) while other threads are still running. AppKit's event thread
 // then crashes with 'mutex lock failed: Invalid argument'
 fileprivate func emergencyExit(_ logs: Any?...) {
     setNativeCommandTabEnabled(true)
     print(logs.map { "\($0 ?? "nil")" }.joined(separator: " "))
-    printStackTrace()
+    Thread.callStackSymbols.forEach { print($0) }
     makeSureAllCapturesAreFinished()
     Logger.drain()
     fflush(stdout)
@@ -83,12 +73,9 @@ fileprivate func emergencyExit(_ logs: Any?...) {
 
 func makeSureAllCapturesAreFinished() {
     ActiveWindowCaptures.beginTermination()
-    let timeout = 5.0
-    let startTime = DispatchTime.now()
-    var elapsedTime = 0.0
-    while ActiveWindowCaptures.outstandingCount() > 0 && elapsedTime <= timeout {
+    let deadline = DispatchTime.now() + 5
+    while ActiveWindowCaptures.outstandingCount() > 0, DispatchTime.now() < deadline {
         Logger.warning { "There are \(ActiveWindowCaptures.outstandingCount()) screenshots in progress. We need to wait for them to avoid a bug where macOS shows permission dialogs to the user for no reason." }
         Thread.sleep(forTimeInterval: 0.1)
-        elapsedTime = Double(DispatchTime.now().uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000_000
     }
 }

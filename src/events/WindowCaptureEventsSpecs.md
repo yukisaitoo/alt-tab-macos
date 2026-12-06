@@ -12,7 +12,7 @@ Two public one-shot APIs exist, each broken differently:
 
 - `captureSampleBuffer` returns a zero-copy IOSurface, but Apple implements each call by creating and
   destroying a capture stream. On some machines that churn leaks WindowServer memory until macOS
-  force-logs-out the session (#5786). Each call also emits WindowServer `Creating sharing context` events
+  force-logs-out the session. Each call also emits WindowServer `Creating sharing context` events
   and `Screenshots via streams are inefficient` warnings.
 - `captureScreenshot` (new in macOS 26) creates no per-call stream (zero of the above events), but:
   - it fails with `SCStreamError -3811` for a fullscreen window whose Space is not frontmost (it succeeds
@@ -37,8 +37,8 @@ because the screenshot API fails when their Space is inactive.
   a completion, the watchdog expires that generation by the same rule. It does not retry covered requests
   indefinitely; late requests get their own generation, and a future ordinary refresh can retry expired
   requests. A late callback cannot publish a stale cache or finish a newer generation. Successful callbacks
-  cancel their watchdog. At most one generation is live; calls the watchdog expired cannot be cancelled and can
-  still be outstanding, so a wedged replayd can accumulate one per 5s.
+  cancel their watchdog. Calls the watchdog expired cannot be cancelled and can still be outstanding, so a
+  wedged replayd can accumulate one per 5s.
 - Repeated requests for a covered missing window merge without extending its retry; merging keeps the
   higher priority.
 - A window that a successful discovery covered but didn't list (an app can make a window unshareable) is not
@@ -80,11 +80,9 @@ because the screenshot API fails when their Space is inactive.
   fallback/retry: the thumbnail keeps its previous contents and the next refresh re-routes
   (`captureScreenshot` says why).
 - **The frame status is not trusted**: a `captureSampleBuffer` frame is shown whenever it has an image,
-  whatever its `SCFrameStatus`. Upstream fell back to the image buffer when it moved from `captureImage` to
-  this call (2bce0d2d), which suggests the strict complete-or-started check refused real frames, and a
-  fullscreen window on an inactive Space (the one case this path serves) may plausibly report idle. A
-  status of idle, blank or suspended is logged at debug level, so a real capture can show whether refusing
-  those would be safe.
+  whatever its `SCFrameStatus`: a strict complete-or-started check may refuse real frames, and a fullscreen
+  window on an inactive Space (the one case this path serves) may report idle. A status of idle, blank or
+  suspended is logged at debug level, so a real capture can show whether refusing those would be safe.
 - **Privacy attribution cost is API-independent**: both APIs flip replayd's screen-capture attribution
   (~4 `updateScreenCaptureDidStart` events per capture) and cost systemstatusd the same CPU (measured
   within 2%). Switching APIs fixes the WindowServer leak, not the per-capture attribution overhead.

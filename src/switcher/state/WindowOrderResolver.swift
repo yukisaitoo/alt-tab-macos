@@ -19,32 +19,30 @@ enum WindowOrderResolver {
                                 minimizedAtEnd: Bool = false,    // showMinimizedWindows == .showAtTheEnd
                                 sortType: OrderSortType = .space,
                                 currentSpaceIndex: Int? = nil) -> Bool {
-        // separate buckets for these window types (pushed to the end)
         if windowlessAtEnd && a.state.isWindowlessApp != b.state.isWindowlessApp { return b.state.isWindowlessApp }
         if hiddenAtEnd && a.app.isHidden != b.app.isHidden { return b.app.isHidden }
         if minimizedAtEnd && a.state.isMinimized != b.state.isMinimized { return b.state.isMinimized }
-        // sort within each bucket
         var order = ComparisonResult.orderedSame
-        if sortType == .alphabetical {
-            order = compareByAppNameThenTitle(a, b)
-        }
-        if sortType == .space {
-            if a.state.isOnAllSpaces && b.state.isOnAllSpaces {
-                order = .orderedSame
-            } else if a.state.isOnAllSpaces {
-                order = .orderedAscending
-            } else if b.state.isOnAllSpaces {
-                order = .orderedDescending
-            } else if let s0 = spaceIndex(a, currentSpaceIndex), let s1 = spaceIndex(b, currentSpaceIndex) {
-                order = intOrder(s0, s1)
-            } else if spaceIndex(a, currentSpaceIndex) != nil {
-                order = .orderedAscending
-            } else if spaceIndex(b, currentSpaceIndex) != nil {
-                order = .orderedDescending
-            }
-            if order == .orderedSame {
+        switch sortType {
+            case .alphabetical:
                 order = compareByAppNameThenTitle(a, b)
-            }
+            case .space:
+                if a.state.isOnAllSpaces && b.state.isOnAllSpaces {
+                    order = .orderedSame
+                } else if a.state.isOnAllSpaces {
+                    order = .orderedAscending
+                } else if b.state.isOnAllSpaces {
+                    order = .orderedDescending
+                } else if let s0 = spaceIndex(a, currentSpaceIndex), let s1 = spaceIndex(b, currentSpaceIndex) {
+                    order = intOrder(s0, s1)
+                } else if spaceIndex(a, currentSpaceIndex) != nil {
+                    order = .orderedAscending
+                } else if spaceIndex(b, currentSpaceIndex) != nil {
+                    order = .orderedDescending
+                }
+                if order == .orderedSame {
+                    order = compareByAppNameThenTitle(a, b)
+                }
         }
         if order == .orderedSame {
             order = intOrder(a.state.creationOrder, b.state.creationOrder)

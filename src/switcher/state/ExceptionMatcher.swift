@@ -51,7 +51,6 @@ enum ExceptionMatcher {
     }
 
     /// An exception applies to a window iff it covers the window's app and its `hide` rule fires.
-    /// nil bundle-id never matches.
     ///
     /// `activeAppOverride` is set when the filter is "Active app" and this window's app is the active
     /// one: the user asked to see this app's windows, which is a stronger intent than the Exceptions
@@ -72,7 +71,7 @@ enum ExceptionMatcher {
 
     /// Shortcuts are disabled while an app is frontmost iff a matching exception's `ignore` rule fires:
     /// `.always`, or `.whenFullscreen` while `isFullscreen` (the app's resolved fullscreen context,
-    /// `ShortcutExceptionContextResolver`). nil bundle-id never matches.
+    /// `ShortcutExceptionContextResolver`).
     static func disablesShortcuts(_ app: ApplicationState, isFullscreen: Bool, exceptions: [ExceptionEntry]) -> Bool {
         guard let id = app.bundleIdentifier else { return false }
         return exceptions.contains { e in
@@ -80,7 +79,6 @@ enum ExceptionMatcher {
         }
     }
 
-    /// nil bundle-id never matches.
     static func hidesDockPreview(bundleIdentifier id: String?, exceptions: [ExceptionEntry]) -> Bool {
         guard let id else { return false }
         return exceptions.contains { $0.hideDockPreview && covers($0.bundleIdentifier, bundleId: id) }

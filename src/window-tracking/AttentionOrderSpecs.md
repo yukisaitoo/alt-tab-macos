@@ -31,8 +31,9 @@ lets AltTab's own request back in through some other surface.
 - **`AttentionEngine`** is the impure shell: process generations, the per-process settle, the commit.
 
 The model also exposes a read-only current user context for downstream UX: unknown, front application only,
-or exact represented window. Active-screen placement, initial selection, fullscreen shortcut protection and
-one-window-per-app representation consume this statement. Unknown is never interpreted as “no window”.
+or exact represented window. Active-screen placement (`Screens.active`) and the fullscreen shortcut exception
+(`ShortcutExceptionContextResolver.isFullscreen`) consume this statement. Unknown is never interpreted as
+“no window”.
 
 ## Who may write the order
 
@@ -41,8 +42,8 @@ one-window-per-app representation consume this statement. Unknown is never inter
 - **not AltTab's own switch.** Picking a tile asks the OS to focus a window; the order moves when the OS
   reports that it did (the activation, then the app's answer or the read made after the focus operation).
   A focus that did not take would otherwise leave the order claiming a window the user never reached, and
-  nothing corrects that: the app that kept focus emits nothing (#6055). The activation it provokes is not a way back in either: it
-  names an app, and that app's cached answer is about the window being LEFT, so while AltTab is still
+  nothing corrects that: the app that kept focus emits nothing. The activation it provokes is not a way back
+  in either: it names an app, and that app's cached answer is about the window being LEFT, so while AltTab is still
   awaiting the read it made after the operation, the activation moves nothing and the read is what moves it.
   An app that never answers that read therefore keeps the last confirmed front, which is the degradation
   boundary below rather than an exception to it.
@@ -71,8 +72,7 @@ those mechanisms, but cannot by itself create or dissolve that group.
 ## Where the decision lands
 
 Inside the same dispatch that produced it (`TrackedWindowStateBridge.dispatch`). A decision deferred to the
-next runloop turn would let the switcher draw one frame with the old order first, which is scored
-as "right, but late" rather than right.
+next runloop turn would let the switcher draw one frame with the old order first.
 
 A decision naming an already-represented window checks its cached process owner before committing; this is
 an in-memory comparison, not IPC. One that beat discovery waits for the matching WindowServer row, process
@@ -99,7 +99,7 @@ wedged app likewise names only its process; the model preserves its last confirm
 ## Timing bounds
 
 An app's accessibility answers are settled per process, and only the last one commits. An app raising all
-its windows moves its key window to each in turn and the channel reports every step (#5974: 29ms apart);
+its windows moves its key window to each in turn and the channel reports every step (measured 29ms apart);
 each answer is true, and the run ends where it started, so committing each one would scramble the order. The last
 answer is right both for that and for a genuine switch, so the rule is "wait until the app stops talking",
 with nothing guessed in advance and taken back. One app's burst never delays another app's answer, and a
@@ -111,7 +111,7 @@ These are the only arbitration delays in the attention path. The AX answer's pro
 sequence are captured before the wait; the timer changes commit time, never evidence order, so an exact
 click arriving while AX settles remains newer when the timer fires. Widening the wait is not free: it delays
 every genuine switch by the same amount, against a measured floor of 219ms for the fastest human action ever
-captured. Raises spaced wider than the wait commit separately and #5974's shape returns.
+captured. Raises spaced wider than the wait commit separately, and the raise burst scrambles the order again.
 
 The factless-activation read has a separate 250ms messaging timeout. It is a blocking-IPC safety bound, not
 an arbitration delay: it runs off-main and only when the model has no per-process fact.

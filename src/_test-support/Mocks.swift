@@ -48,17 +48,17 @@ class KeyRepeatTimer {
 }
 
 class Logger {
-    static func debug(_ message: @escaping () -> Any?, file: String = #file, function: String = #function, line: Int = #line, context: Any? = nil) {}
-    static func info(_ message: @escaping () -> Any?, file: String = #file, function: String = #function, line: Int = #line, context: Any? = nil) {}
-    static func warning(_ message: @escaping () -> Any?, file: String = #file, function: String = #function, line: Int = #line, context: Any? = nil) {}
-    static func error(_ message: @escaping () -> Any?, file: String = #file, function: String = #function, line: Int = #line, context: Any? = nil) {}
+    static func debug(_ message: () -> Any?, file: String = #fileID, function: String = #function, line: Int = #line) {}
+    static func info(_ message: () -> Any?, file: String = #fileID, function: String = #function, line: Int = #line) {}
+    static func warning(_ message: () -> Any?, file: String = #fileID, function: String = #function, line: Int = #line) {}
+    static func error(_ message: () -> Any?, file: String = #fileID, function: String = #function, line: Int = #line) {}
 }
 
 class Preferences {
     static var shortcutStyle: ShortcutStylePreference = .focusOnRelease
 }
 
-enum ShortcutStylePreference: CaseIterable {
+enum ShortcutStylePreference {
     case focusOnRelease
     case doNothingOnRelease
 }

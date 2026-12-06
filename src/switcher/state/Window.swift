@@ -1,8 +1,8 @@
 import Cocoa
 
-@dynamicMemberLookup
 /// Live switch destination. WindowServer surfaces which are not destinations remain in
 /// `WindowSurfaceInventory`; native tabs are grouped into logical destinations by `TabGroups`.
+@dynamicMemberLookup
 class Window {
     private static var globalCreationCounter = Int.zero
     private typealias FocusTarget = (wid: CGWindowID, pid: pid_t, element: AXUIElement?, isMinimized: Bool)
@@ -12,9 +12,8 @@ class Window {
     /// reduced one back. A field added to `TrackedWindow` therefore crosses in both directions by
     /// construction; a field-by-field copy cannot promise that.
     ///
-    /// Two of its fields must never be read off it directly: `cgsPhantomLatch` holds only the latched CGS
-    /// verdict (the user-facing value is the derived `isPhantom` below), and `hasThumbnail` mirrors
-    /// `thumbnail`. Kernels receive `state`, which patches the derived values in.
+    /// Two of its fields must never be read off it directly: `cgsPhantomLatch` (see its member below) and
+    /// `hasThumbnail`, which mirrors `thumbnail`. Kernels receive `state`, which patches the derived values in.
     var tracked: TrackedWindow
     /// Canonical data record this window exposes to the switcher's logic kernels (see `WindowState`), with
     /// the derived facts (`isTabbed`, `isPhantom`, the tab hold) patched in.
@@ -25,15 +24,13 @@ class Window {
         s.isHeldVisibleForTab = cgWindowId.map { Windows.windowsHeldVisibleForTab.contains($0) } ?? false
         return s
     }
-    /// `TrackedWindow.wid`, under the name the shell has always called it.
     var cgWindowId: CGWindowID? {
         get { tracked.wid }
         set { tracked.wid = newValue }
     }
     /// Shell-owned, so deliberately NOT in `tracked`: it records how this destination was acquired (AX vs
-    /// attention), which no reducer rule or kernel decides on. Defaults to `.axVerified` because every window
-    /// that comes through the ordinary discovery path was discriminated against real AX attributes before it
-    /// was constructed.
+    /// attention), which no reducer rule or kernel decides on. The AX init always sets it; the default only
+    /// reaches the windowless-app placeholder, which has no wid, so nothing that reads this status sees it.
     var axStatus = AxSemanticStatus.axVerified
     /// The pixels are shell-owned; `tracked.hasThumbnail` is the reducer's view of them, so it mirrors this.
     var thumbnail: CALayerContents? {
@@ -78,9 +75,9 @@ class Window {
     var axTitleIsEmpty = false
 
     /// Forwards every `TrackedWindow` field by name — `window.title` resolves to the backing record,
-    /// `window.isFullscreen = true` writes through, so call sites need no per-property boilerplate here. The
-    /// get-only `cgsPhantomLatch` member shadows its field, so the shell cannot write it. `isTabbed`,
-    /// `isPhantom` and `tabbedSiblingWids` are derived from the registries and have no `TrackedWindow` field.
+    /// `window.isFullscreen = true` writes through, so call sites need no per-property boilerplate here.
+    /// `isTabbed`, `isPhantom` and `tabbedSiblingWids` are derived from the registries and have no
+    /// `TrackedWindow` field.
     subscript<T>(dynamicMember keyPath: WritableKeyPath<TrackedWindow, T>) -> T {
         get { tracked[keyPath: keyPath] }
         set { tracked[keyPath: keyPath] = newValue }
@@ -106,7 +103,7 @@ class Window {
         self.lifecycle = axUiElement == nil ? .unverified : .alive
         refreshFromSnapshot(title, size, position, isFullscreen, isMinimized)
         // Default a new window to the current Space rather than fetching its Space here: that fetch is a
-        // blocking CGS call and `Window.init` runs on the main thread (#5721). A brand-new window is on the
+        // blocking CGS call and `Window.init` runs on the main thread. A brand-new window is on the
         // current Space ~always; the rare exception (an app restoring a window onto another Space) is
         // corrected off-main by Applications.syncSpacesState. It runs after the geometry is set: without
         // "Displays have separate Spaces", position and size are what pick the window's screen.
@@ -143,7 +140,7 @@ class Window {
 
     deinit {
         // debug, not info: `TrackedWindowState.removalLog` already names every removal WITH the reason that
-        // condemned it, which is the whole point of logging one (#5785)
+        // condemned it, which is the whole point of logging one
         Logger.debug { self.debugId }
     }
 
@@ -175,7 +172,7 @@ class Window {
     }
 
     /// Swap this window's cached AXUIElement for a fresher one (same wid). Some apps silently rebuild a
-    /// window's accessibility node, invalidating our ref (#5586), so on-demand reads + the window actions
+    /// window's accessibility node, invalidating our ref, so on-demand reads + the window actions
     /// would hit a dead node; swap in the freshly-resolved element.
     func rebindAxElement(_ fresh: AXUIElement) {
         axUiElement = fresh
@@ -234,19 +231,18 @@ class Window {
         guard let element = axUiElement else { return }
         let wasFullscreen = self.isFullscreen
         let pid = application.pid
+        let press = {
+            if let closeButton = try? element.attributes([kAXCloseButtonAttribute]).closeButton {
+                try? closeButton.performAction(kAXPressAction)
+            }
+        }
         BackgroundWork.addCommand(pid: pid) {
             if wasFullscreen {
                 try? element.setAttribute(kAXFullscreenAttribute, false)
                 // wait for the fullscreen exit animation to finish before pressing close
-                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) {
-                    if let closeButton_ = try? element.attributes([kAXCloseButtonAttribute]).closeButton {
-                        try? closeButton_.performAction(kAXPressAction)
-                    }
-                }
+                BackgroundWork.addCommand(pid: pid, afterSeconds: 1) { press() }
             } else {
-                if let closeButton_ = try? element.attributes([kAXCloseButtonAttribute]).closeButton {
-                    try? closeButton_.performAction(kAXPressAction)
-                }
+                press()
             }
         }
         // No optimistic removal: the window leaves Windows.list only when the OS confirms it's gone, and
@@ -337,14 +333,14 @@ class Window {
             // but quickly switches back to another window in that space
             // You can reproduce this buggy behaviour by clicking on the dock icon, proving it's an OS bug
             let originSpaceId = Spaces.currentSpaceId
-            // The window order is NOT moved here. It moves when the OS reports the focus (#6055).
+            // The window order is NOT moved here. It moves when the OS reports the focus.
             let generation = FocusIntents.shared.request(wid: cgWindowId!, pid: application.pid)
             Windows.promoteAttentionEvidence(cgWindowId!)
             // Only repair the origin Space (step 4) when we KNOW the target is on another Space. Empty spaceIds
             // means "Space unknown": the window was missing from the last CGS map (Slack windows drop out of it,
             // and it goes stale after sleep/monitor changes until syncSpacesState re-queries). Treating unknown
-            // as cross-Space ran SLSSpaceSetFrontPSN on the CURRENT Space, re-fronting the previous app and
-            // undoing the raise while the window stayed key (#5586, the Slack-after-sleep variant).
+            // as cross-Space would run SLSSpaceSetFrontPSN on the CURRENT Space, re-fronting the previous app and
+            // undoing the raise while the window stays key (seen with Slack after sleep).
             let targetMaybeCrossSpace = !self.spaceIds.isEmpty && !self.spaceIds.contains(originSpaceId)
             let originFrontPid = targetMaybeCrossSpace
                 ? NSWorkspace.shared.frontmostApplication.flatMap(Applications.knownPid) : nil
@@ -361,12 +357,12 @@ class Window {
     ///   1. _SLPSSetFrontProcessWithOptions fronts the process + the target window (passing the wid raises
     ///      only that window, not all the app's windows). For a cross-Space target it also makes macOS switch
     ///      to a Space showing it. The global front clobbers the front process of other Spaces where the app
-    ///      has windows (they pop on Space entry, #4507); step 4 repairs the origin Space for a cross-Space
+    ///      has windows (they pop on Space entry); step 4 repairs the origin Space for a cross-Space
     ///      focus.
     ///   2. makeKeyWindow: make it key, via a synthetic mouse-down/up aimed just outside the window, so it
-    ///      becomes key without clicking its content (a top-left click would hit fullscreen UI, #5381).
+    ///      becomes key without clicking its content (a top-left click would hit fullscreen UI).
     ///   3. raiseWindow (kAXRaiseAction): raise it within the app's own window stack. If our cached element
-    ///      went stale (the app silently rebuilt the window's a11y node, #5586), this returns
+    ///      went stale (the app silently rebuilt the window's a11y node), this returns
     ///      .invalidUIElement and no-ops, so re-resolve the live element by wid, retry, and heal the cache;
     ///      _SLPS/makeKeyWindow above use the wid/psn directly so they're unaffected.
     ///   4. cross-Space only: restore the origin Space's front process (snapshotted by the caller).
@@ -382,8 +378,8 @@ class Window {
             try? element.setAttribute(kAXMinimizedAttribute, false)
         }
         // Step 0 is the only step that blocks BEFORE this operation has touched the screen, so a supersede
-        // caught here owes nothing. Repairing on this exit was measured useless (2026-09-09): the re-front lands
-        // while macOS is still animating the window out of the Dock, and the restore draws over it afterwards.
+        // caught here owes no repair: one would re-front while macOS is still animating the window out of the
+        // Dock, and the restore draws over it afterwards (measured).
         guard FocusIntents.shared.mayProceed(generation) else { return }
         var psn = ProcessSerialNumber()
         GetProcessForPID(target.pid, &psn)
@@ -399,7 +395,7 @@ class Window {
         verifyNotCovered(target, generation)
     }
 
-    /// Steps 1 to 3 can all report success and still leave the previous app's window over the target (#6064).
+    /// Steps 1 to 3 can all report success and still leave the previous app's window over the target.
     /// In the reporter's captures (macOS 26.6.2) the target app was front, the raise had returned success, and
     /// another app's window stayed above the target at every sample from +30ms to +150ms after the switch;
     /// nothing moved it on its own. A second raise brought the target forward every time. So the on-screen
@@ -461,7 +457,7 @@ class Window {
         raiseHealingStaleElement(target, generation)
     }
 
-    /// Step 3. The guard before the #5586 re-resolve is the one that pays:
+    /// Step 3. The guard before the stale-element re-resolve is the one that pays:
     /// it follows a call that may have blocked for the full 1s timeout, and the re-resolve itself costs up to
     /// 1.25s more.
     private func raiseHealingStaleElement(_ target: FocusTarget, _ generation: FocusGeneration) {
@@ -485,7 +481,7 @@ class Window {
         return true
     }
 
-    /// Step 4 (#4507): undo step 1's clobber of the origin Space. The front-switch made that Space remember
+    /// Step 4: undo step 1's clobber of the origin Space. The front-switch made that Space remember
     /// our app as its front; restore the app that was there before so returning shows it, not our window.
     /// Cross-Space only (originFrontPid is nil otherwise), and skipped when the origin's front was already
     /// this app. Owed by whoever ran step 1, so it is never skipped for being superseded.
@@ -515,7 +511,7 @@ class Window {
     /// The AX title, or the WindowServer's read live when AX has none. Called OFF-main, next to the AX read
     /// it completes, since it is a WindowServer round trip. Chrome web apps answer AX with an empty title on
     /// every window, so without it their title is the inventory snapshot's, which is only as fresh as the
-    /// last sweep and lags every rename in between (#6089).
+    /// last sweep and lags every rename in between.
     static func axOrLiveWindowServerTitle(_ axTitle: String?, _ wid: CGWindowID) -> String? {
         guard let axTitle, !axTitle.isEmpty else { return wid.title() ?? axTitle }
         return axTitle
@@ -598,7 +594,7 @@ class Window {
     }
 
     /// Seed the per-app focused-window fact after discovery. An app already frontmost when AltTab starts has
-    /// produced no activation or AX focus change, so `kAXFocusedWindow` is the only initial answer (#5665).
+    /// produced no activation or AX focus change, so `kAXFocusedWindow` is the only initial answer.
     ///
     /// The answer is always recorded as a fact about that process; `AttentionModel` alone decides whether the
     /// process is frontmost when it lands. The scheduler key is per pid rather than per wid so a startup batch

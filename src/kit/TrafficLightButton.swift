@@ -158,7 +158,7 @@ class TrafficLightButton: NSButton {
     }
 
     private static func drawFullscreenSymbol(_ symbol: NSBezierPath, _ bounds: NSRect, _ lineColor: NSColor, _ isFullscreen: Bool) {
-        var firstPointA, firstPointB, firstPointC, secondPointA, secondPointB, secondPointC: NSPoint!
+        let firstPointA, firstPointB, firstPointC, secondPointA, secondPointB, secondPointC: NSPoint
         if isFullscreen {
             // Defullscreen symbol that the angles of the two triangles are face-to-face
             firstPointA = NSMakePoint(bounds.width * 0.5, bounds.height * 0.5)

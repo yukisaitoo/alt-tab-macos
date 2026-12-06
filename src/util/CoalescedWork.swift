@@ -29,8 +29,7 @@ class RepaintCoalescer {
         schedule(now(), paint)
     }
 
-    /// Attention changes the default selection as well as the pixels. It must settle before a queued
-    /// modifier release can commit that selection; invalidate the redundant trailing repaint.
+    /// Paints synchronously, drops any queued repaint, and starts the quiet period after this paint.
     func requestImmediately(_ paint: () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         generation &+= 1

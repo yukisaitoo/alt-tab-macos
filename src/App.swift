@@ -1,6 +1,4 @@
 import Cocoa
-import Darwin
-import ShortcutRecorder
 
 class App: ExceptionGuardApplication {
     /// Held for the process lifetime. `static let` is lazy, so `init` has to touch it or App Nap is never
@@ -94,13 +92,14 @@ class App: ExceptionGuardApplication {
         // Two event-server round trips (`tapIsEnabled`, then `tapEnable`), measured at up to 8ms on
         // macOS 26.6.2. Behind the focus request rather than in front of it: the tap's callback passes Esc
         // through once `SwitcherSession.isActive` is false. The local monitor discards keys still sent here.
-        KeyboardEvents.updateEscapeAbsorptionTap() // session closed: stop tapping keyDown (#5766)
+        KeyboardEvents.updateEscapeAbsorptionTap() // session closed: stop tapping keyDown
         CursorEvents.toggle(false)
         Tooltips.hideAll()
         MainMenu.toggle(true)
     }
 
-    /// we don't want another window to become key when the TilesPanel is hidden
+    /// Ordering the panel out makes AppKit make another of AltTab's windows key; `SettingsWindow`,
+    /// `PermissionsWindow` and `DebugLogsWindow` refuse key meanwhile.
     static func hideTilesPanelWithoutChangingKeyWindow() {
         SecondaryWindows.canBecomeKey = false
         TilesPanel.shared.orderOut(nil)
@@ -144,9 +143,8 @@ class App: ExceptionGuardApplication {
         NSScreen.updatePreferred()
         App.shared.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        // if the window was resized/repositioned by the user, restore the window the way it was.
         // ObjCExceptionCatcher guards a corrupt persisted frame (non-finite / out of Int32 bounds):
-        // applying it throws NSInternalInconsistencyException and would abort the app (f481d5b0).
+        // applying it throws NSInternalInconsistencyException and would abort the app.
         var restored = false
         ObjCExceptionCatcher.catching { restored = window.setFrameUsingName(window.frameAutosaveName) }
         if !restored {
@@ -222,7 +220,7 @@ class App: ExceptionGuardApplication {
         Applications.refreshBadgesAsync()
     }
 
-    static func showUiOrCycleSelection(_ forceDoNothingOnRelease_: Bool) {
+    static func showUiOrCycleSelection(_ forceDoNothingOnRelease: Bool) {
         guard !StartupRecovery.isRecovering else { return }
         MainThreadStall.step()
         if !SwitcherSession.isActive { DismissalInput.cancel() }
@@ -230,10 +228,10 @@ class App: ExceptionGuardApplication {
         let session = SwitcherSession.current ?? {
             let new = SwitcherSession()
             SwitcherSession.current = new
-            KeyboardEvents.updateEscapeAbsorptionTap() // session opened: enable Esc keyDown tap if bound (#5585)
+            KeyboardEvents.updateEscapeAbsorptionTap() // session opened: enable Esc keyDown tap if bound
             return new
         }()
-        session.forceDoNothingOnRelease = forceDoNothingOnRelease_
+        session.forceDoNothingOnRelease = forceDoNothingOnRelease
         Logger.debug { "isFirstSummon:\(session.isFirstSummon)" }
         if session.isFirstSummon {
             delayedDisplayWork?.cancel()
@@ -303,9 +301,9 @@ class App: ExceptionGuardApplication {
     /// A window that kept changing while the switcher was closed (a playing video) would open on the frame from
     /// the last summon, then jump to its new capture. The window most likely to be changing is the one the user
     /// is on, which is the selected one when the switcher opens, so the panel waits for its capture, at most
-    /// `frontCaptureWaitInMs`: one capture takes ~66ms (`WindowCaptureEventsSpecs.md`), and the capture order puts
-    /// this window first unless ScreenCaptureKit doesn't know it yet. `Window.refreshThumbnail` reveals the panel
-    /// when the capture lands.
+    /// `frontCaptureWaitInMs`: one capture takes ~66ms with 2 in flight (`ActiveWindowCaptures.maxInFlight`),
+    /// and the capture order puts this window first unless ScreenCaptureKit doesn't know it yet.
+    /// `Window.refreshThumbnail` reveals the panel when the capture lands.
     private static func revealPanelAfterCapture(of wid: CGWindowID, _ session: SwitcherSession) {
         session.awaitedThumbnail = (wid, ProcessInfo.processInfo.systemUptime)
         let work = DispatchWorkItem { [weak session] in
@@ -375,7 +373,11 @@ class App: ExceptionGuardApplication {
     /// Exactly once, whatever asks. A second run starts a second input-events thread while the first keeps
     /// running (the old RunLoop still retains the old taps' sources, so both threads get every event).
     static func continueAppLaunchAfterPermissionsAreGranted() {
-        guard !didContinueAppLaunch, !StartupRecovery.isRecovering else {
+        guard !StartupRecovery.isRecovering else {
+            Logger.warning { "launch continuation ignored: startup recovery active" }
+            return
+        }
+        guard !didContinueAppLaunch else {
             Logger.warning { "launch continuation asked for twice; ignoring" }
             return
         }
@@ -407,13 +409,13 @@ class App: ExceptionGuardApplication {
         // to have run (the sweep bails on an empty Space list). Deferred a beat so it doesn't compete with the
         // rest of launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            // Asynchronous: its windows land ~280ms later (measured), so the z-order guess can't be seeded
+            // Asynchronous: its windows land later, so the z-order guess can't be seeded
             // here. `Windows.reseedZOrderDuringStartup` makes it as the windows arrive.
             Applications.manuallyRefreshAllWindows()
         }
         KeyboardEvents.addEventHandlers()
         guard !StartupRecovery.isRecovering else { return }
-        // Evaluate the "ignore shortcuts" exception for whatever app is already frontmost at launch (#5842):
+        // Evaluate the "ignore shortcuts" exception for whatever app is already frontmost at launch:
         // no didActivateApplication fires for it, so without this an app blacklisted with ignore=.always keeps
         // AltTab's shortcut registered after an auto-update relaunch until the user switches away and back.
         if let frontmostPid = Applications.frontmostPid, let frontmostApp = Applications.findOrCreate(frontmostPid) {
@@ -446,11 +448,10 @@ extension App: NSApplicationDelegate {
         MainThreadWatchdog.start()
         #endif
         Logger.info { "Launching AltTab \(App.version)" }
-        // Create the background queues first, before anything that can pump the main run loop re-entrantly
-        // (the WindowServer tap's discovery). Window.init reads
-        // BackgroundWork.screenshotsQueue (an implicitly-unwrapped optional) via Application.fetchAppIcon, so
-        // if a queued discovery block drains re-entrantly before this runs, it traps on the nil queue (#5819).
-        // preStart just allocates queues and depends on nothing, so it's safe at the very top.
+        // Create the background queues before anything that can pump the main run loop re-entrantly (the
+        // WindowServer tap's discovery): `Window.init` reaches `BackgroundWork.screenshotsQueue`, an
+        // implicitly-unwrapped optional, through `Application.fetchAppIcon`, and traps if it is still nil.
+        // preStart only allocates queues, so it needs nothing before it.
         BackgroundWork.preStart()
         // Same reasoning as the queues above: a preference the user never changed lives only in the
         // registration domain, so reading one before `registerDefaults()` traps on the force-unwrap in

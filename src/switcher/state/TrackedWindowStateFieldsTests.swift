@@ -53,19 +53,4 @@ final class TrackedWindowStateFieldsTests: XCTestCase {
         let stale = Self.projections.union(Self.perDispatch).subtracting(fields).sorted()
         XCTAssertEqual(stale, [], "classified but no longer stored on TrackedWindowState")
     }
-
-    /// `Carried` is what the bridge parks, so it must be round-trippable as a value: `apply` reads
-    /// `state.carried` and `snapshot` writes it back verbatim, and a reference type in there would alias the
-    /// two sides instead of copying. This pins value semantics for the fields it touches only; it cannot
-    /// detect a reference-typed field added later.
-    func testCarriedRoundTripsAsAValue() {
-        var carried = TrackedWindowState.Carried()
-        carried.offScreen = [1, 2, 3]
-        carried.pendingHandoverEdge[7] = .init(partnerWid: 8, pendingSideJoined: true)
-        var copy = carried
-        copy.offScreen.insert(4)
-        copy.pendingHandoverEdge.removeAll()
-        XCTAssertEqual(carried.offScreen, [1, 2, 3], "mutating the copy changed the original")
-        XCTAssertEqual(carried.pendingHandoverEdge[7]?.partnerWid, 8)
-    }
 }

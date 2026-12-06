@@ -1,7 +1,7 @@
 import XCTest
 
 /// Pins the phantom-window decision (`PhantomWindowDetector`) against canonical `WindowState` /
-/// `ApplicationState` snapshots, so the per-app real-user scenarios and the #5714 "never clears a
+/// `ApplicationState` snapshots, so the per-app real-user scenarios and the "never clears a
 /// phantom" invariant are regression-proof. Group A covers the synchronous path (`Window.isPhantom`);
 /// group B the authoritative CGS path; group C the two EXACT WindowServer facts, each paired with the case
 /// an inference gets wrong. See PhantomWindowDetectorSpecs.md.
@@ -9,7 +9,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
 
     private func ws(isPhantom: Bool = false, isMinimized: Bool = false, isTabbed: Bool = false,
                     spaceIds: [UInt64] = []) -> WindowState {
-        WindowState(id: "w", isPhantom: isPhantom, isWindowlessApp: false,
+        WindowState(isPhantom: isPhantom, isWindowlessApp: false,
                     isFullscreen: false, isMinimized: isMinimized, isTabbed: isTabbed,
                     isOnAllSpaces: false, spaceIds: spaceIds, spaceIndexes: [],
                     lastFocusOrder: 0, creationOrder: 0, title: "Title")
@@ -32,8 +32,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
     }
 
     func testNeverClearsAPhantom() {
-        // #5714 invariant: a phantom latched by cgsVerdict keeps a Space, and syncVerdict must not clear
-        // it on the next show.
+        // A phantom latched by cgsVerdict keeps a Space, and syncVerdict must not clear it on the next show.
         XCTAssertTrue(PhantomWindowDetector.syncVerdict(ws(isPhantom: true, spaceIds: [4]), appState(),
             isOrderedIn: false, alpha: 1))
     }
@@ -44,8 +43,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
     }
 
     func testTabbedClearsAStalePhantom() {
-        // Pins the kernel's own `isTabbed` line, which production does not reach: `TrackedWindow.isPhantom`
-        // decides the tab exemption first and passes a record whose `isTabbed` is false.
+        // Pins the kernel's own `isTabbed` line (unreachable from production; see `syncVerdict`).
         XCTAssertFalse(PhantomWindowDetector.syncVerdict(ws(isPhantom: true, isTabbed: true, spaceIds: []),
             appState(), isOrderedIn: false, alpha: 1))
     }
@@ -117,7 +115,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
     // MARK: - C. the two exact facts, each against the case the inference got wrong
 
     func testAlphaZeroIsPhantomEvenOnScreen() {
-        // Outlook reminders (#5170, #5448): the window is genuinely ordered in and on a visible Space, and
+        // Outlook reminders: the window is genuinely ordered in and on a visible Space, and
         // it is still invisible to the user. Only alpha says so — AX lists it as an ordinary
         // AXStandardWindow, so no accessibility signal can ever catch this family.
         XCTAssertTrue(PhantomWindowDetector.cgsVerdict(ws(spaceIds: [1]), appState(),
@@ -127,7 +125,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
     }
 
     func testOnScreenWindowIsNeverPhantomWhateverCgsSaysAboutItsSpaces() {
-        // #5849: Slack reopened from the Dock is on screen and focused while CGS still tags it invisible
+        // Slack reopened from the Dock is on screen and focused while CGS still tags it invisible
         // and reports no Space for it. The ordered-in bit settles it as a fact about the window rather than
         // about where the user is looking.
         XCTAssertFalse(PhantomWindowDetector.cgsVerdict(ws(spaceIds: []), appState(),
@@ -138,7 +136,7 @@ final class PhantomWindowDetectorTests: XCTestCase {
 
     func testOnScreenExemptionDoesNotResurrectAWindowCgsForgot() {
         // The exemption is not unconditional: a wid CGS dropped from every list is gone, and a stale
-        // ordered-in bit must not bring it back. Resurrecting it here would undo #5714.
+        // ordered-in bit must not bring it back.
         XCTAssertTrue(PhantomWindowDetector.cgsVerdict(ws(spaceIds: []), appState(),
             inVisibleList: false, inAllList: false, isOrderedIn: true, alpha: 1, visibleSpaceIds: []))
     }

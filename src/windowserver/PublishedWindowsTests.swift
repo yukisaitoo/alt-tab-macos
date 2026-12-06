@@ -1,12 +1,7 @@
 import XCTest
 
-/// Pins `PublishedWindows` — the fold behind `AXUIElement.windowsIncludingKeyAndMain`, the one batched AX
-/// read `WindowElementAcquisition` makes before falling back to `windowsByBruteForce`. Pure data in, list
-/// out: no AX, no IPC, no globals, so `AXUIElement` is stood in for by `String`.
-///
-/// What these guard: dropping a key from `attributes`, or returning early when `kAXWindows` is empty, each
-/// silently loses the other-Space root `kAXFocusedWindow` / `kAXMainWindow` hand over (`PublishedWindowsSpecs.md`),
-/// and neither would turn any other test red.
+/// Pins `PublishedWindows` (`PublishedWindowsSpecs.md`). Pure data in, list out: no AX, no IPC, no globals,
+/// so `AXUIElement` is stood in for by `String`.
 final class PublishedWindowsTests: XCTestCase {
 
     private static let currentSpaceWindow = "wid115300"
@@ -14,7 +9,7 @@ final class PublishedWindowsTests: XCTestCase {
 
     // MARK: - A. The attribute list is the contract
 
-    func testAsksForTheTwoAttributesTheSpaceFilterDoesNotApplyTo() {
+    func testAsksForWindowsPlusTheTwoAttributesTheSpaceFilterDoesNotApplyTo() {
         XCTAssertEqual(Set(PublishedWindows.attributes),
                        [kAXWindowsAttribute, kAXFocusedWindowAttribute, kAXMainWindowAttribute])
     }

@@ -4,8 +4,8 @@ import XCTest
 /// `TestScenarioSimulator` drives through the reducer — and FUZZES over event orderings, so one written
 /// scenario exercises many async-read interleavings (the races where the churn lives). Asserts the
 /// correctness property no raw-state test can: **N real windows ⇒ N tiles**. A test IS its action sequence;
-/// the variation is the interleaving. The exceptions are the seeded generator sweep and the simulator-mechanics
-/// checks at the end.
+/// the variation is the interleaving. The exceptions are the generator section (the seeded sweep plus checks on
+/// the generator's own output and reachability rules) and the simulator-mechanics checks at the end.
 final class TestScenarioSimulatorTests: XCTestCase {
 
     /// Run `scenario` under every combination of the fuzz axes (`TestScenarioSimulator.fuzzFailure`) and
@@ -20,7 +20,7 @@ final class TestScenarioSimulatorTests: XCTestCase {
                 scenario, duplicateTitles: duplicateTitles, reusesTabWindows: reusesTabWindows,
                 tabBarResizesWindow: tabBarResizesWindow, composedWindowTitles: composedWindowTitles,
                 preexisting: preexisting, requireCompleteGroups: requireCompleteGroups) {
-            XCTFail("scenario [\(scenario.map { $0.description }.joined(separator: ", "))]\n"
+            XCTFail("scenario [\(scenario.map { "\($0)" }.joined(separator: ", "))]\n"
                 + "  broke under ordering .\(ordering), handover .\(handover), lateRead .\(late):\n  "
                 + failures.joined(separator: "\n  "), file: file, line: line)
         }
@@ -63,12 +63,12 @@ final class TestScenarioSimulatorTests: XCTestCase {
                        .switchTab(window: 0, tab: 0), .show])
     }
 
-    // MARK: - real bugs the model found + we fixed (pinned; each fuzzed over all orderings)
+    // MARK: - pinned races (each fuzzed over all orderings)
 
-    /// Superseded-incoming-tab promotion: switching TO a tab arms its focus promotion (untracked
-    /// visible-Space join); opening another tab supersedes it before discovery, and the stale promotion made
-    /// it the group representative over the real active. Fixed by draining `pendingFocusPromotion` when an
-    /// untracked wid backgrounds (`WindowEventReducer`).
+    /// A superseded incoming tab never becomes the representative: switching TO a tab arms its focus
+    /// promotion (untracked visible-Space join), and opening another tab supersedes it before discovery.
+    /// `WindowEventReducer` drains `pendingFocusPromotion` when an untracked wid backgrounds, so the stale
+    /// promotion cannot put it over the real active.
     func testSupersededIncomingTabDoesNotBecomeRepresentative() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .switchTab(window: 0, tab: 0),
                        .openTab(window: 0), .show])
@@ -82,20 +82,20 @@ final class TestScenarioSimulatorTests: XCTestCase {
                        .openTab(window: 0), .show], duplicateTitles: true)
     }
 
-    /// Two SEPARATE fullscreen windows of one app merged while the second entered fullscreen (transiently
-    /// two-Spaced → fed the single-Space fullscreen fold). Fixed: the fold only folds Space-less members or
+    /// Two SEPARATE fullscreen windows of one app never merge while the second enters fullscreen (transiently
+    /// two-Spaced, which feeds the single-Space fullscreen fold): the fold only folds Space-less members or
     /// members settled on the cluster's single settled Space (`TabGroupResolver.resolveGroup`).
     func testTwoSeparateFullscreenWindowsDoNotMergeDuringTransition() {
         assertCorrect([.newWindow(pid: 1), .newWindow(pid: 2), .enterFullscreen(window: 0),
                        .newWindow(pid: 1), .enterFullscreen(window: 2), .show])
     }
 
-    /// A windowed group ANNEXED a fullscreen window. Switching Spaces TO the fullscreen window makes
-    /// it transiently Space-less, so it reads as a plausible inactive tab; with Finder's duplicate titles its
-    /// title then matched a windowed group's AXTabGroup read, and `positionsCompatible`'s fullscreen waiver
-    /// (there to claim a fullscreen window's frozen NON-fullscreen tabs) let the windowed group claim the
-    /// fullscreen WINDOW — geometry's membership union then bridged everything into one mega-group, hiding
-    /// real windows behind one tile. Fix: `matchSiblings` never claims a genuinely-fullscreen candidate (the
+    /// A windowed group never annexes a fullscreen window. Switching Spaces TO the fullscreen window makes it
+    /// transiently Space-less, so it reads as a plausible inactive tab; with Finder's duplicate titles its
+    /// title matches a windowed group's AXTabGroup read, and `positionsCompatible`'s fullscreen waiver (there
+    /// to claim a fullscreen window's frozen NON-fullscreen tabs) would let the windowed group claim the
+    /// fullscreen WINDOW — geometry's membership union would then bridge everything into one mega-group,
+    /// hiding real windows behind one tile. `matchSiblings` never claims a genuinely-fullscreen candidate (the
     /// fullscreen Space invariant). The deferred Space-transition settle lands after the next action's reads
     /// under every ordering, so the title read sits inside the gap.
     func testWindowedGroupNeverAnnexesAFullscreenWindowDuringASpaceSwitch() {
@@ -105,13 +105,12 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       duplicateTitles: true)
     }
 
-    /// Adopting an inactive tab WIPED the fullscreen active's Space. Switching twice inside a
-    /// fullscreen window leaves the first switched-to tab inactive AND never tracked; the brute-force AX pass
-    /// then adopts it Space-less, and discovery announced it to geometry as `newlyDiscovered` — the contract
-    /// for "the brand-new ACTIVE tab that just took over". Geometry duly elected the Space-less adopted tab
-    /// as the group's visible and backfilled its empty Space onto every member, wiping the genuine active's
-    /// fullscreen Space: the group lost its screen claim and every member went phantom (zero tiles). Fix: an
-    /// adopted inactive tab passes `newlyDiscovered: nil` (`WindowEventReducer.discoveryLanded`).
+    /// Adopting an inactive tab never wipes the fullscreen active's Space. Switching twice inside a fullscreen
+    /// window leaves the first switched-to tab inactive AND never tracked; the brute-force AX pass then adopts
+    /// it Space-less. Announced to geometry as `newlyDiscovered` — the contract for "the brand-new ACTIVE tab
+    /// that just took over" — it would be elected the group's visible and its empty Space backfilled onto
+    /// every member, so the group would lose its screen claim and every member go phantom (zero tiles). An
+    /// adopted inactive tab is therefore never passed as `newlyDiscovered` (`WindowEventReducer`).
     func testAdoptedInactiveTabDoesNotWipeTheFullscreenActivesSpace() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .openTab(window: 0),
                        .enterFullscreen(window: 0), .show,
@@ -119,20 +118,20 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       reusesTabWindows: false)
     }
 
-    /// The minted-wid tab-switch VANISH. When the tab's window no longer exists, Finder mints a fresh
-    /// wid with no create event — the incoming tab announces itself only by joining the visible Space
+    /// A minted-wid tab switch never drops the tile. When the tab's window no longer exists, Finder mints a
+    /// fresh wid with no create event — the incoming tab announces itself only by joining the visible Space
     /// UNTRACKED — and in the gap before its discovery the group is invisible to the show's authoritative
     /// Space re-query: its minted active isn't tracked, its background tabs are on no Space, its ex-rep just
-    /// genuinely left. The re-query wiped every borrowed Space, the group lost its screen claim, and the tile
-    /// disappeared for ~800ms. Fix: the untracked visible-Space join is the replacement signal, so the
-    /// outgoing rep is HELD through the gap (`shouldHoldVisibleThroughDiscovery`'s
+    /// genuinely left. The re-query would wipe every borrowed Space and the group would lose its screen claim
+    /// (live, the tile disappeared for ~800ms). So the untracked visible-Space join is the replacement signal,
+    /// and the outgoing rep is HELD through the gap (`shouldHoldVisibleThroughDiscovery`'s
     /// `hadRecentUntrackedSpaceJoin`).
     ///
     /// Two details are load-bearing, both learned from a live capture. The second app's window keeps the
-    /// re-query's map non-empty, so the read is authoritative rather than a no-op. And the MRU sort puts the outgoing representative AHEAD of its background tabs:
-    /// `applyWindowSpaces` backfills a Space-less window from its active sibling, so a member walked before
-    /// the rep would still find a live Space and rescue the group — only a rep wiped FIRST makes every member
-    /// inherit its emptiness.
+    /// re-query's map non-empty, so the read is authoritative rather than a no-op. And the MRU sort puts the
+    /// outgoing representative AHEAD of its background tabs: `applyWindowSpaces` backfills a Space-less window
+    /// from its active sibling, so a member walked before the rep would still find a live Space and rescue the
+    /// group — only a rep wiped FIRST makes every member inherit its emptiness.
     func testMintedTabSwitchDoesNotDropTheTileWhileDiscoveryIsInFlight() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .openTab(window: 0),
                        .newWindow(pid: 2), .show,
@@ -140,14 +139,14 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       reusesTabWindows: false)
     }
 
-    /// The fullscreen MEGA-MERGE. Fullscreening a tabbed window resizes only its active tab; the
-    /// background tabs stay frozen at the old windowed frame, and reconcile stamps the active's fullscreen
-    /// flag onto them so they aren't mistaken for stray windows. A second window's AXTabGroup read then tried
-    /// to claim those frozen tabs by title (Finder's duplicate titles), and because they wore the fullscreen
-    /// flag, `positionsCompatible`'s fullscreen waiver dropped the frame check — so a group formed ACROSS
-    /// three frames, hiding real windows behind one tile. Fix: the mirrored flag is MASKED at the kernel
-    /// boundary (`TrackedWindowState.tabWindow`), so grouping sees a frozen tab for what it is — a
-    /// non-fullscreen window at its own frame — and both frame protections still apply.
+    /// No fullscreen MEGA-MERGE. Fullscreening a tabbed window resizes only its active tab; the background
+    /// tabs stay frozen at the old windowed frame, and reconcile stamps the active's fullscreen flag onto them
+    /// so they aren't mistaken for stray windows. A second window's AXTabGroup read can claim those frozen
+    /// tabs by title (Finder's duplicate titles), and if they wore the fullscreen flag, `positionsCompatible`'s
+    /// fullscreen waiver would drop the frame check and form a group ACROSS three frames, hiding real windows
+    /// behind one tile. The mirrored flag is MASKED at the kernel boundary (`TrackedWindowState.tabWindow`),
+    /// so grouping sees a frozen tab for what it is — a non-fullscreen window at its own frame — and both
+    /// frame protections still apply.
     func testFullscreenMirroredTabsAreNeverClaimedAcrossFrames() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0),
                        .newWindow(pid: 1), .openTab(window: 1), .show,
@@ -155,11 +154,11 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       duplicateTitles: true)
     }
 
-    /// The tab-switch CHURN. When the tab's own window is reused, the switch arrives as a Space-join
-    /// from an ALREADY-GROUPED wid — and it is nothing more than a representative move: membership doesn't
-    /// change. Treating the join as "this window left its group" made the group dissolve and re-form ~800ms
-    /// later when a queued AX titles read landed, and the open switcher oscillated through several layouts
-    /// per switch. Fix: one atomic `setGroupRepresentative` (`WindowEventReducer`), with the drag-out verdict
+    /// No tab-switch CHURN. When the tab's own window is reused, the switch arrives as a Space-join from an
+    /// ALREADY-GROUPED wid — and it is nothing more than a representative move: membership doesn't change.
+    /// Treating the join as "this window left its group" would dissolve the group and re-form it ~800ms later
+    /// when a queued AX titles read lands, so the open switcher would oscillate through several layouts per
+    /// switch. It is one atomic `setGroupRepresentative` (`WindowEventReducer`), with the drag-out verdict
     /// deciding asynchronously whether the tab really left. Two same-app groups at different frames, as in
     /// the live capture, so a churning group can also bleed into its neighbour.
     func testReusedTabSwitchIsOneAtomicRepresentativeSwap() {
@@ -171,15 +170,15 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       duplicateTitles: true)
     }
 
-    /// A second fullscreen window SWALLOWED the first's whole group (live capture: 14 members across two
+    /// A second fullscreen window never swallows the first's whole group (live capture: 14 members across two
     /// real windows). Every fullscreen window is screen-sized, so they all land in ONE size cluster; the
     /// newcomer's wid is transiently on both its old and new Space (UNSETTLED, so it contributes no Space
-    /// evidence), and geometry then read the first window's Space-less background tabs as ITS tabs. The
-    /// membership union dragged in the rest of that group — including its genuine on-Space active — leaving
-    /// one tile standing for two real windows. Accumulated stale wids from earlier tab switches make the
-    /// cluster large, which is why the live group had fourteen members.
+    /// evidence), and geometry could read the first window's Space-less background tabs as ITS tabs. The
+    /// membership union would drag in the rest of that group — including its genuine on-Space active —
+    /// leaving one tile standing for two real windows. Accumulated stale wids from earlier tab switches make
+    /// the cluster large, which is why the live group had fourteen members.
     ///
-    /// Two fixes, both restating "silence is not a verdict" (`TabGroupResolver`): an UNSETTLED visible folds
+    /// Two rules, both restating "silence is not a verdict" (`TabGroupResolver`): an UNSETTLED visible folds
     /// nothing (folding is a claim about the visible's Space, and it hasn't got one yet), and a candidate
     /// whose group holds a member genuinely SETTLED on a Space the visible is not on is never claimed —
     /// two fullscreen Spaces mean two windows.
@@ -206,12 +205,12 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       duplicateTitles: true, reusesTabWindows: false)
     }
 
-    /// The tile flashed the app ICON ("screenshot → app icon → screenshot"). Opening a tab inside one of TWO
-    /// fullscreen windows of an app leaves the outgoing tab Space-less; `geometryGroups` partitions a
-    /// multi-Space fullscreen cluster by Space, and without knowing which window a Space-less member
-    /// backgrounded from it drops it. Then the incoming tab forms no group, inherits no thumbnail from the
-    /// tab it replaced, and draws the app icon until its own capture lands. `lastLeftSpaceId` supplies the
-    /// attribution the partition needs.
+    /// Opening a tab inside one of TWO fullscreen windows of an app never flashes the app ICON on the tile
+    /// ("screenshot → app icon → screenshot"). It leaves the outgoing tab Space-less; `geometryGroups`
+    /// partitions a multi-Space fullscreen cluster by Space, and without knowing which window a Space-less
+    /// member backgrounded from it would drop it: the incoming tab would form no group, inherit no thumbnail
+    /// from the tab it replaced, and draw the app icon until its own capture lands. `lastLeftSpaceId` supplies
+    /// the attribution the partition needs.
     func testNewFullscreenTabInheritsTheTileFromTheTabItReplaced() {
         assertCorrect([.newWindow(pid: 1), .enterFullscreen(window: 0),
                        .newWindow(pid: 2), .newWindow(pid: 1), .show,
@@ -222,23 +221,24 @@ final class TestScenarioSimulatorTests: XCTestCase {
     /// A MINTED tab switch keeps the window's group. When Finder mints a fresh wid for the
     /// incoming tab instead of reusing its window, nothing links it to the tabs it joins: fullscreen exposes
     /// no AXTabGroup, and its frozen siblings sit at the PRE-fullscreen size, so they aren't even in the same
-    /// geometry cluster. The window therefore showed two tiles — the new active, and the orphaned old group.
+    /// geometry cluster. Without a link the window would show two tiles — the new active, and the orphaned old
+    /// group.
     ///
     /// The link is causal, not geometric: an untracked wid joins the visible Space and the representative
-    /// leaves it a beat later. The app already recognised that pair (it is what arms the hold); now the
-    /// minted wid also INHERITS the group, exactly as a reused wid does via `setGroupRepresentative`. The
-    /// drag-out verdict remains the escape hatch if the frames later say the tab was torn out.
+    /// leaves it a beat later. That pair is what arms the hold, and the minted wid also INHERITS the group,
+    /// exactly as a reused wid does via `setGroupRepresentative`. The drag-out verdict remains the escape
+    /// hatch if the frames later say the tab was torn out.
     func testMintedTabSwitchInheritsTheGroupItTookOver() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .switchTab(window: 0, tab: 0),
                        .enterFullscreen(window: 0), .show],
                       reusesTabWindows: false)
     }
 
-    /// The tile flashed the app ICON on a REUSED tab switch (matches a live report of a flicker when
-    /// focusing a fullscreen window and summoning the switcher). A reused wid becomes the
-    /// group's representative immediately via the atomic swap on its Space-join — but that path did not hand
-    /// it the outgoing tab's pixels, which only happened inside `reconcile`. Until its own capture landed the
-    /// tile drew the app icon, since `TileView` does that whenever `thumbnail == nil`.
+    /// A REUSED tab switch never flashes the app ICON on the tile (a live report of a flicker when focusing a
+    /// fullscreen window and summoning the switcher). A reused wid becomes the group's representative
+    /// immediately via the atomic swap on its Space-join, which does not always reach `reconcile`, so the swap
+    /// itself hands it the outgoing tab's pixels: until its own capture lands, `TileView` draws the app icon
+    /// whenever `thumbnail == nil`.
     func testReusedTabSwitchInheritsTheOutgoingTabsPixels() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .enterFullscreen(window: 0),
                        .newWindow(pid: 2), .show, .switchToSpace(window: 0),
@@ -247,9 +247,9 @@ final class TestScenarioSimulatorTests: XCTestCase {
 
     /// A minted tab switch whose incoming wid is SUPERSEDED before its discovery lands.
     /// The superseded wid carried the group's membership (`pendingGroupInheritance`, armed when it displaced
-    /// the outgoing tab), and draining it on supersede orphaned the whole pre-fullscreen generation as its own
-    /// group: one real window, two groups, so the orphan's representative stood as a permanent SECOND TILE.
-    /// It is HELD, which exempts it from the phantom rule, and only the 20s safety cap ended it live.
+    /// the outgoing tab), and draining it on supersede would orphan the whole pre-fullscreen generation as its
+    /// own group: one real window, two groups, so the orphan's representative would stand as a permanent
+    /// SECOND TILE. It is HELD, which exempts it from the phantom rule, so only the 20s safety cap would end it.
     func testSupersededMintedTabHandsItsGroupToTheWidThatSupersededIt() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .switchTab(window: 0, tab: 0),
                        .enterFullscreen(window: 0), .switchTab(window: 0, tab: 1), .show],
@@ -267,8 +267,9 @@ final class TestScenarioSimulatorTests: XCTestCase {
 
     /// The SAME membership drain, reached without any supersede at all. Leaving a fullscreen window and
     /// coming back makes its still-undiscovered active tab drop its Space for the length of the animation, and
-    /// draining its pending membership there stranded the rest of the window as an orphan group — one window,
-    /// two tiles. Nothing replaced the tab, so its membership must simply stay with it until it is discovered.
+    /// draining its pending membership there would strand the rest of the window as an orphan group — one
+    /// window, two tiles. Nothing replaced the tab, so its membership must simply stay with it until it is
+    /// discovered.
     func testActiveTabKeepsItsPendingGroupAcrossASpaceTransition() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .switchTab(window: 0, tab: 0),
                        .enterFullscreen(window: 0), .newWindow(pid: 1), .switchToSpace(window: 0), .show],
@@ -336,11 +337,11 @@ final class TestScenarioSimulatorTests: XCTestCase {
                                     .init(pid: 2)])
     }
 
-    /// #5785: opening the FIRST tab in a standalone window shows TWO Terminal tiles for one window. The tab bar grows the window, so the incoming tab
-    /// reads 1017x610 while the outgoing keeps 1017x565 — same app, same position, same width, different
-    /// height — and every clustering rule keys on size, so the pair never meets in one cluster and geometry
-    /// cannot group them. It heals only when the user switches back and the stale tab gets a resize event.
-    /// See `TestInteractionModel.tabBarResizesWindow`.
+    /// Opening the FIRST tab in a standalone window must leave one Terminal tile. The tab bar grows the
+    /// window, so the incoming tab reads 1017x610 while the outgoing keeps 1017x565 — same app, same position,
+    /// same width, different height — and every clustering rule keys on size, so the pair never meets in one
+    /// cluster and geometry cannot group them; the stale tab gets no resize event until the user switches
+    /// back to it. See `TestInteractionModel.tabBarResizesWindow`.
     func testFirstTabInAStandaloneWindowIsOneTileDespiteTheTabBarResize() {
         assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .show],
                       tabBarResizesWindow: true, composedWindowTitles: true)

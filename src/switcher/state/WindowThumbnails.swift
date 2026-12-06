@@ -89,7 +89,7 @@ enum WindowThumbnails {
     /// Compare what came back against what a capture of this window should measure now — the window's CURRENT
     /// size, not the one snapshotted when the request was queued, so a request made off a mid-animation frame
     /// is caught too. Main-thread only (it reads live `Window` state).
-    static func isPartialFrame(_ window: Window, _ contents: CALayerContents) -> Bool {
+    private static func isPartialFrame(_ window: Window, _ contents: CALayerContents) -> Bool {
         // Only the ScreenCaptureKit path is judged: there the capture is configured with the exact pixel size
         // we expect back, so a smaller frame is the OS's own admission that it drew a partial one. Below
         // macOS 26 captures go through `CGSHWCaptureWindowList`, which sizes its output itself — there is no
@@ -131,7 +131,7 @@ enum WindowThumbnails {
     }
 
     /// Dispatch screenshot requests off the main-thread. On macOS 26+ captures are thumbnail-scale, so idle
-    /// RAM stays small and a show doesn't burst full-size captures at the system capture path (#5861).
+    /// RAM stays small and a show doesn't burst full-size captures at the system capture path.
     /// Returns the wids sent for capture.
     @discardableResult
     static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil) -> Set<CGWindowID> {
@@ -147,9 +147,9 @@ enum WindowThumbnails {
         }
         guard !eligibleWindows.isEmpty else { return [] }
         // ScreenCaptureKit's capture path is unreliable before macOS 26: macOS 14 crashes inside Apple's own
-        // teardown (-[SCStreamManager serverDidDisconnect], a top crash in 11.3.0) and macOS 15 hits the bugs
-        // in #5190 (https://github.com/lwouis/alt-tab-macos/issues/5190). Apple rewrote ScreenCaptureKit's
-        // internals for macOS 26, so we only use it there; everything older captures via CGSHWCaptureWindowList.
+        // teardown (`-[SCStreamManager serverDidDisconnect]`) and macOS 15 hits other bugs. Apple rewrote
+        // ScreenCaptureKit's internals for macOS 26, so we only use it there; everything older captures via
+        // CGSHWCaptureWindowList.
         if #available(macOS 26.0, *) {
             WindowCaptureScreenshots.oneTimeScreenshots(eligibleWindows, source, prioritizedIds: prioritizedIds)
         } else {

@@ -54,8 +54,7 @@ class CursorEvents {
         switch type {
             case .leftMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleLeftMouseDown(cgEvent)
             case .leftMouseUp: return handleLeftMouseUp(cgEvent)
-            case .rightMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleRightMouseDown(cgEvent)
-            case .rightMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleRightMouseUp(cgEvent)
+            case .rightMouseDown, .rightMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleRightMouse(cgEvent)
             case .otherMouseDown: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleOtherMouseDown(cgEvent)
             case .otherMouseUp: return sessionEnded ? Unmanaged.passUnretained(cgEvent) : handleOtherMouseUp(cgEvent)
             case .mouseMoved: return handleMouseMoved(cgEvent)
@@ -77,7 +76,7 @@ class CursorEvents {
     private static func handleLeftMouseUp(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
         let sawDown = sawLeftMouseDown
         sawLeftMouseDown = false
-        // #5350: swallowing a foreign drag's up leaves the file stuck on the cursor.
+        // Swallowing a foreign drag's up leaves the file stuck on the cursor.
         if !sawDown {
             return Unmanaged.passUnretained(cgEvent)
         }
@@ -95,21 +94,13 @@ class CursorEvents {
         mouseDownTarget = nil
         if let button = findButtonUnderPointer(), button === downTarget {
             button.onClick()
-            return nil
-        }
-        if let target = findTileViewUnderPointer(), target === downTarget {
+        } else if let target = findTileViewUnderPointer(), target === downTarget {
             target.mouseUpCallback()
-            return nil
         }
         return nil
     }
 
-    private static func handleRightMouseDown(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
-        if ContextMenuEvents.isMenuOpen || isPointerInsideUi() { return Unmanaged.passUnretained(cgEvent) }
-        return nil
-    }
-
-    private static func handleRightMouseUp(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
+    private static func handleRightMouse(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
         if ContextMenuEvents.isMenuOpen || isPointerInsideUi() { return Unmanaged.passUnretained(cgEvent) }
         return nil
     }

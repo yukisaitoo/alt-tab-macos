@@ -1,7 +1,7 @@
 import XCTest
 
-/// Pins `AxTitleNotificationPolicy.verdict` (applied by `AxObserverRegistry.refreshTitle`; regression #6011)
-/// and `pushCoversTitle` (applied by `Applications.refreshWindowTitleAndTabs`; regression #6089).
+/// Pins `AxTitleNotificationPolicy.verdict` (applied by `AxObserverRegistry.refreshTitle`) and
+/// `pushCoversTitle` (applied by `Applications.refreshWindowTitleAndTabs`).
 final class AxTitleNotificationPolicyTests: XCTestCase {
     // MARK: - A. The window's own rename
 
@@ -11,8 +11,7 @@ final class AxTitleNotificationPolicyTests: XCTestCase {
             .apply("Medical Spa - Chromium"))
     }
 
-    /// an empty title from the window itself is applied as empty: the window really has no title, and
-    /// choosing what to show for that belongs to `Window.bestEffortTitle`
+    /// an empty title from the window itself is applied as empty
     func testEmptyWindowTitleIsApplied() {
         XCTAssertEqual(AxTitleNotificationPolicy.verdict(role: kAXWindowRole, title: ""), .apply(""))
     }
@@ -24,14 +23,13 @@ final class AxTitleNotificationPolicyTests: XCTestCase {
         XCTAssertEqual(AxTitleNotificationPolicy.verdict(role: kAXWindowRole, title: nil), .ignoreNoTitle)
     }
 
-    /// the #6011 shape: a static text inside the window, its own title empty, its wid the window's
+    /// a static text inside the window, its own title empty, its wid the window's
     func testEmptyDescendantTitleIsIgnored() {
         XCTAssertEqual(AxTitleNotificationPolicy.verdict(role: kAXStaticTextRole, title: ""),
             .ignoreNotTheWindow)
     }
 
-    /// the role decides before the string: a descendant carrying a perfectly good title is still not the
-    /// window, and a plausible string from the wrong element is the harder bug to see
+    /// a descendant carrying a perfectly good title is still not the window
     func testDescendantWithATitleIsIgnored() {
         XCTAssertEqual(AxTitleNotificationPolicy.verdict(role: kAXStaticTextRole, title: "Today's Specials"),
             .ignoreNotTheWindow)
@@ -55,7 +53,7 @@ final class AxTitleNotificationPolicyTests: XCTestCase {
         XCTAssertTrue(AxTitleNotificationPolicy.pushCoversTitle(appDeliversTitles: true, axTitleIsEmpty: false))
     }
 
-    /// the #6089 shape: a Chrome web app subscribes fine, but its window's AX title is empty, so nothing is
+    /// a Chrome web app subscribes fine, but its window's AX title is empty, so nothing is
     /// ever pushed for it and only the read keeps its WindowServer title current
     func testPushDoesNotCoverAWindowWithoutAnAxTitle() {
         XCTAssertFalse(AxTitleNotificationPolicy.pushCoversTitle(appDeliversTitles: true, axTitleIsEmpty: true))

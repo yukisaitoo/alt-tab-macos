@@ -28,7 +28,7 @@ class PreferencesEvents {
         }
         ControlsTab.preferenceChanged(key)
         switch key {
-        case "menubarIconShown": Menubar.menubarIconCallback(nil)
+        case "menubarIconShown": Menubar.menubarIconCallback()
         case "startAtLogin": LoginItem.applyCurrentPreference()
         case "dockPreviews": DockPreviews.applyPreference()
         case let k where preferencesRequiringUiReset.contains(k): App.resetPreferencesDependentComponents()

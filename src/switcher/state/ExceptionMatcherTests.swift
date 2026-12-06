@@ -14,10 +14,10 @@ final class ExceptionMatcherTests: XCTestCase {
         ExceptionEntry(bundleIdentifier: bundle, hide: hide, ignore: ignore, hideDockPreview: dock)
     }
 
-    private func ws(title: String = "", isWindowlessApp: Bool = false) -> WindowState {
-        WindowState(id: "w", isPhantom: false, isWindowlessApp: isWindowlessApp,
+    private func ws(isWindowlessApp: Bool = false) -> WindowState {
+        WindowState(isPhantom: false, isWindowlessApp: isWindowlessApp,
                     isFullscreen: false, isMinimized: false, isTabbed: false, isOnAllSpaces: false,
-                    spaceIds: [], spaceIndexes: [], lastFocusOrder: 0, creationOrder: 0, title: title)
+                    spaceIds: [], spaceIndexes: [], lastFocusOrder: 0, creationOrder: 0, title: "")
     }
 
     private func appState(bundleId: String? = nil) -> ApplicationState {
@@ -27,11 +27,11 @@ final class ExceptionMatcherTests: XCTestCase {
     // MARK: - A. Per-exception hide rule (hideMatches)
 
     func testHideNoneNeverMatches() {
-        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .none), ws(title: "t")))
+        XCTAssertFalse(ExceptionMatcher.hideMatches(entry("x", hide: .none), ws()))
     }
 
     func testHideAlwaysMatches() {
-        XCTAssertTrue(ExceptionMatcher.hideMatches(entry("x", hide: .always), ws(title: "t")))
+        XCTAssertTrue(ExceptionMatcher.hideMatches(entry("x", hide: .always), ws()))
     }
 
     func testHideWhenNoOpenWindowMatchesWindowlessOnly() {
@@ -192,7 +192,7 @@ final class ShortcutExceptionContextResolverTests: XCTestCase {
             windows: [window(1, fullscreen: false), window(2, fullscreen: true, currentSpace: false)]))
     }
 
-    /// #5842: the fact can still name the windowed Connection Center after a swipe back to the fullscreen
+    /// The fact can still name the windowed Connection Center after a swipe back to the fullscreen
     /// session's Space.
     func testAStaleExactFactStillSeesTheFullscreenWindowOnTheCurrentSpace() {
         let context = CurrentUserContext.window(WindowIdentity(process: process, wid: 1))
@@ -210,7 +210,7 @@ final class ShortcutExceptionContextResolverTests: XCTestCase {
             windows: [window(1, fullscreen: false, display: "B"), window(2, fullscreen: true, display: "A")]))
     }
 
-    /// The #5842 case on two displays: the stale fact names Connection Center on the session's display.
+    /// The same stale fact on two displays: it names Connection Center on the session's display.
     func testAStaleExactFactSeesTheFullscreenWindowShownOnItsOwnDisplay() {
         let context = CurrentUserContext.window(WindowIdentity(process: process, wid: 1))
         XCTAssertTrue(ShortcutExceptionContextResolver.isFullscreen(context, appPid: process.pid,

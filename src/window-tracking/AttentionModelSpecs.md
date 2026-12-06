@@ -46,8 +46,8 @@ may erase a cached answer when its window ceases to exist; it never names or mov
 - **the app outranks the click** — not as a rule of its own, but because the app's answer arrives later and
   arrival is the sequence. The click is a prediction; the app's answer is the outcome.
 - a settle taking the LAST answer per process is correct with no extra rule, and lives outside the model
-  (`AttentionEngine.axSemanticFocus`). A raise burst (#5974, spacing in `AttentionOrderSpecs.md` Timing
-  bounds) produces one true answer per window and ends on the window it started on. Only the last answer per
+  (`AttentionEngine.axSemanticFocus`). A raise burst (spacing in `AttentionOrderSpecs.md` Timing bounds)
+  produces one true answer per window and ends on the window it started on. Only the last answer per
   process commits; a click arriving during the settle has a later sequence and so outranks it.
 
 ## Eligibility and identity
@@ -66,6 +66,7 @@ may erase a cached answer when its window ceases to exist; it never names or mov
 - `recorded` — a fact landed and nothing visible moved: the process is not in front, or it named the window
   that already held the front, on the same tile. The same tile alone is not a repeat: a tab moved out of a
   group is named on the group's tile before the group lets go of it, and the user's switch to that group
-  must still move the front (#6093)
-- `readFocusedWindow` — activation with no fact; fire one `kAXFocusedWindow` read, off-main, 250 ms timeout
+  must still move the front
+- `readFocusedWindow` — activation with no fact; fire one bounded `kAXFocusedWindow` read, off-main (timeout in
+  `AttentionOrderSpecs.md` Timing bounds)
 - `ignored` — stale generation, stale sequence, or an ineligible target

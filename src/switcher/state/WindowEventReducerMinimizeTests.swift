@@ -18,7 +18,6 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
             position: Self.chromePosition)
     }
 
-    /// The captured desktop: two Chrome windows and a Finder window on one Space, Chrome frontmost.
     private func state(_ windows: [TrackedWindow], frontmost: pid_t) -> TrackedWindowState {
         var s = TrackedWindowState()
         s.windows = windows
@@ -61,6 +60,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
          .input(.windowOrderedIn(wid: Self.restoredWid, now: 6.0, inSpaceTransition: false))]
     }
 
+    /// The captured desktop: two Chrome windows and a Finder window on one Space, Chrome frontmost by default.
     private func desktop(frontmost: pid_t = WindowEventReducerMinimizeTests.chromePid) -> TrackedWindowState {
         let finderFirst = frontmost == Self.finderPid
         return state([
@@ -81,22 +81,17 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// The ORDER is deliberately not asserted: an 815 is not a statement about what the user is looking at,
     /// so the restored window reaches the front when its app says it has focus, not because it was ordered
     /// in. Covered live, end to end.
-    func testRestoringFromTheDockClearsTheFlag() {
-        let runner = TestReducerRunner(initial: desktop())
-        runner.run(dockRestoreSteps())
-        XCTAssertEqual(minimized(runner.state, Self.restoredWid), false)
-        XCTAssertTrue(runner.violations.isEmpty, runner.violations.joined(separator: "\n"))
-    }
-
+    ///
     /// The flag is cleared from the EVENT, not from a read — so it clears even when no read lands at all.
     /// This is the half that no timing can rescue: after a Dock restore the app's `kAXMinimized` stays `true`
     /// for ~530ms and the WindowServer's bit for ~644ms.
-    func testTheOrderInAloneClearsTheMinimizedFlag() {
+    func testRestoringFromTheDockClearsTheFlag() {
         let runner = TestReducerRunner(initial: desktop())
         runner.run(dockRestoreSteps())
         XCTAssertEqual(minimized(runner.state, Self.restoredWid), false)
         XCTAssertTrue(runner.trace.contains { $0.contains("unminimized #\(Self.restoredWid)") },
             "the un-minimize must be a named fact in the log, not a silent state change: \(runner.trace)")
+        XCTAssertTrue(runner.violations.isEmpty, runner.violations.joined(separator: "\n"))
     }
 
     // MARK: - B. Clearing the flag moves nothing
@@ -114,7 +109,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         XCTAssertEqual(order(runner.state, Self.restoredWid), 1, "a background restore is not a focus bump")
     }
 
-    /// The counterfactual that keeps #5849 safe: a Space re-show orders in every window of the Space it is
+    /// The counterfactual: a Space re-show orders in every window of the Space it is
     /// bringing back. Those windows were never minimized, so the un-minimize path must not touch them —
     /// it keys on the flag precisely so it cannot widen into this — and the order stands either way.
     func testASpaceReShowStillDoesNotFrontItsWindows() {
@@ -197,10 +192,11 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
             "the inactive tab must follow its active tab out of the minimized state")
     }
 
-    // MARK: - E. The on-screen bit that tab-grouping reads (#5954)
+    // MARK: - E. The on-screen bit that tab-grouping reads
+    //
+    // Every path that can move the bit, pinned: without these, each line carrying it from the OS to the
+    // kernel could be deleted with the whole suite still green.
 
-    /// Every path that can move the bit, pinned: without these, each line carrying it from the OS to the
-    /// kernel could be deleted with the whole suite still green.
     /// The rule it feeds lives in `TabGroupResolver` (an on-screen window is nobody's background tab); here
     /// we only prove the fact reaches it.
     func testOrderInSetsTheOnScreenBitAndOrderOutClearsIt() {
@@ -302,7 +298,7 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
     /// The known cost of believing the order-in: a window minimized between its order-in and its landing
     /// (the tag sets ~35ms in, the 816 ~500ms in) lands unminimized, and the 816's own query puts it right.
     /// Its row cannot tell this from a restore: during a restore it also reads minimized and off screen.
-    func testAMinimizeDuringDiscoveryIsRestoredByItsOrderOut() {
+    func testAMinimizeDuringDiscoveryIsCorrectedByItsOrderOutQuery() {
         var s = state([chromeWindow(Self.siblingWid, order: 0)], frontmost: Self.chromePid)
         _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: Self.restoredWid, now: 10, inSpaceTransition: false))
         var discovered = chromeWindow(Self.restoredWid, order: 1)

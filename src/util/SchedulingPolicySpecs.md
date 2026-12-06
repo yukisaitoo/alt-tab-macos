@@ -6,13 +6,15 @@
 brute-force scans, testable without real clocks or queues:
 
 - **`ThrottleDecision`** — for one `throttleOrProceed` call: run on the leading edge, or (within the
-  window) schedule a single trailing run and coalesce the rest. Used by `Throttler` and `ThrottlerWithKey`.
-- **`RepaintCoalescingPolicy`** — when the open switcher repaints after an external event: a trailing
+  window) schedule a single trailing run and coalesce the rest. Used by `ThrottleSlot`.
+- **`ThrottleSlot`** — one key's last-run time and the latest pending work. Used by `Throttler` and
+  `ThrottlerWithKey`.
+- **`RepaintCoalescingPolicy`** — when an open window list repaints after an external event: a trailing
   edge one frame out that the whole burst collapses into, then a quiet period derived from what the paint
-  actually cost. Used by `RepaintCoalescer`, held in `App.switcherUiRepaintCoalescer` and driven by
-  `App.refreshOpenUiAfterExternalEvent`.
-- **`RetryPolicy`** — backoff schedule (200ms → 1s → 2s → 5s, then 5s), the 60s give-up, and what each AX
-  call outcome does next and to its app. Used by `AXCallScheduler`.
+  actually cost. Used by `RepaintCoalescer`, held in `App.switcherUiRepaintCoalescer` (driven by
+  `App.refreshOpenUiAfterExternalEvent`) and in `AppWindowsPanel`. The numbers were measured on the switcher.
+- **`RetryPolicy`** — backoff schedule, give-up, and what each AX call outcome does next and to its app.
+  Used by `AXCallScheduler`.
 - **`AxCallBook`** — `AXCallScheduler`'s per-key bookkeeping: one call per key, the latest request behind it,
   and generations that make a superseded attempt stale.
 - **`InFlightCap`** — at most N items per owner at once, the rest parked in arrival order. Used per pid by
@@ -20,10 +22,13 @@ brute-force scans, testable without real clocks or queues:
 - **`SurfaceAcquisitionPolicy`** — may the inventory sweep spend another brute-force acquisition on a
   WindowServer surface it has repeatedly failed to find an AX element for?
 - **`InactiveTabScanPolicy`** — may we brute-force an app's AX tree for the inactive tabs its AXTabGroup named
-  but we hold no window for, and WHERE should that sweep start? That walk is the ONLY way to adopt an inactive tab (it appears in no per-Space CGS list) and
-  it is expensive, so it is gated per app on the SITUATION: the untracked titles plus the app's window count,
-  which is what says whether anything has changed since we last looked. Used by
-  `Applications.discoverInactiveTabs`.
+  but we hold no window for, and WHERE should that sweep start? That walk is the ONLY way to adopt an
+  inactive tab (it appears in no per-Space CGS list) and it is expensive, so it is gated per app on the
+  SITUATION: the untracked titles plus the app's window count, which is what says whether anything has
+  changed since we last looked. Used by `Applications.discoverInactiveTabs`.
+- **`AxTraversalPolicy`** — the 250ms time budget and start anchor for private AXUIElementID sweeps. Used by
+  `AXUIElement`'s brute-force walk and `Applications.discoverInactiveTabs`.
+- **`CaptureOrder`** — on-screen tiles first in a capture burst. Used by `WindowCaptureEvents`.
 
 ## ThrottleDecision
 
@@ -36,7 +41,7 @@ brute-force scans, testable without real clocks or queues:
 
 One key's throttle state, holding the work its pending tail will run. The tail runs the LATEST work offered:
 callers pass closures that carry values, and running the one that scheduled the tail would apply a burst's
-second value and drop its last, leaving a window with a stale title (#6047).
+second value and drop its last, leaving a window with a stale title.
 
 - The tail counts as a run: the next call inside the window after it schedules a new tail.
 - A tail with no work pending runs nothing and leaves the window alone.
@@ -73,8 +78,8 @@ What an attempt's outcome does:
 - A "retry later" (`.retryLater`: the screen is locked, a subscription failed in a way that may pass, or the
   app refused the liveness second opinion's window-list read) is retried the same way but never quarantines.
   The liveness refusal is retried rather than dropped because giving up could leave a closed window listed for
-  seconds or for good: Finder keeps its CGWindow, so no WindowServer destroy arrives. A lock longer than the budget gives up and leaves the app on
-  the shared lanes.
+  seconds or for good: Finder keeps its CGWindow, so no WindowServer destroy arrives.
+  A lock longer than the budget gives up and leaves the app on the shared lanes.
 - A retryable failure with a newer request queued on its key completes instead, so that request starts now
   rather than after the backoff, unless the request is for the same app and that app is quarantined (below).
 
@@ -151,7 +156,7 @@ PAH_Extension) and none was a window.
 - **The caller owns the case a window set that never changes cannot judge**: it records no failure reached
   while the screen is locked, and drops a process's records once it starts answering accessibility again.
   Otherwise a wake writes off every window AltTab did not already hold an element for, and a quiescent
-  background app never moves its window set to earn another attempt (#6031).
+  background app never moves its window set to earn another attempt.
 
 ## Accessibility traversal
 

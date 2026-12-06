@@ -21,9 +21,10 @@ Run the app with `--logs=debug` (one line per event: the input, then every decis
 plus the per-show tile dump with frames/spaceIds/flags), reproduce ONCE on a real machine, then transcribe the
 raw values into a new `static let` capture with a provenance comment (app, macOS version, date, gesture) and
 iterate offline against it. Extend `frameCorpus` when the capture has 2+ windows and means something without
-per-test state, so the cross-cutting frame invariants cover it too. Never hand-tune the numbers to make a test pass — if behavior changed, change the
-expectation. When a capture samples a RACE, don't trust the one order it caught: write down the partial
-order and unroll the free pairs as input states (see the "Race interleavings" section in the test file).
+per-test state, so the cross-cutting frame invariants cover it too. Never hand-tune the numbers to make a
+test pass — if behavior changed, change the expectation. When a capture samples a RACE, don't trust the one
+order it caught: write down the partial order and unroll the free pairs as input states (see the "Race
+interleavings" section in the test file).
 
 Pin every real-world scenario at the level where its bug lived: a wrong RULE gets a kernel test here (exact
 expectations, race unrolling, the `frameCorpus` sweeps); a wrong CHAIN (event orchestration, synthetic-fact
@@ -164,9 +165,10 @@ count, which the dedicated tests pin.
 frames, so a merged group spans a 29px cascade for as long as it lives. On the GEOMETRY path frames may differ
 where AX itself accounted for every member — the visible's AXTabGroup count equals the cluster size — and the
 SIZE still matches. A count that merely coincides is not an account: a second window's active tab, reporting an
-AXTabGroup of its own from another position, is never swept in by it (`finderTabSwitchInASecondSameSizeWindow`). The TITLE path
-keeps the invariant unconditionally: waiving position there admits `finderTwoCascadedWindows`, and it doesn't
-need waiving because geometry writes the link that `positionsCompatible` already honours.
+AXTabGroup of its own from another position, is never swept in by it
+(`finderTabSwitchInASecondSameSizeWindow`). The TITLE path keeps the invariant unconditionally: waiving
+position there admits `finderTwoCascadedWindows`, and it doesn't need waiving because geometry writes the
+link that `positionsCompatible` already honours.
 
 ## Known gaps (capture when reproducible)
 

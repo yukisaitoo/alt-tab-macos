@@ -17,19 +17,16 @@ import Foundation
 /// click names and commits it as `.attentionCommitted`, so a replay that wants the MRU to move feeds that input
 /// itself.
 final class TestReducerRunner {
-    /// One step of a replay: a reducer input, or a shell action the reducer doesn't own — the shell
-    /// tracking a new window (`findOrCreate`/`appendWindow`, which precedes its `discoveryLanded` input) or
-    /// an app's AppKit active flag changing.
+    /// One step of a replay: a reducer input, or a shell action the reducer doesn't own (each case says which).
     enum Step {
         case input(ReducerInput)
-        /// the shell appended a discovered window (assigns `lastFocusOrder` like `Windows.appendWindow`)
+        /// the shell appended a discovered window (`findOrCreate`/`appendWindow`, which precedes its
+        /// `discoveryLanded` input; assigns `lastFocusOrder` like `Windows.appendWindow`)
         case track(TrackedWindow)
+        /// an app's AppKit active flag changing
         case setAppActive(pid: pid_t, isActive: Bool)
+        /// the shell's frontmost-app pid changing
         case setFrontmost(pid: pid_t?)
-        /// A shell write of the minimized flag outside the reducer (`Window.refreshFromSnapshot`). Lets a
-        /// fixture replay a flag that disagrees with the WindowServer order-in, as on a Dock restore (see
-        /// `TestInteractionModel.restoreFromDock`).
-        case setMinimized(wid: CGWindowID, isMinimized: Bool)
         /// ambient Space topology the reducer reads but doesn't own (a fullscreen transition / Space switch)
         case setSpaces(visible: [UInt64], index: (UInt64, Int))
         /// A window capture landed: the shell now has pixels for this wid. Modelled because the tile falls
@@ -47,9 +44,10 @@ final class TestReducerRunner {
     }
 
     /// Wids the OS is currently moving between Spaces. Such a window is genuinely absent from every Space
-    /// for the duration, so it IS hidden — correctly — and the visibility invariants must not read that as a
-    /// defect. The driver keeps this in step with `TestInteractionModel.windowsInSpaceTransition`; a replay
-    /// fixture that never sets it leaves every window subject to the invariants.
+    /// for the duration, so it IS hidden — correctly — and invariant 3 (the focused window is never hidden)
+    /// must not read that as a defect. The driver keeps this in step with
+    /// `TestInteractionModel.windowsInSpaceTransition`; a replay fixture that never sets it leaves every
+    /// window subject to the invariants.
     var widsInSpaceTransition = Set<CGWindowID>()
 
     private(set) var state: TrackedWindowState
@@ -106,9 +104,6 @@ final class TestReducerRunner {
         case .setFrontmost(let pid):
             state.frontmostPid = pid
             checkInvariants(context: "setFrontmost \(pid.map(String.init) ?? "nil")", checkConvergence: false)
-        case .setMinimized(let wid, let isMinimized):
-            if let i = state.windowIndex(wid) { state.windows[i].isMinimized = isMinimized }
-            checkInvariants(context: "setMinimized \(wid)=\(isMinimized)", checkConvergence: false)
         case .setSpaces(let visible, let index):
             state.visibleSpaces = visible
             state.spaceIndexById[index.0] = index.1
@@ -272,12 +267,9 @@ final class TestReducerRunner {
         return "G[\(groups)] W[\(windows)]"
     }
 
-    /// CONVERGENCE / IDEMPOTENCE: after a step settles, running `reconcile` again must be a NO-OP. A reducer
-    /// that re-forms a group with a fresh id every pass, or re-derives a Space differently each time, never
-    /// reaches a fixed point — the model churns forever while the switcher is open (tiles reorder, flap,
-    /// vanish). None of the local per-frame invariants can see this: each individual frame is valid,
-    /// it's the SEQUENCE that never settles. So we take the fingerprint, run one more reconcile on a copy,
-    /// and require the fingerprint to be unchanged.
+    /// Invariant 7, convergence (the rule is in TestReducerRunnerSpecs.md). No per-frame invariant can see a
+    /// reducer that never settles, since each frame is valid, so this fingerprints the state, runs one more
+    /// `reconcile` on a copy, and requires the fingerprint to be unchanged.
     private func checkReconcileHasConverged(_ context: String) {
         let before = reconcileFingerprint(state)
         var copy = state
@@ -302,29 +294,12 @@ final class TestReducerRunner {
         }
     }
 
-    /// A group's members must agree on their frame — the cross-cutting rule every theft broke (see
-    /// `frameCorpus`) — but HOW MUCH they must agree depends on whether the group was guessed or proven.
-    ///
-    /// Guessed (nothing but geometry noticed these windows look alike): the FULL frame must match. That is
-    /// precisely where a window at one frame stole a window at another, so the guard
-    /// stays at full strength exactly where it earned its place.
-    ///
-    /// Proven (the OS itself reported this window has tabs — `tabCount > 1`): only the WIDTH must match.
-    /// Requiring the whole frame there asserts something FALSE about real tab groups: a tab bar appearing
-    /// changes the window's height, and after "Merge All Windows" background tabs keep their pre-merge
-    /// POSITION indefinitely — both measured live on macOS 26. Width is the one thing that held across every
-    /// case measured, so it is what the rule says. Without this split the invariant fires on correctly
-    /// grouped windows, and no fix for the tab-bar case could ever pass it.
-    ///
-    /// Transitional states the design accepts are excluded: a group with an
-    /// in-flight drag-out verdict (frames legitimately diverge until the kernel rules), a held member
-    /// (mid-swap), or an unrenderable frame (the OS publishes a new tab at 0×0 and sizes it later).
-    ///
-    /// A group with a GENUINELY-fullscreen member is skipped whole. Fullscreen resizes only the ACTIVE tab,
-    /// so a fullscreen window's tabs legitimately wear several frames at once: tabs backgrounded before the
-    /// transition stay frozen at the old windowed size, while one backgrounded after it is frozen at the
-    /// fullscreen size. Frames simply carry no theft signal there, and a MIRRORED tab (`tabWindow`'s
-    /// `isFullscreen` masked to false) is one of those frozen tabs too, so a per-member exemption is not enough.
+    /// Invariant 2, frame agreement (the rules and their measured reasons are in TestReducerRunnerSpecs.md):
+    /// the FULL frame for a guessed group, only the WIDTH for one the OS proved (`tabCount > 1`). Skipped: a
+    /// held member, a pending drag-out or standalone-tab verdict, an unrenderable frame (the OS publishes a new
+    /// tab at 0×0 and sizes it later), and the whole group when any member is GENUINELY fullscreen, because a
+    /// MIRRORED tab (`tabWindow`'s `isFullscreen` masked to false) is one of the frozen tabs too, so a
+    /// per-member exemption is not enough.
     private func checkNoGroupSpansDistinctFrames(_ context: String) {
         for (gid, wids) in state.groups.membersByGroup.sorted(by: { $0.key < $1.key }) {
             let members = wids.compactMap { state.window($0) }

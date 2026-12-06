@@ -4,8 +4,7 @@
 
 `TabGroupResolver` holds the pure decisions behind macOS **OS-tab** detection — deciding which windows are
 inactive tabs of one tabbed window, given the facts AltTab can read. macOS exposes no public API that maps
-an inactive tab to its window: `_AXUIElementGetWindow` on an AXTabButton returns the *parent* window's WID,
-not the tab's own, so tabs must be matched to windows **by title**. Inactive tabs also appear in no per-Space CGS
+an inactive tab to its window (see **AX tab COUNT** below), so tabs must be matched to windows **by title**. Inactive tabs also appear in no per-Space CGS
 list, so the WindowServer-driven discovery never sees them until the user focuses one. It is a pure kernel:
 `WindowEventReducer` keeps the model reads/writes and the shell the AX/CGS side effects, so the brittle
 matching is unit-testable without the `Window` graph. It operates on the flat `TabWindow` record — the tab analogue of
@@ -24,16 +23,16 @@ Several independent signals locate tabs, used at different times:
   no downward walk reaches, and the element is REPLACED by Merge All Windows and by every fullscreen
   transition — so it is a token windows agree on while it lives, never a durable id, and a window nobody has
   ever read as a selected tab has none. The tab BUTTONS are deliberately not used: they are rebuilt by
-  ordinary operations (Finder rebuilds all of them on one Cmd+T) and each reports the SELECTED window's wid
-  rather than its own, so a button is neither stable nor self-naming.
+  ordinary operations (Finder rebuilds all of them on one Cmd+T) and none names its own window (see
+  **AX tab COUNT**), so a button is neither stable nor self-naming.
 - **AX titles** (`matchSiblings`) — authoritative but only available for the *active* tab (an inactive tab
   reports no AXTabGroup), read at discovery, on `AXMainWindowChanged` / `AXWindowCreated`
-  (`AxObserverRegistry.readTabGroup`), and on the per-show pass only for the windows `TabReadPolicy` elects
+  (`AxObserverRegistry.windowCreated` and `resolveWid`), and on the per-show pass only for the windows `TabReadPolicy` elects
   (`TabReadPolicySpecs.md`). Matches by title, so it's fragile when titles
   are dynamic (Terminal renames tabs by cwd/command) or drift between the tab-button title and the window's
   own title. That drift can be TOTAL, not marginal: an app may compose its WINDOW title from components its
   TAB title has no setting for, which is what stock Terminal does (`"~/Documents — -zsh ▸ -zsh — 80×23"` as a
-  window, `"~/Documents"` as a tab, #5785). Then nothing matches, ever, and this signal is simply absent.
+  window, `"~/Documents"` as a tab). Then nothing matches, ever, and this signal is simply absent.
 - **AX tab COUNT** — the half of the same read that is never in doubt. macOS exposes no per-tab window
   handle (`_AXUIElementGetWindow`, `AXWindow`, `AXParent` and `AXTopLevelUIElement` on an AXTabButton all
   return the PARENT window's wid — re-probed on macOS 26, don't re-litigate), but the AXTabGroup's presence
@@ -42,24 +41,25 @@ Several independent signals locate tabs, used at different times:
 - **Geometry** (`geometryGroups`) — reactive, triggered by CGS and Space events, and needing no title or token
   match (it does consume the AX tab count, to confirm and bound a fold): within one app, windows sharing a
   frame (size, then position) where one holds a Space and the others are Space-less are a tabbed window and
-  its background tabs. Catches the
-  tab switch that AX missed (the "pop-in"), and fullscreen tabs that expose no readable AXTabGroup. Geometry
-  alone does not **create** a group (see the confirmation rule below); otherwise separate windows of one app
-  that share a default size and go briefly Space-less (a Space transition, a flaky CGS read) get collapsed
-  into a phantom tab group, hiding real windows (#5830).
+  its background tabs. Catches the tab switch that AX missed (the "pop-in"), and fullscreen tabs that expose
+  no readable AXTabGroup. Geometry alone does not **create** a group (see the confirmation rule below);
+  otherwise separate windows of one app that share a default size and go briefly Space-less (a Space
+  transition, a flaky CGS read) get collapsed into a phantom tab group, hiding real windows.
 
 ## Functions
 
 - **`geometryGroups(windows, newlyDiscovered: nil) -> [GeometryGroup]`** — group same-app, same-**frame**
-  (size, then split by POSITION — `framePartitions`) candidates where the visible tab holds a Space and
-  ≥ 1 sibling is Space-less. Position belongs in the key even though a background tab's position goes stale
-  while ordered out: size comes from the same frame and goes stale with it (`terminalFullscreenBackgroundTabs`:
-  757×543 vs. their fullscreen active's 1440×864), and without position two Finder windows at the default
-  920×436, one 29px cascade step apart, were one cluster and one annexed every tab of the other mid-burst. A
-  cluster with ANY fullscreen member is left whole — a fullscreen window's tabs can't share its frame, and a new
-  tab's `isFullscreen` LAGS, so the flag is only trustworthy cluster-wide; two fullscreen windows are separated
-  by the per-Space partition instead. Minimized / size-less windows are excluded. A separate real window is
-  never Space-less, so two visible same-size windows are **not** collapsed.
+  (size, then split by POSITION — `framePartitions`) candidates where the visible tab holds a Space and ≥ 1
+  sibling is Space-less. Position belongs in the grouping (the `framePartitions` split, not the size key) even
+  though a background tab's position goes stale while ordered out: size comes from the same frame and goes
+  stale with it (`terminalFullscreenBackgroundTabs`: 757×543 vs. their fullscreen active's 1440×864), and
+  without position two Finder windows at the default 920×436, one 29px cascade step apart, were one cluster
+  and one annexed every tab of the other mid-burst. A cluster with ANY fullscreen member is left whole — a
+  fullscreen window's tabs can't share its frame, and a new tab's `isFullscreen` LAGS, so the flag is only
+  trustworthy cluster-wide; two fullscreen windows are separated by the per-Space partition instead. Minimized
+  / size-less windows are excluded. Space-lessness alone does not collapse two visible same-size windows: a
+  fold needs the confirmation below, and an on-screen member is never folded (see "An on-screen window is
+  nobody's background tab").
   - **Confirmation.** The cluster must be CONFIRMED: the visible is already in a group
     (`tabbedSiblingWids != nil`) that something other than the tab count formed, OR any member is fullscreen
     (its tabs expose no readable AXTabGroup and a new active's own fullscreen flag lags discovery), OR a
@@ -67,7 +67,7 @@ Several independent signals locate tabs, used at different times:
     still holds a Space — a new tab taking over that group), OR the visible's own AXTabGroup COUNT says it has
     tabs (`tabCount > 1`). The count clause exists for the app whose titles never match: `tabbedSiblingWids`
     is written only by the title path, so without it the gate could never open and the tabs churned as
-    separate tiles (#5785). Where titles match, `tabbedSiblingWids` already opened the gate, so the count
+    separate tiles. Where titles match, `tabbedSiblingWids` already opened the gate, so the count
     clause cannot change those apps' behaviour.
   - **The count bound.** A fold confirmed ONLY by the count is BOUNDED by it: more background candidates than
     `tabCount - 1` means the cluster holds a non-tab (a separate same-frame window gone transiently
@@ -76,8 +76,8 @@ Several independent signals locate tabs, used at different times:
     holds MORE candidates than the window has tabs while a wid-minting tab switch is in flight (retired wids
     aren't swept yet, generator seed 163). A group the count alone formed stays count-only
     (`TabGroupsTable.countOnlyGroups`, projected as `groupFormedByTabCountOnly`): its links are the count's
-    guess, and taking them as confirmation lifted the bound on every later pass, so a separate same-frame
-    window moved to another desktop (Space-less, ordered out) was folded in and hidden. A group keeping a
+    guess, and taking them as confirmation would lift the bound on every later pass, folding in and hiding a
+    separate same-frame window moved to another desktop (Space-less, ordered out). A group keeping a
     member of a group confirmed otherwise stays confirmed, and re-forming it on any other evidence clears the
     mark. An AX read whose titles and token name nobody, keeping members by the stability rule alone, is not
     such evidence (`SiblingMatch.namedBySomething`).
@@ -91,7 +91,7 @@ Several independent signals locate tabs, used at different times:
   - **Picking the visible.** The visible parent is a BRAND-NEW active (on-screen, no link yet — a
     just-created tab that took over) else the ESTABLISHED visible (`!isTabbed` **and** holding a genuine Space)
     — **not** any Space-holder: `normalizeGroupVisibility` backfills the representative's Space onto every
-    member, so several members hold a Space, and picking an arbitrary one flipped which wid the group shows
+    member, so several members hold a Space, and picking an arbitrary one flips which wid the group shows
     (thumbnail bouncing to the app icon and back). A held or borrowed-Space member never wins the pick while a
     genuine candidate exists, but stays the last fallback (hysteresis for a mid-gap group whose only
     Space-holder is its held rep), and it counts as BACKGROUND despite the Space it shows — the same rule
@@ -99,12 +99,12 @@ Several independent signals locate tabs, used at different times:
     re-establish it. **`newlyDiscovered`** (the wid this pass discovered) overrides the pick: in fullscreen AX
     names nothing AND a brand-new tab is often momentarily Space-less — indistinguishable from an ungrouped
     background tab by facts alone — so only the caller can say which member just took over. Without it
-    geometry picked the *held* old tab and the switcher showed the PREVIOUS tab, then flipped to two tiles.
+    geometry picks the *held* old tab and the switcher shows the PREVIOUS tab, then flips to two tiles.
   - **Fullscreen: resolve per SPACE.** Every fullscreen window is SCREEN-sized, so one size-cluster can hold
     several fullscreen windows *plus all their tabs*. The invariant is about each Space, not the cluster: when
     a cluster is fullscreen and spans **several** Spaces it is partitioned, and each Space resolved on its own
     — one window and its tabs. A Space-less member goes to the partition of the Space it just LEFT
-    (`lastLeftSpaceId`); dropping it instead cost the handover its thumbnail inheritance and flashed the app
+    (`lastLeftSpaceId`); dropping it instead costs the handover its thumbnail inheritance and flashes the app
     icon. The partition is skipped when the cluster spans ≤1 Space (a brand-new visible is momentarily
     Space-less and must still fold its old active in). Known gap: a brand-new tab that is Space-less and has
     left no Space belongs to no partition, so with two or more fullscreen windows of the app `newlyDiscovered`
@@ -137,7 +137,7 @@ Several independent signals locate tabs, used at different times:
     bridges into a mega-group hiding real windows.
   - **Second pass**, only when `activeIsNewlyDiscovered` (this active is a window the user JUST CREATED — a
     new tab that took over its group; newly CREATED, not merely newly tracked: at launch every window is newly
-    tracked, and firing there had two real windows sharing a tab title swallow each other): fill any
+    tracked, and firing there would let two real windows sharing a tab title swallow each other): fill any
     still-unmatched title with a same-app, same-**size** on-screen sibling too. That sibling is the previous
     active tab, backgrounding as this new tab takes over, whose "removed from Space" event hasn't landed yet —
     claiming it now groups the pair atomically so it doesn't flash as a 2nd tile. Safe because a genuinely
@@ -148,11 +148,11 @@ Several independent signals locate tabs, used at different times:
     a tabbed one whose group is on another Space (`belongsToAWindowOnAnotherSpace`), as on the first pass.
   - **Kept without a title.** A window still tabbed into THIS group (`isTabbed` + `tabbedSiblingWids` ∋
     active) is **kept** even if no title named it, so a duplicate or renamed title can't flap an inactive tab
-    out (#5830, the "cause-B flap"); each kept sibling also cancels one `untrackedTitle`. ALSO kept: an
+    out; each kept sibling also cancels one `untrackedTitle`. ALSO kept: an
     on-screen un-tabbed member of this group that is MORE RECENTLY FOCUSED than the reading active — AX reads
     are queued, so a read can land right after the user switched to another member, and treating the reader
-    as the active then ejected the REAL active from its own group, stranding it as a stray tile that
-    successive stale reads fought over. Strict `<`, so a genuinely-departed window still reaches
+    as the active would eject the REAL active from its own group, stranding it as a stray tile that
+    successive stale reads fight over. Strict `<`, so a genuinely-departed window still reaches
     `toUntabWids`. The whole handover group is also kept while the reading active has NO FRAME OF ITS OWN: with
     the incoming window still 0×0, normalize leaves the previous active as the presentable representative, and
     ejecting that un-tabbed representative flashes a second tile during a fast Cmd+T burst. Keyed on the
@@ -192,12 +192,11 @@ Several independent signals locate tabs, used at different times:
   - **The count must be the ON-SCREEN member's**, and there must be exactly one such member. `tabCount` goes
     stale and a background tab's is stale by construction: only an ACTIVE tab reports an AXTabGroup, and the
     count is deliberately not retired while its window is still in a group (a nil read is transient, and
-    retiring on it tore live groups apart). So a window that WAS a 3-tab active keeps `tabCount` 3 after a tab
-    is dragged out of it. Live: after Move Tab to New Window, with the drag-out already correctly
-    confirmed, that stale 3 "accounted" for a 3-member cluster and geometry folded the torn-out window at
-    (290,712) straight back into the group at (1116,683) — `group form g13 members=[72914, 72915, 72910]
-    reason=geometry`. Holding a Space did not protect it: its Space was OUR annotation by then (normalize lends
-    a group's members one), which is why the test is `hasGenuineSpace` on both counts.
+    retiring on it tears live groups apart). So a window that WAS a 3-tab active keeps `tabCount` 3 after a tab
+    is dragged out of it: after Move Tab to New Window, with the drag-out already confirmed, that stale 3 would
+    "account" for a 3-member cluster and fold the torn-out window straight back into the group. Holding a
+    Space does not protect it: its Space is OUR annotation by then (normalize lends a group's members one),
+    which is why the test is `hasGenuineSpace` on both counts.
   - **No member spoken for by another group** — every member unlinked, or in ONE group the cluster wholly
     contains. A size cluster routinely holds a SUBSET of each of two windows (a tabbed window's members drift
     apart in size as its tab bar resizes it) and totals one window's tab count by coincidence: generator seed 27
@@ -205,7 +204,9 @@ Several independent signals locate tabs, used at different times:
     spanned two real windows with B showing ZERO tiles. The "geometry never merges two groups" filter does not
     save it — A's active was the most recently focused, so that filter waives itself as a sanctioned takeover,
     an exception written for members that SHARE a frame and worth nothing across positions.
-  - **No other member declares an AXTabGroup from another position.** Only an active tab reports one, so such
+  - **No other UNLINKED member declares an AXTabGroup from another position.** A linked member is already
+    covered by the one-group rule above, and limiting this check to unlinked members is what lets the waiver
+    stay true of the group it formed. Only an active tab reports an AXTabGroup, so such
     a member is a second tabbed window's active tab, and two same-size windows with equal tab counts are
     routine (two Finder windows, 3 tabs each, measured 2026-09-10). A merge is untouched (its absorbed windows
     were untabbed, count 0), as is an ordinary swap (the held outgoing tab sits at its successor's position).
@@ -218,13 +219,14 @@ Several independent signals locate tabs, used at different times:
   cluster, so `zeroSizedMergeClaim` applies the same exact-count proof on the title path: the active must be
   degenerate (a zero width or height), its AX count must equal every candidate plus itself, every candidate
   must be ordered out or hold a Space that is our annotation (held/borrowed, like the promoted
-  representative), none may be fullscreen, and none may belong to another visible group. A normally sized active still obeys the strict position rule. What the
-  claim proves also waives the SIZE test on the borrowed/held leg, for the same reason: against a 0×0 active
-  that test can only ever fail, and the member it failed on is the one normalize promoted to representative.
+  representative), none may be fullscreen, and none may belong to another visible group. A normally sized
+  active still obeys the strict position rule. What the claim proves also waives the SIZE test on the
+  borrowed/held leg, for the same reason: against a 0×0 active that test can only ever fail, and the member it
+  failed on is the one normalize promoted to representative.
 - **`positionsCompatible(a, b) -> Bool`** — tabs share their parent's frame. An existing tab link wins (a
   stale position can't split an already-grouped pair). Unknown position or either fullscreen → title-only
   fallback (true). Otherwise positions must match EXACTLY (rounded): macOS cascades new windows by 29px, so
-  any tolerance is precisely where a SECOND window lives — a tolerance let two cascaded Finder windows swallow
+  any tolerance is precisely where a SECOND window lives — a tolerance lets two cascaded Finder windows swallow
   each other. Exact is the safe side of the asymmetry: a missed claim is invisible (an unclaimed background
   tab is hidden anyway), a false claim hides a real window. The link bypass is what makes exact affordable.
 - **`groupRepresentative(members) -> CGWindowID?`** — which member a group shows: **the most recently FOCUSED
@@ -236,7 +238,7 @@ Several independent signals locate tabs, used at different times:
   the outgoing tab — still sized and captured — as the tile until the new one can be drawn. Falls back to the
   full set when nothing is presentable (a stale tile beats none).
   **nil** ONLY for an INCOHERENT group — members DISAGREEING on `tabbedSiblingWids` (a wid re-homed into a new
-  group while the old group's members still list it); forcing one of those visible spuriously un-hid a
+  group while the old group's members still list it); forcing one of those visible spuriously un-hides a
   background tab as a 2nd tile. Note "every member tabbed" is NOT that test: a coherent group whose visible
   got lost must recover (via the focused member), not be abandoned.
   The reducer's `updateTabState` also asks this kernel (over the pre-mutation facts) which member to pass to
@@ -245,14 +247,14 @@ Several independent signals locate tabs, used at different times:
   member that joined a Space is EITHER the group's new active tab (a switch — a pure representative move, no
   membership churn) or a tab DRAGGED OUT to stand alone. The adapter assumes a switch and re-checks this
   verdict on an interval.
-  - **The handover decides first** (see below). A join that REPLACED the previous representative, or a wid
+  - **Fullscreen joiners or representatives, and a joiner no longer genuinely on a Space, are false before
+    anything else** (a quick A→B→A switch back is a background tab). Otherwise **the handover decides** (see
+    below), ahead of the frame test. A join that REPLACED the previous representative, or a wid
     that is a member of the group now, is a switch; a join that replaced someone outside the group is a
     drag-out. With no recorded replacement, once the pairing window has ELAPSED (a 1326 in flight also looks
     like no 1326 — the caller owns that clock, `dragOutCheck` passes `pairingWindowElapsed: attempt > 0`), a
     joiner sharing a Space with a previous representative that never left is a drag-out. "Never left" means a
-    GENUINE Space: a switched-out tab is lent its group's Space (or held) once its leave lands. The same goes
-    for the joiner: one no longer genuinely on a Space has left again (a quick switch back, A→B→A) and is a
-    background tab, so the verdict is false. A member check is needed because a group whose tabs share one
+    GENUINE Space: a switched-out tab is lent its group's Space (or held) once its leave lands. A member check is needed because a group whose tabs share one
     title ("Recents") can be formed before its visible tab is matched, so the representative at the join can
     be a background tab.
   - **Frames are the fallback**, because by frames alone the two are indistinguishable at event time (a
@@ -303,10 +305,10 @@ Several independent signals locate tabs, used at different times:
   out of a fullscreen group — macOS puts it on a brand-new fullscreen Space), and AX exposes no tab titles for
   a fullscreen window to retire the link any other way. Requires the visible to SETTLE on one Space: a
   Space-less or transitioning visible proves nothing (against an empty visible Space every member looks
-  disjoint), and judging then unlinked a live group's own tabs and exploded it into a tile per tab.
+  disjoint), and judging then would unlink a live group's own tabs and explode it into a tile per tab.
   Deliberately NOT generalized to "holds a Space the visible doesn't": a real background tab's `spaceIds` can
   be non-empty AND disjoint from its visible's (captured live, `terminalVisibleWithForeignSpaceTabs`), and
-  un-grouping on that exploded a live Terminal group into one tile per tab. Space-less members are never
+  un-grouping on that explodes a live Terminal group into one tile per tab. Space-less members are never
   departed — that's exactly what a background tab looks like.
 
 Group SHRINK/DISSOLVE is not a resolver decision: membership IS the group registry, so `TabGroupsTable.remove`
@@ -408,7 +410,7 @@ backfills the members it saw. `normalizeGroupVisibility` backfills every member 
 marked borrowed because it is our inference and not CGS evidence; otherwise members linked by the other two
 paths stay Space-less until some later pass re-runs geometry, which is not a reconcile fixed point.
 
-## An on-screen window is nobody's background tab (#5954)
+## An on-screen window is nobody's background tab
 
 Geometry infers a background tab from Space-lessness, and Space-lessness lies whenever our own Space data is
 wrong. The WindowServer's ordered-in bit settles it, and the two facts were measured against a real macOS tab
@@ -422,7 +424,7 @@ The reporter's case: four Firefox windows at one frame, one entering fullscreen,
 the switcher showed one of the four and rotated which one. Firefox exposes no `AXTabGroup` (probed live), so
 the fullscreen clause was the only confirmation available and no AX read could ever dissolve the result.
 
-## Same-frame windows on two Spaces (#6146)
+## Same-frame windows on two Spaces
 
 Two tabbed windows sharing one frame, one per Space: their background tabs are all Space-less at that frame,
 so nothing in a frame or a Space says whose an unlinked one is. Geometry leaves such a tab unlinked when the

@@ -45,7 +45,7 @@ class ExceptionsTab {
 
     private static func makeContainer() -> NSView {
         let container = makeSidebarEditorContainer(sidebar: makeSidebar(), editor: makeEditorPane(), minHeight: minContainerHeight)
-        return TableGroupSetView(originalViews: [container], padding: 0, bottomPadding: 0)
+        return TableGroupSetView(originalViews: [container])
     }
 
     private static func makeSidebar() -> NSView {
@@ -454,7 +454,6 @@ struct AppDisplayInfo {
         return AppDisplayInfo(name: name, icon: icon)
     }
 
-    // Cached on first access. Enumerates .app bundles in standard app directories.
     // .skipsPackageDescendants stops the enumerator from descending into .app packages but still
     // yields the .app URL itself, so nested apps (e.g. /Applications/Parallels/*.app) are found.
     private static let installedApps: [(bundleId: String, url: URL)] = {

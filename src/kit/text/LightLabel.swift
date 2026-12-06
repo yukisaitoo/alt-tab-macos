@@ -4,6 +4,13 @@ import Cocoa
 /// (CoreText), instead of an `NSTextField` and its cell and TextKit machinery. The Settings row titles use it
 /// (`TableGroupView.addRow`). No editing, selection, focus ring or IME; accessibility registers it as `.staticText`.
 final class LightLabel: NSView {
+    private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    private static let paragraphStyle: NSParagraphStyle = {
+        let p = NSMutableParagraphStyle()
+        p.alignment = .left
+        p.lineBreakMode = .byTruncatingTail
+        return p
+    }()
     var stringValue: String = "" {
         didSet {
             guard stringValue != oldValue else { return }
@@ -11,27 +18,7 @@ final class LightLabel: NSView {
             setAccessibilityLabel(stringValue)
         }
     }
-
-    var textColor: NSColor = .labelColor {
-        didSet { if textColor != oldValue { needsDisplay = true } }
-    }
-    var font: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize) {
-        didSet {
-            guard font != oldValue else { return }
-            invalidateContentCache()
-        }
-    }
-    var alignment: NSTextAlignment = .left {
-        didSet { if alignment != oldValue { needsDisplay = true } }
-    }
-    var lineBreakMode: NSLineBreakMode = .byTruncatingTail {
-        didSet {
-            guard lineBreakMode != oldValue else { return }
-            invalidateContentCache()
-        }
-    }
     private var cachedIntrinsicSize: NSSize?
-    private var lastIntrinsicWidth: CGFloat = -1
 
     init(_ string: String = "") {
         super.init(frame: .zero)
@@ -57,35 +44,19 @@ final class LightLabel: NSView {
         needsDisplay = true
     }
 
-    private func paragraphStyle() -> NSParagraphStyle {
-        let p = NSMutableParagraphStyle()
-        p.alignment = alignment
-        p.lineBreakMode = lineBreakMode
-        return p
-    }
-
     private func renderedAttributedString() -> NSAttributedString {
         NSAttributedString(string: stringValue, attributes: [
-            .font: font,
-            .foregroundColor: textColor,
-            .paragraphStyle: paragraphStyle(),
+            .font: Self.font,
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: Self.paragraphStyle,
         ])
     }
 
     override var intrinsicContentSize: NSSize {
-        if let cached = cachedIntrinsicSize, lastIntrinsicWidth == bounds.width {
-            return cached
-        }
-        guard !stringValue.isEmpty else {
-            let size = NSSize(width: 0, height: ceil(font.ascender - font.descender))
-            cachedIntrinsicSize = size
-            lastIntrinsicWidth = bounds.width
-            return size
-        }
-        let measured = renderedAttributedString().size()
+        if let cachedIntrinsicSize { return cachedIntrinsicSize }
+        let measured = stringValue.isEmpty ? NSSize(width: 0, height: Self.font.ascender - Self.font.descender) : renderedAttributedString().size()
         let size = NSSize(width: ceil(measured.width), height: ceil(measured.height))
         cachedIntrinsicSize = size
-        lastIntrinsicWidth = bounds.width
         return size
     }
 

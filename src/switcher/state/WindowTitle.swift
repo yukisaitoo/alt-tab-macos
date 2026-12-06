@@ -1,14 +1,6 @@
 import Foundation
 
-/// A window title is whatever the app put in `kAXTitle`, and some apps put SEVERAL LINES in there:
-/// Telegram titles its window with the start of the channel post on screen, Warp with the command it is
-/// asking about. AppKit then measures that string as a paragraph — `NSCell.cellSize.height` is one font
-/// line height per line — while the whole switcher treats a title as one line. One such window was enough
-/// to make every tile in the grid two or three line-heights taller and push the thumbnails down inside
-/// them (#6010).
-///
-/// Flattening where the model records a title keeps every consumer (layout, search ranges, tooltips,
-/// VoiceOver) on the single-line assumption they all already make.
+/// Flattens multi-line window titles to one line where the model records them. See WindowTitleSpecs.md.
 enum WindowTitle {
     /// Every scalar AppKit lays out as the start of a new line: LF, VT, FF, CR, NEL (U+0085), and the
     /// Unicode line/paragraph separators (U+2028/U+2029). `CharacterSet.newlines` is the same set, but a
@@ -25,10 +17,6 @@ enum WindowTitle {
         scalar == " " || scalar == "\t"
     }
 
-    /// The title as one line: each run of line breaks becomes a single space, and the indentation around
-    /// it is dropped, so a wrapped post or a pasted script reads as a sentence rather than as a column of
-    /// gaps. Leading and trailing breaks produce no space at all.
-    ///
     /// Returns the argument untouched when there is nothing to flatten, which is every title of every
     /// ordinary app.
     static func singleLine(_ raw: String) -> String {

@@ -2,7 +2,7 @@ import XCTest
 import Cocoa
 
 /// Pins `WindowTitle.singleLine`, the flattening `Window.bestEffortTitle` puts every title through so the
-/// model never holds a line break (#6010). Group E measures a real `NSTextField` cell, which is the AppKit
+/// model never holds a line break. Group E measures a real `NSTextField` cell, which is the AppKit
 /// behaviour the rest of the suite is reasoning about rather than a property of our own code.
 ///
 /// Groups: A no-op · B break becomes a separator · C whitespace around the break · D breaks at the edges ·
@@ -82,8 +82,9 @@ final class WindowTitleTests: XCTestCase {
 
     // MARK: - E. The measurement this exists for
 
-    /// The whole reason the flattening exists: `NSCell.cellSize.height` grows by a line height per line
-    /// break, and `TilesView` reads that number as "how tall is a title label".
+    /// Pins the AppKit behaviour the flattening reasons from: `NSCell.cellSize.height` grows by a line height
+    /// per line break, and a flattened title measures as one line. Any label sized from its own content would
+    /// grow with a multi-line title, which is why `TilesView.labelLineHeight()` measures a fixed probe instead.
     func testFlattenedTitleMeasuresOneLineHigh() {
         let multiLine = "Channel\nFirst line of the post\nSecond line"
         XCTAssertGreaterThan(measuredHeight(multiLine), measuredHeight("Channel") * 2)

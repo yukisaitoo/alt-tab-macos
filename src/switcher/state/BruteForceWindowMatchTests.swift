@@ -4,14 +4,13 @@ import XCTest
 /// by window id is section G and `isPlausibleInactiveTab` section F, each explained at its MARK.
 /// `isTargetWindowRoot`, the decision extracted from `AXUIElement.windowsByBruteForce`, is sections A–E:
 ///
-/// The #5849 regression: `_AXUIElementGetWindow` returns the containing window's id for a window's
-/// DESCENDANTS too, so a brute-force scan that stopped at the first wid match returned a descendant
-/// (`AXOutline` / `AXMenuButton` / `AXGroup`) instead of the `AXWindow` root, and admission
-/// dropped the window entirely. These tests guarantee only the `AXWindow` root for the target wid is
-/// accepted, so a descendant sharing the wid can never win the scan again.
+/// `_AXUIElementGetWindow` returns the containing window's id for a window's DESCENDANTS too, so a
+/// brute-force scan that stops at the first wid match returns a descendant (`AXOutline` / `AXMenuButton` /
+/// `AXGroup`) instead of the `AXWindow` root, and admission drops the window entirely. These tests pin that
+/// only the `AXWindow` root for the target wid is accepted, so a descendant sharing the wid never wins the scan.
 final class BruteForceWindowMatchTests: XCTestCase {
 
-    private static let targetWid: CGWindowID = 42637 // hodeinavarro's failing Finder window
+    private static let targetWid: CGWindowID = 42637 // a captured Finder window
     private static let otherWid: CGWindowID = 99999
 
     // MARK: - A. The root window element is accepted
@@ -21,7 +20,7 @@ final class BruteForceWindowMatchTests: XCTestCase {
             candidateWid: Self.targetWid, candidateRole: kAXWindowRole, targetWid: Self.targetWid))
     }
 
-    // MARK: - B. Descendants sharing the wid are skipped (the #5849 regression guard)
+    // MARK: - B. Descendants sharing the wid are skipped
 
     func testSkipsAxOutlineDescendant() {
         // Finder: element 697 (AXOutline) precedes element 698 (AXWindow), both owning wid 42637.
@@ -63,7 +62,7 @@ final class BruteForceWindowMatchTests: XCTestCase {
     // adapter's own loop in `AXUIElement.windowsByBruteForce`.
 
     func testScanSelectsRootNotEarlierDescendant() {
-        // hodeinavarro's exact rows: the AXOutline sits BEFORE the AXWindow in scan order.
+        // Captured Finder rows: the AXOutline sits BEFORE the AXWindow in scan order.
         let candidates: [(wid: CGWindowID?, role: String?)] = [
             (Self.targetWid, kAXOutlineRole), // element 697
             (Self.targetWid, kAXWindowRole),  // element 698 (the real window)
@@ -120,10 +119,7 @@ final class BruteForceWindowMatchTests: XCTestCase {
             otherWindowsOfApp: [(Self.otherWid, Self.otherWindow)]))
     }
 
-    /// The deadlock: after Merge All Windows the absorbed tab is ordered out, but the inventory still carries
-    /// its own row as visible, at its own frozen frame. Matching that row rejected the candidate against
-    /// ITSELF and deferred it to a window that no longer exists, so it was never adopted and its row was never
-    /// refreshed. Two tabs of a 6-tab merge were lost from the group permanently (live, 2026-09-17).
+    /// A candidate's own stale surface row never counts as another window (see `isPlausibleInactiveTab`).
     func testAdoptsATabWhoseOwnStaleSurfaceRowIsStillListed() {
         let absorbed = CGRect(x: 913, y: 248, width: 757, height: 543)
         XCTAssertTrue(BruteForceWindowMatch.isPlausibleInactiveTab(

@@ -1,7 +1,7 @@
 import Cocoa
 import ShortcutRecorder
 
-class LabelAndControl: NSObject {
+enum LabelAndControl {
     static func makeRecorder(_ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true) -> CustomRecorderControl {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
         setupControl(input, rawName, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })
@@ -10,7 +10,6 @@ class LabelAndControl: NSObject {
         return input
     }
 
-    /// Setting `state` in code doesn't send the action, so code that flips a switch saves the value itself.
     static func makeSwitch(_ rawName: String) -> NSSwitch {
         let control = NSSwitch()
         control.controlSize = .mini

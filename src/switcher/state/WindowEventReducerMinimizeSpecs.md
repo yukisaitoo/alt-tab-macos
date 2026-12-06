@@ -2,8 +2,10 @@
 
 ## Summary
 
-Covers the un-minimize branch of `WindowEventReducer.movedResizedOrOrderedIn`: a WindowServer order-in (815)
-for a window the model believes is minimized clears `isMinimized`. Clearing it moves nothing in the MRU.
+Covers the un-minimize: the 815 branch of `WindowEventReducer.movedResizedOrOrderedIn` that clears
+`isMinimized`, the discovery-landing clear of a stale minimized tag (`discoveryLanded`,
+`carried.orderedInUntracked`), and the plumbing of the WindowServer's ordered-in bit (`TrackedWindow.isOrderedIn`)
+that tab-grouping reads. Clearing the flag moves nothing in the MRU.
 Specs + Tests without a same-named kernel (like `WindowEventReducerFocus`): the subject is a reducer
 decision, not a pure function of its own.
 
@@ -28,9 +30,9 @@ back of the list. Under the default `.show` the same staleness is invisible in t
 A window AltTab does not track yet is created from that same tag, by the discovery its order-in asks for
 (~80ms in) or by attention admitting it. So the reducer remembers an order-in of an untracked wid until its
 next order-out (`carried.orderedInUntracked`), and the discovery landing clears a `true` the order-in
-contradicts. So does the ordered-in bit of a window already tracked when it lands (admitted by attention, or kept on
-WindowServer evidence and re-acquired), whose landing re-writes the tag. A
-window discovered minimized with no order-in seen, such as one minimized before AltTab started, keeps the flag.
+contradicts. So does the ordered-in bit of a window already tracked when it lands (admitted by attention, or
+kept on WindowServer evidence and re-acquired), whose landing re-writes the tag. A window discovered minimized
+with no order-in seen, such as one minimized before AltTab started, keeps the flag.
 The landing's own row cannot help: during a restore it reads minimized and off screen, both stale. The cost is
 a window minimized between its order-in and its landing: it lands unminimized until its 816, whose query
 restores the flag (~500ms).

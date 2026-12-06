@@ -14,9 +14,9 @@ class KeyboardEvents {
     /// key-downs only preserve source order for Carbon hotkeys delayed behind a main-thread stall.
     private static var eventTap: CFMachPort?
     /// `.keyDown` tap on `cghidEventTap` + `.defaultTap`, used only to absorb Esc ahead of macOS 26
-    /// Game Overlay (#5585): cghid is the earliest tap point, so absorbing there preempts the overlay's hook on
+    /// Game Overlay: cghid is the earliest tap point, so absorbing there preempts the overlay's hook on
     /// `⌘⎋`. Enabled only while a switcher session is open and a shortcut binds Esc (`updateEscapeAbsorptionTap`):
-    /// an active HID keyDown tap in the path of normal typing breaks third-party IMEs like Vietnamese EVKey (#5766).
+    /// an active HID keyDown tap in the path of normal typing breaks third-party IMEs like Vietnamese EVKey.
     private static var escapeEventTap: CFMachPort?
     // periphery:ignore - holds the monitor token so the handler stays installed
     private static var localEventMonitor: Any?
@@ -64,10 +64,8 @@ class KeyboardEvents {
             }
             return nil
         case .tapDisabledByUserInput, .tapDisabledByTimeout:
-            // Logged at INFO, naming WHICH cause, because a dead keyboard tap is invisible from the outside:
-            // the symptom is "Esc does nothing and the switcher is stuck". `byTimeout` means our own callback
-            // was too slow and is the one worth chasing; `byUserInput` is macOS being defensive.
-            Logger.info { "\(type == .tapDisabledByTimeout ? "byTimeout" : "byUserInput") wantEscapeTap:\(anyShortcutUsesEscape && SwitcherSession.isActive)" }
+            // `byTimeout` means our own callback was too slow; `byUserInput` is macOS being defensive.
+            Logger.info { "escape tap \(type == .tapDisabledByTimeout ? "byTimeout" : "byUserInput") wantEscapeTap:\(anyShortcutUsesEscape && SwitcherSession.isActive)" }
             reEnableTapIfNeeded()
             return Unmanaged.passUnretained(cgEvent)
         default:
@@ -104,17 +102,13 @@ class KeyboardEvents {
     }
 
     private static func switchingChord() -> ModifierReleaseLog.Chord? {
-        ControlsTab.shortcuts["nextWindowShortcut"].map { chord($0) }
-    }
-
-    private static func chord(_ shortcut: ATShortcut) -> ModifierReleaseLog.Chord {
-        ModifierReleaseLog.Chord(keyCode: shortcut.shortcut.carbonKeyCode,
-                                 modifiers: shortcut.shortcut.carbonModifierFlags)
+        ControlsTab.shortcuts["nextWindowShortcut"].map {
+            ModifierReleaseLog.Chord(keyCode: $0.shortcut.carbonKeyCode, modifiers: $0.shortcut.carbonModifierFlags)
+        }
     }
 
     static func removeGlobalShortcut(_ controlId: String, _ shortcut: Shortcut) {
         unregisterHotKeyIfNeeded(controlId, shortcut)
-        removeHandlerIfNeeded()
         // `ControlsTab.shortcuts` still lists a shortcut being removed when its unregistration runs
         ModifierReleaseLog.setSwitchingChord(controlId == "nextWindowShortcut" ? nil : switchingChord())
     }
@@ -152,8 +146,6 @@ class KeyboardEvents {
         let shouldEnable = anyShortcutUsesEscape && SwitcherSession.isActive
         if CGEvent.tapIsEnabled(tap: escapeEventTap) != shouldEnable {
             CGEvent.tapEnable(tap: escapeEventTap, enable: shouldEnable)
-            // Whether Esc can be heard while the switcher is up is the difference between "press Esc" and
-            // "no way out". Cheap: this fires twice per summon.
             Logger.debug { "escape tap enabled:\(shouldEnable) usesEscape:\(anyShortcutUsesEscape) sessionActive:\(SwitcherSession.isActive)" }
         }
     }
@@ -223,7 +215,7 @@ class KeyboardEvents {
             callback: escapeEventHandler)
         guard let escapeEventTap else { StartupRecovery.failed("escape"); return }
         // `tapCreate` returns the tap enabled. Disabled before its source is attached, so it never sees a
-        // keystroke outside a session (#5766).
+        // keystroke outside a session.
         CGEvent.tapEnable(tap: escapeEventTap, enable: false)
         CFRunLoopAddSource(BackgroundWork.inputEventsThread.runLoop, CFMachPortCreateRunLoopSource(nil, escapeEventTap, 0), .commonModes)
         updateEscapeAbsorptionTap()
@@ -249,17 +241,6 @@ class KeyboardEvents {
                 handleKeyboardEvent(Int(id.id), .up, nil, nil, false)
                 return noErr
             }, eventTypes.count, &eventTypes, nil, &hotKeyReleasedEventHandler)
-        }
-    }
-
-    private static func removeHandlerIfNeeded() {
-        let globalShortcuts = ControlsTab.shortcuts.values.filter { $0.scope == .global }
-        if let hotKeyPressedEventHandler_ = hotKeyPressedEventHandler, let hotKeyReleasedEventHandler_ = hotKeyReleasedEventHandler,
-           (globalShortcuts.allSatisfy { $0.shortcut.keyCode == .none }) {
-            RemoveEventHandler(hotKeyPressedEventHandler_)
-            hotKeyPressedEventHandler = nil
-            RemoveEventHandler(hotKeyReleasedEventHandler_)
-            hotKeyReleasedEventHandler = nil
         }
     }
 }

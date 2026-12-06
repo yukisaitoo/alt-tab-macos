@@ -11,16 +11,13 @@ Two apps do it in ordinary use:
   pasted script arrives as a paragraph.
 
 The switcher treats a title as one line everywhere — one label, one line height, one measured width. AppKit
-does not: `NSCell.cellSize.height` is one font line height *per line* in the string. A single such window on
-the desktop made `TilesView.layoutCache.labelHeight` two or three times what it should be, and every tile in
-the grid inherited it: the thumbnails were pushed down inside their tiles almost onto the next row, and the
-title drew over the image (#6010).
+does not: `NSCell.cellSize.height` is one font line height *per line* in the string, so one such window
+would make the shared label height two or three lines tall for every tile in the grid.
 
 `WindowTitle.singleLine` flattens the string where `Window.bestEffortTitle` records it, so the model has no
 multi-line titles in it and every consumer downstream — layout, search ranges, tooltips, VoiceOver — keeps
-the single-line assumption it already makes. `TilesView.labelLineHeight()` is the second
-half of the same fix, and does not depend on this one: it makes the line height a property of the font, so
-no string that gets in by another route can move the grid again.
+the single-line assumption it already makes. Independently of this, `TilesView.labelLineHeight()` makes the
+label height a property of the font, so no string that gets in by another route can change it.
 
 ## Behavior & edge cases
 

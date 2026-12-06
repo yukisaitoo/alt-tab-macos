@@ -9,7 +9,7 @@ class GeneralTab {
         let table = TableGroupView(width: SettingsWindow.contentWidth)
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
-        return TableGroupSetView(originalViews: [table, makeDockPreviewsTable(), makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
+        return TableGroupSetView(originalViews: [table, makeDockPreviewsTable(), makeTroubleshootingTable()])
     }
 
     private static func makeDockPreviewsTable() -> TableGroupView {
@@ -27,7 +27,6 @@ class GeneralTab {
         let logsButton = NSButton(title: NSLocalizedString("Show", comment: ""), target: nil, action: nil)
         logsButton.onAction = { _ in App.showDebugLogsWindow() }
         let resetButton = NSButton(title: NSLocalizedString("Reset", comment: ""), target: nil, action: nil)
-        resetButton.bezelStyle = .rounded
         resetButton.bezelColor = .systemRed
         resetButton.hasDestructiveAction = true
         resetButton.onAction = { _ in resetPreferences() }
@@ -38,7 +37,7 @@ class GeneralTab {
         return table
     }
 
-    static func resetPreferences() {
+    private static func resetPreferences() {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = NSLocalizedString("Reset all settings?", comment: "")

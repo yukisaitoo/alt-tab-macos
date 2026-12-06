@@ -83,13 +83,15 @@ another window while the read was in flight is marked current until the backstop
 
 `Applications.refreshWindowTitleAndTabs(_:_:_:_:)` reads its fourth, unlabelled parameter `reconcileTabs`
 as "skip the bounded child walk" when it is false. When the app also holds a live
-`AXTitleChanged` subscription it skips **the whole call**, because a title-only read is work the notification
-has already done. So a skipped window costs either one round trip (title) or zero.
+`AXTitleChanged` subscription and the window's AX title is non-empty (`AxTitleNotificationPolicy.pushCoversTitle`),
+it skips **the whole call**, because a title-only read is work the notification has already done. A window whose
+AX title is empty gets no push, so it is read every time. So a skipped window costs either one round trip
+(title) or zero.
 
-That second skip makes this policy the **title** backstop as well: for an app that pushes titles, the windows
-elected here are the only ones whose title a show re-reads. The push is the mechanism
+That second skip makes this policy the **title** backstop as well: for an app that pushes titles, a show
+re-reads a non-empty title only for the windows elected here. The push is the mechanism
 (`AxObserverRegistry.refreshTitle`), and it only trusts a `kAXWindowRole` element: a rename announced on an
-inner node is dropped, so the window is never labelled with that node's empty title (#6011).
+inner node is dropped, so the window is never labelled with that node's empty title.
 
 It also makes this policy the **corpse** backstop for those apps. A window closed while its app was hidden or
 while it sat on another Space can leave a retained surface whose element no longer answers, and the review

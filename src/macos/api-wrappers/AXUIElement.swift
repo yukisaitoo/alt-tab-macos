@@ -239,8 +239,7 @@ extension AXUIElement {
     /// can be RETRIED resumes instead of re-walking the same dead prefix. Measured live: restarting at 0, the
     /// inactive-tab scan ran 31 times and adopted nothing, because a long-lived Finder keeps its window
     /// elements at ids the first 250ms never reaches.
-    @discardableResult
-    private static func bruteForceElements(_ pid: pid_t, from startId: AXUIElementID = 0,
+    private static func bruteForceElements(_ pid: pid_t, from startId: AXUIElementID,
                                            _ inspect: (AXUIElement, () -> Bool) -> Bool) -> AXUIElementID {
         // The token layout is on `_AXUIElementCreateWithRemoteToken`. ONE mutable CFData for the whole sweep,
         // with only the id field rewritten in place: this loop runs thousands of iterations inside its 250ms
@@ -272,7 +271,7 @@ extension AXUIElement {
     ///
     /// `_AXUIElementGetWindow` on a descendant returns its CONTAINING window's wid too, so a wid match is not
     /// enough. Read the role only for descendants of a requested wid and keep scanning until the `AXWindow`
-    /// root (#5849).
+    /// root.
     static func windowsByBruteForce(_ pid: pid_t, _ wids: Set<CGWindowID>, from startId: AXUIElementID)
         -> (found: [CGWindowID: AXUIElement], nextId: AXUIElementID) {
         guard !wids.isEmpty else { return ([:], startId) }
@@ -306,7 +305,7 @@ extension AXUIElement {
     /// `from` / the returned `nextId` let successive attempts RESUME (see `bruteForceElements`); this scan is
     /// retried per app (`InactiveTabScanPolicy`), and the caller owns the cursor.
     static func untrackedWindowsByBruteForce(_ pid: pid_t, excluding: Set<CGWindowID>, matching titles: [String],
-                                             from startId: AXUIElementID = 0)
+                                             from startId: AXUIElementID)
                                              -> (found: [(CGWindowID, AXUIElement, String)], nextId: AXUIElementID) {
         var seen = Set<CGWindowID>()
         var result = [(CGWindowID, AXUIElement, String)]()
@@ -321,25 +320,6 @@ extension AXUIElement {
             return result.count >= titles.count
         }
         return (result, nextId)
-    }
-}
-
-/// Actions
-extension AXUIElement {
-    /// Raise the window within its app's stack. Returns the raw AXError instead of throwing, so callers can
-    /// react to `.invalidUIElement` (a stale element: the app silently rebuilt the window's accessibility node,
-    /// #5586) by re-resolving and retrying, rather than silently no-opping.
-    @discardableResult
-    func raiseWindow() -> AXError {
-        return AXUIElementPerformAction(self, kAXRaiseAction as CFString)
-    }
-
-    func setAttribute(_ key: String, _ value: Any) throws {
-        try throwIfNotSuccess(AXUIElementSetAttributeValue(self, key as CFString, value as CFTypeRef))
-    }
-
-    func performAction(_ action: String) throws {
-        try throwIfNotSuccess(AXUIElementPerformAction(self, action as CFString))
     }
 
     private static let tabGroupDirectChildPageSize = 64
@@ -391,6 +371,25 @@ extension AXUIElement {
             return true
         }
         return result == .complete && complete ? .standalone : observation
+    }
+}
+
+/// Actions
+extension AXUIElement {
+    /// Raise the window within its app's stack. Returns the raw AXError instead of throwing, so callers can
+    /// react to `.invalidUIElement` (a stale element: the app silently rebuilt the window's accessibility node)
+    /// by re-resolving and retrying, rather than silently no-opping.
+    @discardableResult
+    func raiseWindow() -> AXError {
+        return AXUIElementPerformAction(self, kAXRaiseAction as CFString)
+    }
+
+    func setAttribute(_ key: String, _ value: Any) throws {
+        try throwIfNotSuccess(AXUIElementSetAttributeValue(self, key as CFString, value as CFTypeRef))
+    }
+
+    func performAction(_ action: String) throws {
+        try throwIfNotSuccess(AXUIElementPerformAction(self, action as CFString))
     }
 }
 

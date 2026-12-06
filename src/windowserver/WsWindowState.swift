@@ -30,17 +30,13 @@ enum WsWindowState {
     /// OUT — which happens for minimize, app-hide, moving to another Space, AND a closing window mid-teardown.
     /// So this is an ordered-in / on-screen signal, NOT a minimized signal.
     static let visibleAttribute: UInt64 = 0x2
-    /// `tags` bit set exactly while the window is MINIMIZED, and cleared the moment it is restored.
+    /// `tags` bit set exactly while the window is MINIMIZED, and cleared the moment it is restored. It stays
+    /// clear for the states that otherwise look alike from CGS.
     ///
     /// Preferred over AX `kAXMinimized`, which is a call INTO the window's own app and stalls for as long as
     /// that app is busy. This is a field of the batched WindowServer query we already issue, so it costs
-    /// nothing extra and cannot be blocked by an app (timings in `WsWindowStateSpecs.md`).
-    ///
-    /// Proven SPECIFIC, not merely correlated (see `WsWindowStateSpecs.md` for the full state matrix): it
-    /// stays clear for an `orderOut:` window, an alpha=0 window, an app-hidden window, a fullscreen window
-    /// and a background tab — the five states that otherwise look alike from CGS — and it composes
-    /// independently with `hiddenTag`. Minimizing a TAB GROUP sets it on every member, active and background
-    /// tabs alike, which is the same thing `mirrorActiveTabStateToInactiveTabs` derives.
+    /// nothing extra and cannot be blocked by an app. The state matrix and timings are in
+    /// `WsWindowStateSpecs.md`.
     static let minimizedTag: UInt64 = 1 << 60
     /// `tags` bit set while the window's APP is hidden (Cmd+H), and also on a fullscreen window whose app isn't,
     /// so it is no app-hidden signal by itself. Not read today — `ApplicationState.isHidden`
@@ -50,8 +46,7 @@ enum WsWindowState {
     static let hiddenTag: UInt64 = 1 << 39
     /// `spaceTypeMask` bit set when the window lives on a fullscreen-type Space.
     static let fullscreenSpaceMask: UInt64 = 0x20
-    /// On screen / ordered-in. This is NOT "not minimized": an ordered-out window may be minimized, app-hidden,
-    /// on another Space, or closing — `isMinimized` separates the first of those.
+    /// On screen / ordered-in, which is NOT "not minimized" (see `visibleAttribute`).
     static func isVisible(_ w: WsRawWindow) -> Bool {
         w.attributes & visibleAttribute != 0
     }

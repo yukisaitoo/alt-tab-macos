@@ -9,8 +9,9 @@ each card's state, the waive option, the grant-after-skip offer, and the bottom 
 - **Accessibility is step 1, always**, and mandatory: nothing works without it. The window offers no quit button;
   closing it (Cmd-W) before the permissions pass quits AltTab.
 - **Screen Recording is waivable.** `.skipped` ("Continue without thumbnails", persisted as
-  `screenRecordingPermissionSkipped`) resolves the step exactly like `.granted`; the two differ only in the card's
-  label and badge colour (orange for skipped, green for granted).
+  `screenRecordingPermissionSkipped`) resolves the step exactly like `.granted`. Only the card tells them apart:
+  "Skipped" with an orange minus badge instead of "Allowed" with a green checkmark, plus the grant-after-skip link
+  (below).
 - **`.skipped` never resolves Accessibility.** `AccessibilityPermission` never reports it, and `PermissionFlow.liveStep`
   treats any non-`.granted` Accessibility value as missing.
 - **Card state is positional.** The live step is expanded; a step not reached yet is `.upcoming` even with the same
@@ -22,7 +23,8 @@ each card's state, the waive option, the grant-after-skip offer, and the bottom 
   the step live again at once, before the background permission check confirms it. Not offered while Accessibility
   is missing.
 - **The window outlives launch.** At launch it closes by itself once complete; reopened from Settings (General →
-  Troubleshooting → Permissions), its main button reads "Close" when nothing is live, "Grant permission" otherwise.
+  Troubleshooting → Permissions) or the menubar callout, its main button reads "Close" when nothing is live, "Grant
+  permission" otherwise.
 
 ## Queued startup checks (`PermissionStartup`)
 

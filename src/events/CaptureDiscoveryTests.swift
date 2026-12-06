@@ -136,8 +136,8 @@ final class CaptureDiscoveryTests: XCTestCase {
         XCTAssertFalse(unlisted.contains(1, nowNs: 110), "a miss is remembered for a while, never for good")
     }
 
-    /// The review's probe: one capture lost for good must not make every later quit wait out the drain, while a
-    /// recently abandoned one is still waited for.
+    /// One capture lost for good must not make every later quit wait out the drain, while a recently abandoned
+    /// one is still waited for.
     func testAnAbandonedCaptureCountsForTheQuitDrainOnlyForAWhile() {
         var outstanding = OutstandingCaptures(abandonedCountsForNs: 30)
         let lost = outstanding.sent()

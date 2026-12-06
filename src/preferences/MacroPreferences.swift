@@ -31,8 +31,7 @@ enum ShowHowPreference: CaseIterable, MacroPreference {
     }
 }
 
-/// Stored under `switcherOrder`. The older `windowOrder` key indexed a list that began with two recency orders;
-/// `Preferences.migrateWindowOrder` carries its fixed choices over.
+/// Stored under `switcherOrder`; `Preferences.migrateWindowOrder` reads the old `windowOrder` key.
 enum WindowOrderPreference: CaseIterable, MacroPreference {
     case space
     case alphabetical
@@ -191,7 +190,6 @@ protocol MacroPreference {
 enum Symbols: String {
     case plus = "plus"
     case minus = "minus"
-    case minusCircleFill = "minus.circle.fill"
     case cursorarrowRays = "cursorarrow.rays"
     case pauseRectangle = "pause.rectangle"
     case moonphaseWaningGibbousInverse = "moonphase.waning.gibbous.inverse"

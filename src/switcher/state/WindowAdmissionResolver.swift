@@ -2,38 +2,28 @@ import Cocoa
 
 /// WindowServer-owned facts about one painted surface. A surface is not necessarily something the switcher
 /// should offer: sheets, children, panels and menus are surfaces too.
-struct PhysicalSurface: Equatable {
+struct PhysicalSurface {
     let wid: CGWindowID
-    // periphery:ignore - no decision reads it; only the synthesized Equatable does
-    let pid: pid_t
     let bounds: CGRect
     let level: CGWindowLevel
     let parentWid: CGWindowID
     let isVisible: Bool
-    // periphery:ignore - no decision reads it; only the synthesized Equatable does
-    let isMinimized: Bool
     let isFullscreen: Bool
-    // periphery:ignore - no decision reads it; only the synthesized Equatable does
-    let alpha: Float
 
-    init(wid: CGWindowID, pid: pid_t, bounds: CGRect, level: CGWindowLevel, parentWid: CGWindowID = 0,
-         isVisible: Bool = true, isMinimized: Bool = false, isFullscreen: Bool = false, alpha: Float = 1) {
+    init(wid: CGWindowID, bounds: CGRect, level: CGWindowLevel, parentWid: CGWindowID = 0,
+         isVisible: Bool = true, isFullscreen: Bool = false) {
         self.wid = wid
-        self.pid = pid
         self.bounds = bounds
         self.level = level
         self.parentWid = parentWid
         self.isVisible = isVisible
-        self.isMinimized = isMinimized
         self.isFullscreen = isFullscreen
-        self.alpha = alpha
     }
 
     init(_ raw: WsRawWindow) {
-        self.init(wid: raw.wid, pid: raw.pid, bounds: raw.bounds,
+        self.init(wid: raw.wid, bounds: raw.bounds,
             level: CGWindowLevel(raw.level), parentWid: raw.parentWid,
-            isVisible: WsWindowState.isVisible(raw), isMinimized: WsWindowState.isMinimized(raw),
-            isFullscreen: WsWindowState.isFullscreen(raw), alpha: raw.alpha)
+            isVisible: WsWindowState.isVisible(raw), isFullscreen: WsWindowState.isFullscreen(raw))
     }
 
     var isSubstantial: Bool {
@@ -155,8 +145,7 @@ enum WindowAdmissionResolver {
     /// The subrole cannot do this job. ChatGPT's dictation strip is a 720x84 bar at level 3 that Chromium
     /// describes as a titled `AXDialog`, and its floating sidebar as `AXStandardWindow`; the same two
     /// subroles name the ordinary windows of every AppKit app. Gating them by placement is what separates
-    /// them, and it is why this is one rule over every subrole instead of a list of the ones caught so far
-    /// (#5565).
+    /// them, and it is why this is one rule over every subrole.
     ///
     /// Covering the screen is the other positive vouch: a fullscreen surface is where the user already is,
     /// whatever level the WindowServer parks it at.
@@ -164,8 +153,8 @@ enum WindowAdmissionResolver {
     /// **Below the ordinary level, nothing vouches.** That is the desktop's layer: the wallpaper and the
     /// desktop icons. QSpace Pro 7.0.4 draws its own desktop there, a screen-sized `AXWindow` with subrole
     /// `AXUnknown` and no title at the desktop level, and once an icon on it is selected and no other
-    /// QSpace window is open, AppKit makes it the app's main window: `AXMain` true (measured on macOS 27,
-    /// #6125). A replacement desktop is not somewhere to switch to.
+    /// QSpace window is open, AppKit makes it the app's main window: `AXMain` true (measured on macOS 27).
+    /// A replacement desktop is not somewhere to switch to.
     private static func admissiblePlacement(_ physical: PhysicalSurface, _ semantic: SemanticSurface?) -> Bool {
         guard !physical.isInDesktopLayer else { return false }
         return physical.level == normalLevel || physical.isFullscreen || semantic?.isMain == true
@@ -175,7 +164,7 @@ enum WindowAdmissionResolver {
     /// wid, which says where the user's attention went, never what the surface IS. The focus-based channels
     /// (the app's own focus notification and the activation read) read `kAXFocusedWindow`, and that attribute
     /// names floating panels and borderless HUDs where `kAXMain` names neither, measured across ~100 installed
-    /// apps in #5983.
+    /// apps.
     ///
     /// Which is why `admissiblePlacement` binds here too, and it is the whole reason the gate holds. An app
     /// that key-focuses its own HUD reaches attention exactly as a real window does — ChatGPT's dictation
@@ -206,8 +195,8 @@ enum WindowAdmissionResolver {
     /// hosts the toolbar of a fullscreen window in a separate `NSToolbarFullScreenWindow` at the top of the
     /// screen, overlapping the content window, absent from `kAXWindows` (measured on Terminal and TextEdit).
     /// Chrome's fullscreen toolbar has the same shape: a level-0, parentless 2560x158 strip at y=0 over its
-    /// 2560x1318 content window at y=122, which accessibility could not describe, and which attention named
-    /// (#6094); `testExactAttentionTakesAnUndescribedFullscreenToolbarForItsWindow` pins it.
+    /// 2560x1318 content window at y=122, which accessibility could not describe, and which attention named;
+    /// `testExactAttentionTakesAnUndescribedFullscreenToolbarForItsWindow` pins it.
     ///
     /// It is recognized by where it sits: ordered in, overlapping a described fullscreen window of the same
     /// app that is on a Space a display is showing, as a strip across that window's full width whose top

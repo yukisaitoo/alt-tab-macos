@@ -28,8 +28,7 @@ model's by what it says about the user. Four groups:
 
 ### The two levels
 
-- Activating an app nobody has answered for asks for one read. Measured: a plain activation names no window
-  from ANY source when the app's focused window did not change, and this is the one hole nothing else fills.
+- Activating an app nobody has answered for asks for one read (`AttentionModelSpecs.md`, one bounded read).
   While that bounded call is in flight, another activation for the same process shares it instead of
   spending another IPC or replacing its issue sequence.
 - The app's own answer fronts its window once that app is in front. An answer from an app the user is not in
@@ -43,7 +42,7 @@ model's by what it says about the user. Four groups:
   factless: it asks for a read rather than fronting a window the reducer cannot apply.
 - The click names both levels at once, so it fronts a window of an app that has not activated yet. It is the
   only source that survives a wedged app.
-- AltTab's switch moves nothing by itself (#6055): when the focus did not take, the read of the target app
+- AltTab's switch moves nothing by itself: when the focus did not take, the read of the target app
   afterwards is a fact about that app, and the front stays where the OS left it. The activation the switch
   provokes arrives before the app has answered; its cached answer is the window being left, so it neither
   fronts it nor spends a read, and the answer that follows is what moves the front.
@@ -70,8 +69,7 @@ The driver holds each process's latest AX answer while `AttentionEngine` waits o
 (`AttentionOrderSpecs.md`, Timing bounds); `takeSettled` releases an answer only if nothing from that process
 superseded it.
 
-- A run of answers (#5974) commits once, naming the window the run ended on; a lone
-  answer commits itself, once.
+- A run of answers commits once, naming the window the run ended on; a lone answer commits itself, once.
 - Processes settle independently: a talkative app does not hold up a quiet one's answer.
 - A process exit drops its pending answer.
 - An AX answer keeps the sequence it was stamped with on arrival, so an exact click arriving during the

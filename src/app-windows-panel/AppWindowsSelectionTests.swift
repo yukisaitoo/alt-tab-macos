@@ -13,7 +13,7 @@ final class AppWindowsSelectionTests: XCTestCase {
     private func item(_ id: String, pid: pid_t = 1, focus: Int = 0, creation: Int = 0, isMinimized: Bool = false,
                       isWindowless: Bool = false, isPhantom: Bool = false, isTabbed: Bool = false,
                       spaceIds: [UInt64] = [10], appHidden: Bool = false) -> Item {
-        let window = WindowState(id: id, isPhantom: isPhantom, isWindowlessApp: isWindowless, isFullscreen: false,
+        let window = WindowState(isPhantom: isPhantom, isWindowlessApp: isWindowless, isFullscreen: false,
             isMinimized: isMinimized, isTabbed: isTabbed, isOnAllSpaces: false, spaceIds: spaceIds, spaceIndexes: [],
             lastFocusOrder: focus, creationOrder: creation, title: id)
         return Item(id: id, window: window, app: ApplicationState(pid: pid, bundleIdentifier: nil, localizedName: nil, isHidden: appHidden))

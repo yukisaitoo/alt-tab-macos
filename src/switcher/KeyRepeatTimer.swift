@@ -6,19 +6,18 @@ class KeyRepeatTimer {
     static let timer = DispatchSource.makeTimerSource(queue: BackgroundWork.repeatingKeyQueue.strongUnderlyingQueue)
     static var timerIsSuspended = true
     static var currentTimerShortcutName: String?
-    /// `systemUptime` when the current timer was armed, and its initial-delay — captured so `handleEvent` can
-    /// gate each artificial repeat on how long the panel has actually been VISIBLE
-    /// (`KeyRepeatTimerTestable.shouldApplyArtificialRepeat`), rather than blindly firing at the timer's
-    /// arm-relative schedule.
+    /// The current timer's arm time (`systemUptime`) and the rates it was armed with, read by `handleEvent`. `armedAt`
+    /// is only the fallback anchor for the initial delay when the session has no `panelShownAt`; see
+    /// `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`.
     static var armedAt: TimeInterval = 0
     static var currentInitialDelay: TimeInterval = 0
     static var currentRepeatRate: TimeInterval = 0
 
     static func startRepeatingKeyNextWindow() {
         if let shortcut = ControlsTab.shortcuts["nextWindowShortcut"],
-           // Esc is delivered via the cghid event tap (#5585), which emits real OS key-repeats; an artificial
+           // Esc is delivered via the cghid event tap, which emits real OS key-repeats; an artificial
            // timer would never stop, because the absorbed keyDown gives Carbon no release event to pair with,
-           // so it cycles selection to the very end (#5742).
+           // so it cycles selection to the very end.
            shortcut.shortcut.carbonKeyCode != kVK_Escape {
             startTimerForRepeatingKey(shortcut) {
                 ShortcutActions.execute("nextWindowShortcut")
@@ -57,7 +56,7 @@ class KeyRepeatTimer {
     /// rather than firing on a fixed repeating schedule.** The handler hops to main, and a repeating source
     /// keeps firing on its background queue while main is busy — so a stall piles up one queued block per
     /// missed interval, and the run loop then runs all of them before it reads the key-up that would have
-    /// stopped them (#5977). Re-arming from the handler means a stall simply delays the next tick.
+    /// stopped them. Re-arming from the handler means a stall simply delays the next tick.
     ///
     /// The cost is that the interval is measured handler-to-handler rather than fire-to-fire, so it drifts by
     /// however long a cycle takes. That is sub-millisecond work against a 33-500ms `KeyRepeat`.
@@ -104,8 +103,8 @@ class KeyRepeatTimer {
         return CGEventSource.keyState(.hidSystemState, key: CGKeyCode(atShortcut.shortcut.carbonKeyCode))
     }
 
-    /// Poll hardware modifier state to detect key release even when the event-based state update is delayed
-    /// (e.g. when main thread is busy under CPU stress). Mirrors `ATShortcut.settleLostRelease()`.
+    /// Reads the hold modifiers' hardware state, so a release the event path hasn't delivered yet (main thread busy)
+    /// still stops the repeat.
     private static func holdModifierIsReleased() -> Bool {
         guard SwitcherSession.isActive, let holdShortcut = ControlsTab.shortcuts["holdShortcut"] else {
             return true

@@ -65,23 +65,24 @@ final class WindowEventReducerSpaceTests: XCTestCase {
     }
 
     /// Every capture costs the OS's permission service three signature validations, and recapturing every
-    /// window on every Space switch was enough to exhaust it on a busy desktop (#6067). Only the arriving
+    /// window on every Space switch was enough to exhaust it on a busy desktop. Only the arriving
     /// Space's windows are recaptured; a window on a Space that is not on screen keeps its thumbnail.
     func testSpaceChangeSettledRecapturesOnlyWindowsOnVisibleSpaces() {
         var s = state()
         let effects = WindowEventReducer.reduce(&s, .spaceChangeSettled)
         XCTAssertTrue(effects.contains(.refreshUi(wids: [Self.widA], onlyWhileSwitcherOpen: false)),
                       "widA is on the visible Space 1, so the switch should recapture it")
-        XCTAssertFalse(effects.contains(.refreshUi(wids: [Self.widA, Self.widB], onlyWhileSwitcherOpen: false)),
+        XCTAssertFalse(effects.contains {
+            if case .refreshUi(let wids, _) = $0 { return wids.contains(Self.widB) } else { return false }
+        },
                        "widB is on Space 2, which is not on screen: recapturing it costs the OS for nothing")
     }
 
     // MARK: - C. Scope and completion are separate facts: silence is skipped, an answer is applied
 
-    /// The pass captures its wid list on main, queries off-main, and lands later. A window discovered in that
-    /// gap is in the model but was never asked about, so the map cannot place it — and applying the map to it
-    /// anyway asserted "CGS places this window nowhere", the strong phantom signal, on a window whose own
-    /// discovery had just read its Space. It went hidden until the next pass happened to cover it.
+    /// A window outside `queried` keeps its Space and phantom state, because the map cannot place it. The pass
+    /// captures its wid list on main, queries off-main, and lands later, so a window discovered in that gap is
+    /// in the model but was never asked about.
     func testAnAnswerDoesNotWipeAWindowItNeverAskedAbout() {
         var s = state()
         _ = WindowEventReducer.reduce(&s, .spacesSynced(windowToSpaces: [Self.widA: [1]],
@@ -125,7 +126,7 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         XCTAssertTrue(s.isPhantom(s.windows[1]))
     }
 
-    // MARK: - D. An empty Space answer is not evidence on its own (#5954)
+    // MARK: - D. An empty Space answer is not evidence on its own
 
     /// CGS answers a non-NULL EMPTY array for a wid it has no record of at all — measured on macOS 26 for
     /// wid 0, 1, 999999 and UINT32_MAX — so "this window is on no Space" and "there is no such window" reach
@@ -165,6 +166,12 @@ final class WindowEventReducerSpaceTests: XCTestCase {
         _ = WindowEventReducer.reduce(&s, .spaceChangeSettled)
         XCTAssertEqual(s.visibleSpaces, [1])
         XCTAssertEqual(s.windows, before, "an abandoned transition is not evidence about any window")
+        // the requery answers with the Spaces the windows started on, and every window stays where it was
+        _ = WindowEventReducer.reduce(&s, .spacesSynced(windowToSpaces: [Self.widA: [1], Self.widB: [2]],
+            queried: [Self.widA, Self.widB], answered: [Self.widA, Self.widB], placedByWindowServer: [],
+            topologyChanged: false))
+        XCTAssertEqual(s.windows.map { $0.spaceIds }, before.map { $0.spaceIds })
+        XCTAssertFalse(s.windows.contains { s.isPhantom($0) })
     }
 
     /// The settled pass still asks, even when nothing moved. The reducer cannot know the swipe was abandoned

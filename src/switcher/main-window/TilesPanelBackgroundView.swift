@@ -15,7 +15,7 @@ extension NSGlassEffectView: EffectView {
     func updateAppearance(cornerRadius: CGFloat) {
         self.cornerRadius = cornerRadius
         // Left rectangular, the clip set in `makeGlassEffectView` draws a straight outline outside the
-        // glass shape on macOS 27 (#5757). Set here, not there: the switcher's view is reused across
+        // glass shape on macOS 27. Set here, not there: the switcher's view is reused across
         // size changes.
         layer!.cornerRadius = cornerRadius
     }

@@ -8,8 +8,10 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
 ## The boundary (what comes from where)
 
 - **Physical plane → WindowServer.** Existence, geometry, z-order/level, Space membership, ordered-in,
-  minimize, fullscreen, and a fallback title come from SLS events plus batched queries. Notification 808 is
-  an order change, not focus, and cannot move MRU.
+  minimize, fullscreen, and a fallback title come from SLS events plus batched queries. Notification 808
+  reports a focused/front-window change, but it is not attention: it lags accessibility, never names a window
+  AX hadn't already named, and fires once per on-Space window on an activation, so it cannot move MRU (see
+  `WindowEventReducer.windowFocused`).
 - **Semantic plane → one app-level AX observer per process.** Focused/main-window notifications and title
   changes are push signals. There is no observer per window. AX reads remain for discovery-time subrole,
   user-visible title, tab detection, the initial per-app focus seed, and the one factless activation. AX
@@ -25,8 +27,8 @@ attention plane is documented in [`../window-tracking/AttentionOrderSpecs.md`](.
 
 | file | kind | role |
 |---|---|---|
-| `../events/WindowServerEvents.swift` | impure | installs the SLS notify-proc tap; the physical-state source |
-| `WsEventRouting` (triad) | pure | WindowServer notification id → the model action it implies |
+| `../events/WindowServerEvents.swift` | impure | installs the SLS notify-proc tap; the physical-state source; `route` turns each notification into a reducer input |
+| `WsEventRouting` (triad) | pure | decode a raw notification id → `Notification`; `WsEventIngress` coalesces move/resize bursts per wid between semantic events |
 | `WsWindowState` (triad) | pure | decode raw SLS fields (attrs/tags/spaceMask) → on-screen/minimized/fullscreen |
 | `WindowServerQuery.swift` | impure | the "one big SLS call": batch-query the WindowServer → `[WsRawWindow]` |
 | `WindowSurfaceInventory` (triad) | stateful, main thread | every WindowServer surface from the latest snapshot, including non-switchable ones, and which surface represents a window; its helpers (`WindowQueryGuard`, `WindowParentChain`, `CaptureArea`) are pure |

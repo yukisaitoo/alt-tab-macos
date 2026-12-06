@@ -31,8 +31,9 @@ enum PhantomWindowDetector {
         return s.isPhantom || (s.spaceIds.isEmpty && !s.isMinimized && !app.isHidden)
     }
 
-    /// Authoritative — runs ~250ms post-show off-main (`Applications.refreshWindowsViaWindowServer`) with
-    /// the all-Space CGS list. Owns the full verdict, including clearing. Disambiguation order is in
+    /// Authoritative: the reducer's `.cgsWindowListsRead` runs it with the two CGS lists that
+    /// `Applications.refreshWindowsViaWindowServer` fetches over every Space, and latches the answer. Owns the
+    /// full verdict, including clearing. Disambiguation order is in
     /// `PhantomWindowDetectorSpecs.md`.
     ///
     /// The two CGS lists stay, and are NOT redundant with the WindowServer bits. `inAllList` answers the one
@@ -41,14 +42,14 @@ enum PhantomWindowDetector {
     /// ordered-in bit does not reach in our model: the bit is maintained by 815/816, the batched query and
     /// the Space deltas, and a window whose Space becomes current again is not guaranteed to produce any of
     /// them. Without it a fullscreen window's own tile goes behind a phantom flag on the summon right after
-    /// switching back to its Space (generator seed 34).
+    /// switching back to its Space.
     static func cgsVerdict(_ s: WindowState, _ app: ApplicationState,
                            inVisibleList: Bool, inAllList: Bool, isOrderedIn: Bool, alpha: Float,
                            visibleSpaceIds: [UInt64]) -> Bool {
         // Legitimate windows CGS may not list in any Space — an inactive tab (CGS lists no background tab,
         // so its spaceIds are backfilled from the active sibling), a minimized window, a hidden app's
         // window. They must be cleared BEFORE anything else, else "absent from every Space" flags them
-        // phantom even though they're real (the inactive-tab / fullscreen-tab disappearance). A true phantom
+        // phantom even though they're real. A true phantom
         // is none of these.
         if s.isTabbed || s.isMinimized || app.isHidden { return false }
         // CGS dropped the wid from every Space AND every list: gone, whatever anything else says.

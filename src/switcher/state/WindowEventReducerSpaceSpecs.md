@@ -10,7 +10,7 @@ effects each branch emits, not a pure function of its own.
 Driven through `WindowEventReducer.reduce` directly: the subject is the exact effect list each branch returns,
 which a direct call asserts with exact equality.
 
-## The split (#5864)
+## The split
 
 With only a trailing 250ms debounce, the active Space stays stale for ~273ms after every switch (measured
 live), and a Cmd+Tab inside that window is filtered, sorted and DISCOVERED against the Space the user had
@@ -33,7 +33,7 @@ and sorted against facts that are about to change, and the user watches it re-or
 
 The settled repaint recaptures only the windows on a Space now on screen. Each capture costs the OS three
 signature validations in its permission service, and recapturing every window on every switch was enough to
-exhaust it on a busy desktop and make macOS ask for Screen Recording again (#6067). Windows elsewhere keep
+exhaust it on a busy desktop and make macOS ask for Screen Recording again. Windows elsewhere keep
 their thumbnail until focused or until the switcher opens.
 
 ## Scope and completion are separate facts
@@ -57,7 +57,7 @@ completed:
 `CGSCopySpacesForWindows` answers a non-NULL **empty** array for a wid CGS has no record of at all (measured
 on macOS 26: wid 0, 1, 999999 and UINT32_MAX all answer `[]`). So "this window is on no Space", "there is no
 such window" and a read that found nothing arrive as one value, and the strong phantom signal would hide the
-window on all three, permanently, since nothing re-derives membership afterwards (#5954). `syncSpacesState`
+window on all three, permanently, since nothing re-derives membership afterwards. `syncSpacesState`
 corroborates the wids it could not place against the WindowServer, which omits a wid it does not know and
 reports a non-zero `spaceTypeMask` for one it places, and passes the contradictions to the reducer. A window
 the WindowServer places keeps the last membership CGS itself reported — stale at worst, where the
@@ -75,8 +75,6 @@ guess.
 
 Swipes faster than the animation put two leading edges back to back with no settle between them. The edge
 holds no per-transition state, so the second is exactly the first.
-
-Both have live counterparts: an abandoned swipe, and three overlapping swipes.
 
 ## Whole topology snapshots apply in issue order
 

@@ -12,7 +12,7 @@ import Cocoa
 ///   turns a misuse from main into a loud crash (in release too: it survives `-Osize`).
 class CGSCallScheduler {
     // isolated from the AX event-read pools so a slow WindowServer query can't starve focused-window reads.
-    // Carries ALL blocking WindowServer/SkyLight reads, including the bulk SLSWindowQueryWindows discovery
+    // Carries the bulk WindowServer/SkyLight reads, including the SLSWindowQueryWindows discovery
     // snapshot + per-window state queries. 4-wide so a show's Space + discovery
     // + phantom reads can overlap; still bounded — see BackgroundWork's thread-count budget.
     private static let queue = LabeledOperationQueue("cgsCall", .userInitiated, 4)
@@ -25,7 +25,7 @@ class CGSCallScheduler {
     }
 
     /// Synchronous form for callers ALREADY off-main: the Space(s) a single window belongs to. Used by the
-    /// #5791 backfill (a window the per-Space enumeration misses would otherwise get empty spaceIds) and by
+    /// Space backfill (a window the per-Space enumeration misses would otherwise get empty spaceIds) and by
     /// discovery; both rely on nil staying distinct from an empty array (see `rawWindowSpaces`).
     static func windowSpaces(_ wid: CGWindowID) -> [CGSSpaceID]? {
         dispatchPrecondition(condition: .notOnQueue(.main))
@@ -78,7 +78,7 @@ fileprivate func rawExistingWindowIds(_ wids: [CGWindowID]) -> Set<CGWindowID>? 
         CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
     }
     guard let descriptions = CGWindowListCreateDescriptionFromArray(rawIds) as? [[CFString: Any]] else { return nil }
-    return Set(descriptions.compactMap { $0[kCGWindowNumber] } as? [CGWindowID] ?? [])
+    return Set(descriptions.compactMap { $0[kCGWindowNumber] as? CGWindowID })
 }
 
 fileprivate func rawWindowsInSpaces(_ spaceIds: [CGSSpaceID], _ includeInvisible: Bool) -> [CGWindowID] {

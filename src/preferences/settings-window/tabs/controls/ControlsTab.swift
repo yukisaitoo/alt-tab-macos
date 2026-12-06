@@ -10,7 +10,7 @@ class ControlsTab {
     // MARK: - Public runtime state consumed by other modules
 
     /// Runtime model of all bound shortcuts, keyed by their identifier (`holdShortcut`,
-    /// `nextWindowShortcut`, `closeWindowShortcut`, arrow keys, etc.). Driven by `applyShortcutPreference`.
+    /// `nextWindowShortcut`, `closeWindowShortcut`, arrow keys, etc.).
     static var shortcuts = [String: ATShortcut]()
 
     /// The recorders built in Settings, by their shortcut id. Populated by `LabelAndControl.makeRecorder`.
@@ -22,7 +22,7 @@ class ControlsTab {
     private static let holdLabel = NSLocalizedString("Hold", comment: "")
     private static let andPressLabel = NSLocalizedString("and press", comment: "")
     /// The always-active ("when active") shortcuts with their labels, in the order `ShortcutsWhenActiveSheet` lists
-    /// them. `conflictLabel(_:)` names a conflicting one from here, without needing its (possibly unbuilt) sheet.
+    /// them.
     static let staticShortcuts: [(id: String, label: String)] = [
         ("focusWindowShortcut", NSLocalizedString("Focus selected window", comment: "")),
         ("cancelShortcut", NSLocalizedString("Cancel", comment: "")),
@@ -32,7 +32,6 @@ class ControlsTab {
         ("hideShowAppShortcut", NSLocalizedString("Hide or show app", comment: "")),
     ]
     private static let staticManagedShortcutPreferences = staticShortcuts.map { $0.id }
-    private static let arrowKeys = ["←", "→", "↑", "↓"]
     private static let arrowKeyCodes: Set<KeyCode> = [.leftArrow, .rightArrow, .upArrow, .downArrow]
 
     // MARK: - Initialization / teardown
@@ -46,7 +45,7 @@ class ControlsTab {
     static func initTab() -> NSView {
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts in switcher", comment: ""), target: self, action: #selector(showShortcutsSettings))
         let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [shortcutsButton],
-            padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
+            othersAlignment: .leading)
         initializeShortcutRecorderState()
         return view
     }
@@ -110,7 +109,10 @@ class ControlsTab {
     }
 
     static func inputSourceChanged() {
-        refreshShortcutControlsDisplay()
+        shortcutControls.values.forEach {
+            $0.needsDisplay = true
+            $0.invalidateIntrinsicContentSize()
+        }
     }
 
     // MARK: - Shortcut registry (global keyboard binding)
@@ -120,7 +122,8 @@ class ControlsTab {
         SettingsWindow.shared.beginSheet(shortcutsWhenActiveSheet)
     }
 
-    /// Re-applying an unchanged shortcut (opening the Controls tab replays every recorder) keeps its registration:
+    /// Re-applying an unchanged shortcut (every recorder replays its callback when it is built, and building the
+    /// Controls tab replays the Trigger's again) keeps its registration:
     /// removing it first would re-enable native ⌘⇥ for a moment and repeat the Carbon and WindowServer calls.
     private static func addShortcut(_ triggerPhase: ShortcutTriggerPhase, _ scope: ShortcutScope, _ shortcut: Shortcut, _ controlId: String) {
         if let old = shortcuts[controlId], old.scope == scope, old.triggerPhase == triggerPhase,
@@ -135,16 +138,14 @@ class ControlsTab {
         recomputeEscapeAbsorption()
     }
 
-    /// Issue #5585. The shared cghidEventTap absorbs Esc keyDown only when a configured shortcut
+    /// The shared cghidEventTap absorbs Esc keyDown only when a configured shortcut
     /// binds Escape; otherwise Esc passes through to the active app unchanged.
     private static func recomputeEscapeAbsorption() {
         KeyboardEvents.anyShortcutUsesEscape = shortcuts.values.contains { $0.shortcut.carbonKeyCode == kVK_Escape }
         KeyboardEvents.updateEscapeAbsorptionTap()
     }
 
-    /// Thin adapter over `NativeHotkeyResolver.resolve` — builds the snapshot inputs from the live
-    /// shortcut registry and applies the resolver's verdict via the symbolic-hotkey API. Only global shortcuts
-    /// count; `NativeHotkeyResolverSpecs.md` says why, and #5653's root cause.
+    /// Only global shortcuts count; see `NativeHotkeyResolverSpecs.md`.
     private static func toggleNativeCommandTabIfNeeded() {
         let snapshots = shortcuts.values.filter { $0.scope == .global }.map { ShortcutSnapshot(modifiers: $0.shortcut.carbonModifierFlags, keyCode: $0.shortcut.carbonKeyCode) }
         let result = NativeHotkeyResolver.resolve(shortcuts: snapshots, holdShortcutModifiers: shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags)
@@ -180,6 +181,72 @@ class ControlsTab {
             holdShortcut.restrictModifiers(modifiers)
         }
     }
+
+    private static func removeShortcutIfExists(_ controlId: String) {
+        guard let atShortcut = shortcuts[controlId] else { return }
+        if atShortcut.scope == .global {
+            KeyboardEvents.removeGlobalShortcut(controlId, atShortcut.shortcut)
+        }
+        shortcuts.removeValue(forKey: controlId)
+        if atShortcut.scope == .global {
+            toggleNativeCommandTabIfNeeded()
+        }
+        recomputeEscapeAbsorption()
+    }
+
+    private static func applyShortcutPreference(_ controlId: String) {
+        if controlId == "holdShortcut" {
+            applyHoldShortcutPreference()
+            applyShortcutPreference("nextWindowShortcut")
+            return
+        }
+        guard let shortcut = Preferences.shortcut(controlId).map({ combine(controlId, $0) }) else {
+            removeShortcutIfExists(controlId)
+            restrictModifiersOfHoldShortcut(controlId, [])
+            return
+        }
+        addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, shortcut, controlId)
+        restrictModifiersOfHoldShortcut(controlId, [shortcut.modifierFlags])
+    }
+
+    private static func applyHoldShortcutPreference() {
+        guard let shortcut = Preferences.holdShortcut else {
+            removeShortcutIfExists("holdShortcut")
+            return
+        }
+        addShortcut(.up, .global, shortcut, "holdShortcut")
+    }
+
+    /// The press is registered with the hold's modifiers added; every other shortcut as recorded.
+    private static func combine(_ controlId: String, _ baseShortcut: Shortcut) -> Shortcut {
+        guard controlId == "nextWindowShortcut", let hold = Preferences.holdShortcut else { return baseShortcut }
+        return Shortcut(code: baseShortcut.keyCode, modifierFlags: [hold.modifierFlags, baseShortcut.modifierFlags], characters: baseShortcut.characters, charactersIgnoringModifiers: baseShortcut.charactersIgnoringModifiers)
+    }
+
+    /// The arrows always move the selection. A saved arrow shortcut that fires on the same press would run
+    /// alongside them (every matching shortcut runs), so it is unassigned; one with its own modifiers, like ⇧←, stays.
+    private static func registerArrowKeys() {
+        let hold = shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
+        shortcuts.values.filter {
+            arrowKeyCodes.contains($0.shortcut.keyCode) && !CustomRecorderControlTestable.arrowKeyIds.contains($0.id)
+                && ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: $0.shortcut.carbonModifierFlags.cleaned(), holdModifiers: hold)
+        }.forEach { unassignShortcut($0.id) }
+        CustomRecorderControlTestable.arrowKeyIds.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
+    }
+
+    // MARK: - Recorder lifecycle
+
+    /// Both Trigger recorders exist only once the table is built; replaying their callbacks then applies
+    /// the cross-restriction (the press accepts the hold's modifiers) in both directions.
+    private static func initializeShortcutRecorderState() {
+        ["holdShortcut", "nextWindowShortcut"].forEach { controlId in
+            guard let control = shortcutControls[controlId] else { return }
+            control.objectValue = Preferences.shortcut(controlId)
+            shortcutChangedCallback(control)
+        }
+    }
+
+    // MARK: - Conflict dialog
 
     /// Human-readable label for the action bound to `id`, resolved purely from the model — the id plus
     /// `staticShortcuts` — NOT from `shortcutControls`, so the conflict dialog can name a shortcut
@@ -218,86 +285,6 @@ class ControlsTab {
     /// An action's name must not be split across lines by the alert's own wrapping.
     static func nonBreaking(_ text: String) -> String {
         text.replacingOccurrences(of: " ", with: "\u{00A0}")
-    }
-
-    private static func removeShortcutIfExists(_ controlId: String) {
-        if let atShortcut = shortcuts[controlId] {
-            if atShortcut.scope == .global {
-                KeyboardEvents.removeGlobalShortcut(controlId, atShortcut.shortcut)
-            }
-            shortcuts.removeValue(forKey: controlId)
-            if atShortcut.scope == .global {
-                toggleNativeCommandTabIfNeeded()
-            }
-            recomputeEscapeAbsorption()
-        }
-    }
-
-    private static func applyShortcutPreference(_ controlId: String) {
-        if controlId == "holdShortcut" {
-            applyHoldShortcutPreference()
-            applyShortcutPreference("nextWindowShortcut")
-            return
-        }
-        guard let shortcut = combinedShortcut(controlId) else {
-            removeShortcutIfExists(controlId)
-            restrictModifiersOfHoldShortcut(controlId, [])
-            return
-        }
-        addShortcut(.down, controlId == "nextWindowShortcut" ? .global : .local, shortcut, controlId)
-        restrictModifiersOfHoldShortcut(controlId, [shortcut.modifierFlags])
-    }
-
-    private static func applyHoldShortcutPreference() {
-        guard let shortcut = Preferences.holdShortcut else {
-            removeShortcutIfExists("holdShortcut")
-            return
-        }
-        addShortcut(.up, .global, shortcut, "holdShortcut")
-    }
-
-    private static func combinedShortcut(_ controlId: String) -> Shortcut? {
-        Preferences.shortcut(controlId).map { combine(controlId, $0) }
-    }
-
-    /// The press is registered with the hold's modifiers added; every other shortcut as recorded.
-    private static func combine(_ controlId: String, _ baseShortcut: Shortcut) -> Shortcut {
-        controlId == "nextWindowShortcut" ? combineShortcuts(Preferences.holdShortcut, baseShortcut) : baseShortcut
-    }
-
-    private static func combineShortcuts(_ holdShortcut: Shortcut?, _ baseShortcut: Shortcut) -> Shortcut {
-        guard let holdShortcut else { return baseShortcut }
-        return Shortcut(code: baseShortcut.keyCode, modifierFlags: [holdShortcut.modifierFlags, baseShortcut.modifierFlags], characters: baseShortcut.characters, charactersIgnoringModifiers: baseShortcut.charactersIgnoringModifiers)
-    }
-
-    /// The arrows always move the selection. A saved arrow shortcut that fires on the same press would run
-    /// alongside them (every matching shortcut runs), so it is unassigned; one with its own modifiers, like ⇧←, stays.
-    private static func registerArrowKeys() {
-        let hold = shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
-        shortcuts.values.filter {
-            arrowKeyCodes.contains($0.shortcut.keyCode) && !arrowKeys.contains($0.id)
-                && ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: $0.shortcut.carbonModifierFlags.cleaned(), holdModifiers: hold)
-        }.forEach { unassignShortcut($0.id) }
-        arrowKeys.forEach { addShortcut(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
-    }
-
-    // MARK: - Recorder lifecycle
-
-    /// Both Trigger recorders exist only once the table is built; replaying their callbacks then applies
-    /// the cross-restriction (the press accepts the hold's modifiers) in both directions.
-    private static func initializeShortcutRecorderState() {
-        ["holdShortcut", "nextWindowShortcut"].forEach { controlId in
-            guard let control = shortcutControls[controlId] else { return }
-            control.objectValue = Preferences.shortcut(controlId)
-            shortcutChangedCallback(control)
-        }
-    }
-
-    private static func refreshShortcutControlsDisplay() {
-        shortcutControls.values.forEach {
-            $0.needsDisplay = true
-            $0.invalidateIntrinsicContentSize()
-        }
     }
 }
 

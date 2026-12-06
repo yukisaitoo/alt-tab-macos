@@ -52,12 +52,11 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertTrue(effects.isEmpty)
     }
 
-    // MARK: - A. Un-phantoming drops the app's stale windowless placeholder (#5849)
+    // MARK: - A. Un-phantoming drops the app's stale windowless placeholder
 
-    /// The captured bug: Slack's window is latched phantom, so its app also carries a windowless
-    /// placeholder tile. The CGS pass then lists the window as visible and clears the verdict. Without
-    /// the effect the placeholder survives forever and the app shows TWO tiles ("appears twice in the list
-    /// and won't change even if I wait or switch windows").
+    /// Slack's window is latched phantom, so its app also carries a windowless placeholder tile. The CGS
+    /// pass then lists the window as visible and clears the verdict. Without the effect the placeholder
+    /// survives forever and the app shows TWO tiles. Un-phantoming drops the placeholder and never ADDS one.
     func testUnphantomingEmitsRemoveWindowlessPlaceholder() {
         var s = state([slackWindow(latchedPhantom: true)])
         XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and off screen")
@@ -65,6 +64,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
             visible: [Self.slackWid], all: [Self.slackWid], queried: [Self.slackWid]))
         XCTAssertFalse(s.isPhantom(s.windows[0]))
         XCTAssertTrue(dropsPlaceholder(effects))
+        XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
     }
 
     /// The negative side: listed in no visible list, an off-screen latched window stays phantom.
@@ -79,7 +79,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
 
     /// The same flip, on the order-in. The window coming back on screen is a WindowServer
     /// order-in, which lands ~250ms before the CGS pass would have run — so the placeholder must be dropped
-    /// from THERE, or Slack keeps a real tile and a windowless one at the same time (#5849).
+    /// from THERE, or Slack keeps a real tile and a windowless one at the same time.
     func testOrderInUnphantomsAndDropsThePlaceholder() {
         var s = state([slackWindow(latchedPhantom: true)])
         XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and off screen")
@@ -133,15 +133,13 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(dropsPlaceholder(effects))
     }
 
-    // MARK: - B. An on-screen window is never a phantom (#5849)
+    // MARK: - B. An on-screen window is never a phantom
 
     /// Slack reopened from the Dock: CGS still tags the window invisible and reports no Space for it, while
     /// the WindowServer has it ordered in. It must not be flagged phantom — otherwise it is hidden while
     /// still holding MRU slot 0, and the switcher's "previously-focused window" default skips a window and
-    /// lands on the wrong app.
-    ///
-    /// Not a FOCUS exemption: threading "front of the MRU and its app is frontmost" into a pure kernel makes
-    /// the verdict depend on window order. The ordered-in bit answers it as a fact about the window.
+    /// lands on the wrong app. The verdict comes from the ordered-in bit, a fact about the window; it does
+    /// not depend on MRU order or on the frontmost app.
     func testOnScreenWindowSurvivesTheOrderedOutSignal() {
         var s = state([slackWindow(latchedPhantom: false, lastFocusOrder: 0, isOrderedIn: true)],
                       appIsActive: true)
@@ -168,7 +166,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertTrue(s.isPhantom(s.windows[0]))
     }
 
-    // MARK: - C. Attention clears a stale phantom immediately (#5849)
+    // MARK: - C. Attention clears a stale phantom immediately
 
     /// The gap the CGS pass alone leaves: the verdict is only recomputed on a show, a beat AFTER the
     /// switcher appears. Opening Slack and tapping the shortcut straight away hit the switcher while the
@@ -210,13 +208,9 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertFalse(dropsPlaceholder(effects))
     }
 
-    // MARK: - D. The same, for the window a reopened app comes back to (#5849, second report)
+    // MARK: - D. An attention commit on a latched window fronts it
 
-    /// Reopening Slack from the Dock reaches the front through an activation that names only the process.
-    /// The attention model uses Slack's cached answer or requests one bounded focused-window read. That answer
-    /// must clear the latch: left latched, summoning the switcher 130 ms later hid the window the user was
-    /// looking at while it held slot 0, and the default pick skipped past the previous window onto a third
-    /// app (System Settings, in the capture).
+    /// An attention commit on a latched window clears the latch and leaves the window at slot 0.
     func testTheReopenedWindowsLatchIsCleared() {
         // Another app's window in front gives the MRU somewhere to shift the bump to.
         var s = state([slackWindow(latchedPhantom: true, lastFocusOrder: 1),
@@ -229,7 +223,7 @@ final class WindowEventReducerPhantomTests: XCTestCase {
         XCTAssertTrue(dropsPlaceholder(effects))
     }
 
-    // MARK: - E. An app whose last window turns phantom gets its placeholder in the SAME pass (#5849)
+    // MARK: - E. An app whose last window turns phantom gets its placeholder in the SAME pass
 
     /// The other half of the placeholder's lifecycle: the app is now windowless, so the icon tile must appear
     /// with this verdict. The shell's per-app sweep runs BEFORE the verdicts are applied and judges the
@@ -255,19 +249,6 @@ final class WindowEventReducerPhantomTests: XCTestCase {
             visible: [secondWid], all: [Self.slackWid, secondWid], queried: [Self.slackWid, secondWid]))
         XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: only the first window flipped")
         XCTAssertFalse(s.isPhantom(s.windows[1]))
-        XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
-    }
-
-    /// Un-phantoming is the opposite edge: it drops the placeholder and must never ADD one. The ordered-in
-    /// bit can be stale when the window's Space becomes current again, so CGS listing it visible is what
-    /// clears it here.
-    func testUnphantomingEmitsNoAdd() {
-        var s = state([slackWindow(latchedPhantom: true)])
-        XCTAssertTrue(s.isPhantom(s.windows[0]), "precondition: latched and ordered out")
-        let effects = WindowEventReducer.reduce(&s, .cgsWindowListsRead(
-            visible: [Self.slackWid], all: [Self.slackWid], queried: [Self.slackWid]))
-        XCTAssertFalse(s.isPhantom(s.windows[0]))
-        XCTAssertTrue(dropsPlaceholder(effects))
         XCTAssertFalse(effects.contains(.addWindowlessPlaceholder(pid: Self.slackPid)))
     }
 

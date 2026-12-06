@@ -12,14 +12,10 @@ enum AxTitleVerdict: Equatable {
 
 /// **Whose name is in an `AXTitleChanged`.** A delivery can name any element of the app, and its wid only
 /// says which window the element sits in, so the element's role decides whether the title is the window's.
-/// Why, and the bug it prevents (#6011): `AxTitleNotificationPolicySpecs.md`.
+/// Why, and the bug it prevents: `AxTitleNotificationPolicySpecs.md`.
 enum AxTitleNotificationPolicy {
-    /// The role decides before the string does: a descendant is refused even when its title looks perfectly
-    /// usable, because a plausible string from the wrong element is the harder bug to see.
-    ///
-    /// An EMPTY title from the window itself is applied, not ignored. The window really has no title then,
-    /// and choosing what to show for that is `Window.bestEffortTitle`'s job (the WindowServer's title, then
-    /// the app name), not this one's.
+    /// The role decides before the string does, and an empty title from the window itself is applied
+    /// (`AxTitleNotificationPolicySpecs.md`, The rules, in order).
     static func verdict(role: String?, title: String?) -> AxTitleVerdict {
         guard role == kAXWindowRole else { return .ignoreNotTheWindow }
         guard let title else { return .ignoreNoTitle }
@@ -28,7 +24,7 @@ enum AxTitleNotificationPolicy {
 
     /// Whether the app's pushes make a title-only read of this window redundant. A window whose AX title is
     /// empty is titled by the WindowServer alone, so a push has nothing to carry for it: Chrome web apps
-    /// subscribe fine and never announce a rename (#6089).
+    /// subscribe fine and never announce a rename.
     static func pushCoversTitle(appDeliversTitles: Bool, axTitleIsEmpty: Bool) -> Bool {
         appDeliversTitles && !axTitleIsEmpty
     }

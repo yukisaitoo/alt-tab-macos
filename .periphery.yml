@@ -10,7 +10,7 @@ index_exclude:
 # `report_exclude`, NOT `index_exclude`: the private-API wrappers hold declarations the app deliberately
 # never calls, so reporting them is noise — but they also CALL things (`AXUIElement.swift` is in here and
 # uses `PublishedWindows`), and dropping them from the INDEX loses those references, which makes their
-# callees read as dead. Excluding them from indexing is how this report came to be mostly false positives.
+# callees read as dead.
 report_exclude:
   - src/macos/api-wrappers/**
 # Every field of a Codable struct is "assigned but never used" to periphery: JSONEncoder reads them by

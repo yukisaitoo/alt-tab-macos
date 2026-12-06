@@ -11,8 +11,7 @@ import Cocoa
 enum PublishedWindows {
     /// Asked for together, because `AXUIElementCopyMultipleAttributeValues` batches them into ONE round trip:
     /// the two unfiltered attributes cost no IPC over reading `kAXWindows` alone. Dropping either back out of
-    /// this list silently gives up every other-Space window they were reaching, with no test going red
-    /// anywhere but here.
+    /// this list silently gives up every other-Space window they were reaching.
     static let attributes = [kAXWindowsAttribute, kAXFocusedWindowAttribute, kAXMainWindowAttribute]
 
     /// `windows` is nil when the app did not answer that attribute, and can repeat an element (macOS bug:

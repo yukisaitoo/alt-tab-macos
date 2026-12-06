@@ -29,18 +29,18 @@ final class AppWindowsPanelLayoutTests: XCTestCase {
 
     func testVeryNarrowThumbnailGetsTheMinimumTileWidth() {
         XCTAssertEqual(AppWindowsPanelLayout.minTileWidth, 86)
-        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 50), AppWindowsPanelLayout.minTileWidth + 2 * AppWindowsPanelLayout.tileInset)
+        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 50), 98)
     }
 
     /// A FaceTime call's window is portrait: its thumbnail is 108pt wide, and the tile only adds its insets.
     func testPortraitThumbnailSetsTheTileWidth() {
         let thumbnail = AppWindowsPanelLayout.thumbnailSize(windowSize: CGSize(width: 600, height: 1000))
         XCTAssertEqual(thumbnail.width, 108)
-        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: thumbnail.width), 108 + 2 * AppWindowsPanelLayout.tileInset)
+        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: thumbnail.width), 120)
     }
 
     func testWideThumbnailSetsTheTileWidth() {
-        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 240), 240 + 2 * AppWindowsPanelLayout.tileInset)
+        XCTAssertEqual(AppWindowsPanelLayout.tileWidth(thumbnailWidth: 240), 252)
     }
 
     // MARK: - C. Centered placement

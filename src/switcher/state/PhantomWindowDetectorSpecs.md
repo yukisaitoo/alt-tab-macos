@@ -36,9 +36,9 @@ ordinary `AXStandardWindow`), and only the ordered-out one is absent from `kAXWi
 
 These two facts are the primary signals. The Space-based inference ("absent from every Space") remains only as
 a fallback for windows that are ordered out, and the ordered-in bit overrides it, because "absent from every
-Space" is also what a live window looks like when our Space data is wrong (#5791, #5954). "CGS tagged it invisible" is also what CGS says about a freshly reopened
-Electron window for seconds after it is on screen and focused (#5849); such a window is ordered in, so the
-exact fact needs no focus exemption.
+Space" is also what a live window looks like when our Space data is wrong (#5791, #5954). "CGS tagged it
+invisible" is also what CGS says about a freshly reopened Electron window for seconds after it is on screen and
+focused (#5849); such a window is ordered in, so the exact fact needs no focus exemption.
 
 Both CGS lists stay, and neither is redundant. `inAllList` answers the one question the WindowServer query
 cannot: whether CGS has any record of the wid. `inVisibleList` is a CLEARING signal only — it can exempt a
@@ -57,9 +57,8 @@ window's own tile is hidden on the summon right after switching back to its Spac
   **Tab exemption is decided before `syncVerdict`**, in `TrackedWindow.isPhantom`: a held tab is never a
   phantom; a group member is not a phantom while its group has a screen claim
   (`TabGroupsTable.hasScreenClaim`); otherwise the member is judged on its own facts, so a group whose
-  members are all Space-less (dead Finder tab remains) can be phantom. `syncVerdict` keeps an
-  `isTabbed → not a phantom` first line, but production never reaches it: `TrackedWindow.isPhantom` passes
-  the stored record, whose `isTabbed` is always false.
+  members are all Space-less (dead Finder tab remains) can be phantom. `syncVerdict`'s own
+  `isTabbed → not a phantom` first line is unreachable from production (see its doc).
 - **`cgsVerdict`** — authoritative; the reducer's `.cgsWindowListsRead` runs it with the two CGS lists from
   `Applications.refreshWindowsViaWindowServer`, and its answer is latched. Owns the full verdict, including
   clearing. First match wins:

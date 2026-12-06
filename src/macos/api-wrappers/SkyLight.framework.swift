@@ -44,7 +44,7 @@ func CGSHWCaptureWindowList(_ cid: CGSConnectionID, _ windowList: UnsafeMutableP
 @_silgen_name("CGSCopyManagedDisplaySpaces")
 func CGSCopyManagedDisplaySpaces(_ cid: CGSConnectionID) -> CFArray
 
-/// Only the bits we pass. The rest of the map was surveyed and is not production code.
+/// Only the bits we pass.
 struct CGSCopyWindowsOptions: OptionSet {
     let rawValue: Int
     static let invisible1 = CGSCopyWindowsOptions(rawValue: 1 << 0)
@@ -107,8 +107,8 @@ func _SLPSSetFrontProcessWithOptions(_ psn: UnsafeMutablePointer<ProcessSerialNu
 
 /// Sets the front process for a SINGLE Space, from a normal connection (yabai uses it in
 /// `window_manager_send_window_to_space`). Unlike `_SLPSSetFrontProcessWithOptions`, it doesn't set the
-/// global front or touch other Spaces' front-window memory — so we use it to focus a window on the current
-/// Space without clobbering other Spaces, which is the #4507 cross-Space bleed.
+/// global front or touch other Spaces' front-window memory. We use it after `_SLPSSetFrontProcessWithOptions` to
+/// put back the app that was in front on the origin Space (`Window.restoreOriginSpaceFront`).
 /// * macOS 10.10+
 @_silgen_name("SLSSpaceSetFrontPSN") @discardableResult
 func SLSSpaceSetFrontPSN(_ cid: CGSConnectionID, _ sid: CGSSpaceID, _ psn: ProcessSerialNumber) -> CGError
@@ -120,7 +120,7 @@ func SLSSpaceSetFrontPSN(_ cid: CGSConnectionID, _ sid: CGSSpaceID, _ psn: Proce
 func SLPSPostEventRecordTo(_ psn: UnsafeMutablePointer<ProcessSerialNumber>, _ bytes: UnsafeMutablePointer<UInt8>) -> CGError
 
 /// Makes the window key without aiming at its content. Both coordinate fields must stay outside
-/// content (#5381, #5900), and the down must have a matching up so clients such as SDL do not keep
+/// content, and the down must have a matching up so clients such as SDL do not keep
 /// a pending focus click that suppresses mouse confinement. See WindowFocusEventSpecs.md.
 func makeKeyWindow(_ psn: inout ProcessSerialNumber, _ wid: CGWindowID) {
     WindowFocusEvent.post(windowId: wid) { bytes in
@@ -141,11 +141,11 @@ func makeKeyWindow(_ psn: inout ProcessSerialNumber, _ wid: CGWindowID) {
 /// The per-connection notification callback: (event id, payload, payload length, context, connection id).
 typealias CGSConnectionNotifyProc = @convention(c) (_ event: UInt32, _ data: UnsafeMutableRawPointer?, _ dataLength: Int, _ context: UnsafeMutableRawPointer?, _ cid: CGSConnectionID) -> Void
 
-/// register `proc` to be called when `event` fires on `cid`. macOS 10.10+
+/// register `proc` to be called when `event` fires on `cid`.
 @_silgen_name("SLSRegisterConnectionNotifyProc") @discardableResult
 func SLSRegisterConnectionNotifyProc(_ cid: CGSConnectionID, _ proc: CGSConnectionNotifyProc, _ event: UInt32, _ context: UnsafeMutableRawPointer?) -> CGError
 
-/// opt this connection into per-window notifications for the given windows (yabai's mechanism). macOS 10.10+.
+/// opt this connection into per-window notifications for the given windows (yabai's mechanism).
 /// REPLACES this connection's watch list — it does not add to it. Always pass every wid you still want to
 /// hear from; passing only the new ones silences all the others (measured on macOS 26.5: a live run that sent
 /// deltas saw 0 order-outs, 0 destroys and 0 focus events instead of 91 / 143 / 51, while the
@@ -164,7 +164,7 @@ func SLSRequestNotificationsForWindows(_ cid: CGSConnectionID, _ windowList: Uns
 
 /// The last argument is a set of options, not the window count. Bit 0 asks for titles: without it
 /// `SLSWindowIteratorCopyTitle` answers nil for every row, and a window whose app gives accessibility an
-/// empty title (Chrome web apps) falls back to its app name (#6089). Measured on macOS 15.7 and 27.0.1:
+/// empty title (Chrome web apps) falls back to its app name. Measured on macOS 15.7 and 27.0.1:
 /// every other field, and the rows returned, are the same whatever is passed.
 @_silgen_name("SLSWindowQueryWindows")
 func SLSWindowQueryWindows(_ cid: CGSConnectionID, _ windows: CFArray, _ options: Int32) -> Unmanaged<CFTypeRef>
@@ -209,14 +209,11 @@ func SLSWindowIteratorGetTags(_ iterator: CFTypeRef) -> UInt64
 // returns the window frame in top-left-origin global coordinates — same system as kAXPosition/kAXSize and
 // kCGWindowBounds (verified equal to both on macOS 26).
 //
-// This is the ONE private function we call that returns a struct BY VALUE. `@_silgen_name` binds a symbol
-// using Swift's calling convention, which matches C only for register-returned results. A 32-byte CGRect is
-// returned in SIMD registers on arm64 (so `@_silgen_name` looked correct, and does work there) but via a
-// hidden sret pointer on the x86_64 SysV ABI. Under the Swift-convention binding that sret setup is wrong on
-// x86_64: the iterator pointer lands in the wrong register, so the very next `SLSWindowIteratorAdvance`
-// dereferences garbage and crashes inside SkyLight — on Intel Macs ONLY (issue #5819; arm64 never saw it).
-// Bind it through a `@convention(c)` pointer instead so the correct C ABI (sret on x86_64, registers on arm64)
-// is used on both. Every other private call we make returns a pointer or scalar, so this is the only one hit.
+// This is the only private call we make that returns a struct by value. `@_silgen_name` uses the Swift calling
+// convention, which does not match C for x86_64's hidden sret return (arm64 returns the CGRect in registers,
+// where the two agree). Under that binding on x86_64 the iterator pointer lands in the wrong register and the
+// next `SLSWindowIteratorAdvance` crashes inside SkyLight. Bind through `@convention(c)` so both x86_64 and
+// arm64 use the C ABI.
 private let _SLSWindowIteratorGetBounds = unsafeBitCast(
     dlsym(dlopen(nil, RTLD_LAZY), "SLSWindowIteratorGetBounds")!,
     to: (@convention(c) (UnsafeRawPointer) -> CGRect).self)

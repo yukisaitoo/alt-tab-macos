@@ -10,10 +10,10 @@ asked for its wid, and `_AXUIElementGetWindow` answers with the **containing win
 
 So a wid says *which window the element sits in*. It never says *the element is that window*. Two other
 places in AltTab already pay a role read against exactly this fact, before a brute-force scan accepts a
-candidate (`BruteForceWindowMatch.isTargetWindowRoot`, #5849) and before a pushed element is adopted as a
+candidate (`BruteForceWindowMatch.isTargetWindowRoot`) and before a pushed element is adopted as a
 window's own (`Applications.applyObservedElement`). The title path is the third.
 
-## The failure it prevents (#6011)
+## The failure it prevents
 
 Chromium posts `AXTitleChanged` for nodes inside its window. Their `kAXTitle` is empty, and an empty title
 is what `Window.bestEffortTitle` resolves to the **app name**, once the WindowServer has no title either —
@@ -51,4 +51,4 @@ lean on `TabReadPolicy`'s rolling cursor, and the `axTitle … ignored` debug li
 
 `Applications.refreshWindowTitleAndTabs` skips a title-only read only when the app pushes titles AND the
 window has a non-empty AX title. Chrome web apps answer AX with an empty title on every window and take the
-subscription without ever announcing a rename, so a push covers nothing for them (#6089).
+subscription without ever announcing a rename, so a push covers nothing for them.

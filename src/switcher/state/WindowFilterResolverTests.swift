@@ -2,8 +2,6 @@ import XCTest
 
 /// Documents the "which windows show in the switcher" matrix by pinning
 /// `WindowFilterResolver.shouldShow` against canonical `WindowState` / `ApplicationState` snapshots.
-/// Each test starts from a plain visible real window + an all-permissive config and flips exactly one
-/// knob, so every filter dimension is isolated.
 ///
 /// Groups: A always-excluded · B app scope · C hidden apps · D windowless · E fullscreen ·
 /// F minimized · G spaces · H screens · I tabs · J combinations.
@@ -12,7 +10,7 @@ final class WindowFilterResolverTests: XCTestCase {
     private func ws(isPhantom: Bool = false, isWindowlessApp: Bool = false, isFullscreen: Bool = false,
                     isMinimized: Bool = false, isTabbed: Bool = false, isHeldVisibleForTab: Bool = false,
                     isOnAllSpaces: Bool = false, spaceIds: [UInt64] = [], title: String = "Title") -> WindowState {
-        WindowState(id: "w", isPhantom: isPhantom, isWindowlessApp: isWindowlessApp,
+        WindowState(isPhantom: isPhantom, isWindowlessApp: isWindowlessApp,
                     isFullscreen: isFullscreen, isMinimized: isMinimized, isTabbed: isTabbed,
                     isHeldVisibleForTab: isHeldVisibleForTab,
                     isOnAllSpaces: isOnAllSpaces, spaceIds: spaceIds, spaceIndexes: [],
@@ -39,7 +37,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       exceptions: [except], isOnPreferredScreen: true))
     }
 
-    /// Asking for the active app overrides a blanket hide rule for the frontmost app (#5810).
+    /// Asking for the active app overrides a blanket hide rule for the frontmost app.
     func testActiveAppScopeOverridesABlanketHideForTheFrontmostApp() {
         let except = ExceptionEntry(bundleIdentifier: "com.x", hide: .always, ignore: .none)
         XCTAssertTrue(WindowFilterResolver.shouldShow(ws(), appState(pid: 100, bundleIdentifier: "com.x.app"),
@@ -187,8 +185,7 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       onlyPreferredScreen: true, isOnPreferredScreen: false))
     }
 
-    /// A window entering fullscreen on another screen can be held through the transition (#6087). Once it
-    /// joined its fullscreen Space, that Space decides the screen, so the gate drops it.
+    /// A held window that joined its fullscreen Space on another screen is judged by that Space.
     func testOnlyPreferredScreenHidesHeldWindowOnAnotherScreensSpace() {
         XCTAssertFalse(WindowFilterResolver.shouldShow(ws(isHeldVisibleForTab: true, spaceIds: [2]), appState(),
                                                        onlyPreferredScreen: true, isOnPreferredScreen: false))

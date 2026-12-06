@@ -13,8 +13,6 @@ Attention requests paint immediately, settling the default selection before modi
 it. They invalidate any queued structural repaint using a generation token; an obsolete callback cannot
 clear a newer repaint's pending slot. Requests during the immediate paint observe its measured quiet period.
 
-Selection identity survives a window removal before its scheduled repaint.
-
 ## BatchCoalescer
 
 An initial request schedules one asynchronous batch without a clock-based delay; an empty request schedules

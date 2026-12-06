@@ -10,8 +10,7 @@ enum PermissionStatus {
 }
 
 /// Pure decisions for the first-run permissions window: which of the two steps the user is on, how
-/// each step's card renders, and what the bottom bar offers. `PermissionFlow` is callable in tests
-/// with no AppKit / TCC dependencies, so the sequencing is pinned independently of the views.
+/// each step's card renders, and what the bottom bar offers.
 ///
 /// The window walks one step at a time. Only the live step shows its justification; a finished step
 /// collapses to its title row and an upcoming step is a greyed title row. That keeps exactly one thing on screen to act on.
@@ -21,12 +20,12 @@ enum PermissionStatus {
 /// continue with app icons instead of window pictures, which is what `PermissionStatus.skipped`
 /// records.
 enum PermissionFlow {
-    enum Step: Equatable {
+    enum Step {
         case accessibility
         case screenRecording
     }
 
-    enum StepState: Equatable {
+    enum StepState {
         /// Granted, or (Screen Recording only) waived. Collapsed to a title row.
         case done
         /// The step the user is on: its justification is shown.
@@ -54,8 +53,7 @@ enum PermissionFlow {
     }
 
     /// Whether the bottom bar offers "Continue without thumbnails". Only on the Screen Recording
-    /// step: waiving Accessibility is not a thing, and once every step is resolved the window closes
-    /// instead of offering anything.
+    /// step: waiving Accessibility is not a thing, and once every step is resolved there is nothing left to waive.
     static func showsWaiveOption(accessibility: PermissionStatus, screenRecording: PermissionStatus) -> Bool {
         return liveStep(accessibility: accessibility, screenRecording: screenRecording) == .screenRecording
     }
@@ -71,7 +69,7 @@ enum PermissionFlow {
         return screenRecording == .skipped && accessibility == .granted
     }
 
-    enum PrimaryAction: Equatable {
+    enum PrimaryAction {
         case grant
         case close
     }
@@ -84,7 +82,7 @@ enum PermissionFlow {
     }
 
     /// The bottom bar's main button. At launch the window closes by itself once complete, so "Close"
-    /// only shows when it was reopened from Settings.
+    /// only shows on a window reopened after startup (from Settings or the menubar callout).
     static func primaryAction(accessibility: PermissionStatus, screenRecording: PermissionStatus) -> PrimaryAction {
         return isComplete(accessibility: accessibility, screenRecording: screenRecording) ? .close : .grant
     }

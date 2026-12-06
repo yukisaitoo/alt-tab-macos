@@ -17,4 +17,4 @@ Laid out like System Settings:
 
 ## Checking
 
-No unit tests: this is AppKit layout. The Debug snapshot mode opens each section through `navigateToSection` and saves its page, its sheets, and the window as it is really on screen (`settings-<id>-screen.png`).
+The layout itself isn't unit-tested (it's AppKit). The segment glyph spacing rule is pure and pinned by `SegmentSymbolTests`. The Debug snapshot mode opens each section through `navigateToSection` and saves its page, its sheets, and the window as it is really on screen (`settings-<id>-screen.png`).

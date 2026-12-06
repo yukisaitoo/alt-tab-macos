@@ -4,10 +4,10 @@ import XCTest
 /// `SelectionInputs` and assert on the `SelectionDecision` the kernel returns; the helper kernels are
 /// tested directly. Groups:
 ///   - A: the default pick, re-derived until the user moves the selection
-///   - B: the user's chosen tile stays selected while the list reorders (#5665)
+///   - B: the user's chosen tile stays selected while the list reorders
 ///   - C: the user's window closed or filtered out, and the heir of a shortcut action
 ///   - E: edge cases
-///   - H: re-anchoring the hover
+///   - the helper kernels, and cycling
 final class SelectionResolverTests: XCTestCase {
     // MARK: - Builders
 
@@ -29,7 +29,7 @@ final class SelectionResolverTests: XCTestCase {
                         hasFrontmostApp: hasFrontmostApp, userPickedSelection: userPickedSelection)
     }
 
-    // MARK: - A. Initial pick (`selectedTarget == nil`)
+    // MARK: - A. Default pick
 
     /// A1. No windows at all — wrapper clears `selectedTarget` / `hoveredIndex`.
     func testInitialPickEmptyList() {
@@ -356,6 +356,14 @@ final class SelectionResolverTests: XCTestCase {
         XCTAssertNil(SelectionResolver.findTarget(list, "missing"))
     }
 
+    /// A tile inserted or removed before the target moves its index; the target is found at its new one, not
+    /// at the slot it used to occupy (this is how the hover follows its window, `Windows.reanchorHover`).
+    func testFindTargetFollowsItsWindowWhenTheListShiftsBeforeIt() {
+        XCTAssertEqual(SelectionResolver.findTarget([w("new"), w("a"), w("b"), w("c")], "b"), 2)
+        XCTAssertEqual(SelectionResolver.findTarget([w("b"), w("c")], "c"), 1)
+        XCTAssertNil(SelectionResolver.findTarget([w("a"), w("c")], "b"))
+    }
+
     // MARK: cycling
 
     func testCyclingStepsToTheNextDrawnTileAndWraps() {
@@ -368,30 +376,5 @@ final class SelectionResolverTests: XCTestCase {
     func testCyclingStepsFromTheClampedIndexAfterTheListShrank() {
         XCTAssertEqual(SelectionResolver.indexAfterCycling([true, true, true, true], from: 5, step: -1), 2)
         XCTAssertEqual(SelectionResolver.indexAfterCycling([true, true, true, true], from: 5, step: 1), 0)
-    }
-
-    // MARK: - H. Re-anchoring the hover
-
-    /// A tile inserted before the hovered one moves its index. An index alone would still be in bounds and
-    /// would now point at the neighbour — the highlight would silently be on the wrong window.
-    func testHoverFollowsItsWindowWhenTheListGrowsBeforeIt() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: [w("new"), w("a"), w("b"), w("c")]), 2)
-    }
-
-    func testHoverFollowsItsWindowWhenTheListShrinksBeforeIt() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "c", in: [w("b"), w("c")]), 1)
-    }
-
-    /// Gone means gone. The highlight is not inherited by whoever took the slot.
-    func testHoverIsClearedWhenItsWindowLeaves() {
-        XCTAssertNil(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("c")]))
-    }
-
-    func testHoverIsClearedWhenItsWindowIsNoLongerDrawn() {
-        XCTAssertNil(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("b", visible: false), w("c")]))
-    }
-
-    func testHoverIsUnchangedWhenNothingMoved() {
-        XCTAssertEqual(SelectionResolver.reanchorHover(target: "b", in: [w("a"), w("b"), w("c")]), 1)
     }
 }

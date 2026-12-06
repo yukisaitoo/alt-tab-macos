@@ -28,17 +28,15 @@ enum LogLevel: Int, Comparable {
     }
 }
 
+/// There is exactly ONE log channel, deliberately. A second stream bypassing `minLevel` splits a bug report in
+/// half — a reporter on `--logs=debug` gets everything except what the second channel took — and `open --args`
+/// drops arguments when AltTab is already running, so "relaunch with the extra flag" produces a capture that
+/// merely looks complete. Gate a noisy line instead of forking the stream.
 class Logger {
     private static let flag = "--logs="
     static var minLevel: LogLevel = .error
     /// Is `.debug` being emitted? Callers use this to skip building an expensive line (the per-show tile
     /// dump walks every window).
-    ///
-    /// There is exactly ONE log channel, deliberately. A second stream bypassing `minLevel` splits a bug
-    /// report in half — a reporter on `--logs=debug` gets everything except what the second channel took —
-    /// and `open --args` drops arguments when AltTab is already running, so "relaunch with the extra flag"
-    /// produces a capture that merely looks complete (#5785). Gate a noisy line instead of forking the
-    /// stream.
     static var debugEnabled: Bool { minLevel <= .debug }
     private static var tap: ((LogLevel, String) -> Void)?
     private static let ansiReset = "\u{001B}[0m"

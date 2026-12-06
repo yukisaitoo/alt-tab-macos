@@ -7,7 +7,7 @@ class TilesView {
     static var rows = [[TileView]]()
     static var recycledViews = [TileView]()
     static var thumbnailsWidth = CGFloat(0.0)
-    static var layoutCache = LayoutCache()
+    static var labelHeight = CGFloat(0)
     static var thumbnailUnderLayer = TileUnderLayer()
     static var thumbnailOverView = TileOverView()
     private static var initialized = false
@@ -15,10 +15,10 @@ class TilesView {
     static func initialize() {
         guard !initialized else { return }
         configureNoWindowLabel()
-        updateBackgroundView()
+        rebuildContentHierarchy()
         initialized = true
         growPoolToCoverWindows()
-        layoutCache.labelHeight = labelLineHeight()
+        labelHeight = labelLineHeight()
     }
 
     static func growPoolToCoverWindows() {
@@ -36,9 +36,9 @@ class TilesView {
     /// A title label is always drawn on one line, so its height is a property of the FONT and of nothing
     /// else. Measured off a tile's own label it would depend on that window's title: `NSCell.cellSize.height`
     /// grows by one line height per line break in the string, so one window titled with a multi-line string
-    /// makes every tile in the grid that much taller (#6010). `WindowTitle` keeps such a string out of the model; this keeps
-    /// the metric out of reach of whatever does get in.
-    private static let labelHeightProbe = TileTitleView(font: Appearance.font)
+    /// makes every tile in the grid that much taller. `WindowTitle` keeps such a string out of the model; this
+    /// keeps the metric out of reach of whatever does get in.
+    private static let labelHeightProbe = TileTitleView()
 
     static func labelLineHeight() -> CGFloat {
         labelHeightProbe.font = Appearance.font
@@ -46,7 +46,7 @@ class TilesView {
         return labelHeightProbe.cell!.cellSize.height
     }
 
-    static func updateBackgroundView() {
+    static func rebuildContentHierarchy() {
         updateEffectView()
         let host = contentView.hostView
         scrollView?.removeFromSuperview()
@@ -75,7 +75,7 @@ class TilesView {
         if old != TilesPanel.maxPossibleAppIconSize.width {
             Applications.updateAppIcons()
         }
-        updateBackgroundView()
+        rebuildContentHierarchy()
         TilesPanel.shared.contentView = contentView
         // Reuse the pooled tiles instead of reallocating them; see `TileView.reapplyAppearance`.
         for view in TilesView.recycledViews {
@@ -84,7 +84,7 @@ class TilesView {
         thumbnailUnderLayer = TileUnderLayer()
         thumbnailOverView = TileOverView()
         thumbnailOverView.scrollView = scrollView
-        layoutCache.labelHeight = labelLineHeight()
+        labelHeight = labelLineHeight()
     }
 
     static func highlight(_ indexInRecycledViews: Int) {
@@ -146,7 +146,7 @@ class TilesView {
         let widthMax = TilesPanel.maxThumbnailsWidth().rounded()
         if let (maxX, maxY) = layoutTileViews(widthMax) {
             layoutParentViews(maxX, widthMax, maxY)
-            centerRows(TilesView.thumbnailsWidth)
+            centerRows()
             highlightStartView()
             if let preservedScrollOrigin {
                 restoreScrollOrigin(preservedScrollOrigin)
@@ -203,7 +203,7 @@ class TilesView {
     }
 
     private static func layoutTileViews(_ widthMax: CGFloat) -> (CGFloat, CGFloat)? {
-        let height = TileView.height()
+        let height = TileView.maxThumbnailHeight()
         let filled = fillTiles(height)
         guard !filled.aborted else { return nil }
         let tiles = filled.tiles
@@ -264,10 +264,10 @@ class TilesView {
         }
     }
 
-    static func centerRows(_ width: CGFloat) {
+    private static func centerRows() {
         guard SwitcherSession.isActive else { return }
         let offsets = TileGridLayout.centeringOffsets(rowWidths: rows.map { $0.map { $0.frame.size.width } },
-            padding: Appearance.interCellPadding, within: width)
+            padding: Appearance.interCellPadding, within: thumbnailsWidth)
         let sign: CGFloat = App.shared.userInterfaceLayoutDirection == .leftToRight ? 1 : -1
         for (rowIndex, row) in rows.enumerated() {
             guard offsets[rowIndex] > 0 else { continue }
@@ -346,10 +346,6 @@ class TilesView {
             view.needsDisplay = false
             view.needsUpdateConstraints = false
         }
-    }
-
-    struct LayoutCache {
-        var labelHeight = CGFloat(0)
     }
 }
 

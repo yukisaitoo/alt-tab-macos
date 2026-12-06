@@ -1,20 +1,17 @@
 import Cocoa
 
 class SheetWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-
     static let width = CGFloat(500)
-    private let separator = NSBox()
-    private var doneButton: NSButton!
 
     convenience init() {
         self.init(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        makeDoneButton()
         setupView()
     }
 
     private func setupView() {
         let contentView = makeContentView()
+        let separator = NSBox()
+        let doneButton = makeDoneButton()
         let view = NSStackView()
         view.orientation = .vertical
         view.alignment = .centerX
@@ -40,12 +37,13 @@ class SheetWindow: NSWindow {
     }
 
     /// The Return key makes it the default button, which macOS draws prominent on its own.
-    private func makeDoneButton() {
-        doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(cancel))
+    private func makeDoneButton() -> NSButton {
+        let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(cancel))
         doneButton.keyEquivalent = "\r"
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
         doneButton.setContentHuggingPriority(.required, for: .horizontal)
+        return doneButton
     }
 
     // allow to close with the escape key

@@ -35,7 +35,7 @@ shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs run
   step plus a tick — always above zero, since zero means "never focused".
 - The shell actions the reducer does not own are steps of their own: `.track` (the shell appending a
   discovered window, which precedes its `.discoveryLanded`), `.setAppActive`, `.setFrontmost`,
-  `.setMinimized`, `.setSpaces` (topology), `.thumbnailCaptured` (the shell now has pixels), and `.sortByMru`
+  `.setSpaces` (topology), `.thumbnailCaptured` (the shell now has pixels), and `.sortByMru`
   (`Windows.sort()` before a show — not cosmetic, several reducer rules are first-wins over list order).
 - Timer effects land in `pendingTimers` and fire only when a test feeds the matching check input
   (`holdReleaseCheck` / `dragOutCheck` / `standaloneTabCheck`), so a test picks every ordering — races are
@@ -44,8 +44,8 @@ shell around it — see `TrackedWindowStateBridge`), so a sequence of inputs run
   nothing they read.
 - Read back `state`, `violations` (empty = clean), `trace` (every log fact, tagged with its step),
   `refreshes` (every `.refreshUi`, the only way to repaint an OPEN switcher) and `deferredCaptures`.
-- `widsInSpaceTransition` exempts windows the OS is moving between Spaces from the visibility invariants; the
-  simulator keeps it in step with its model.
+- `widsInSpaceTransition` exempts windows the OS is moving between Spaces from invariant 3 (the focused window
+  is never hidden); the simulator keeps it in step with its model.
 
 Verify TEETH: reverting the fix a test pins must make it fail.
 
@@ -97,8 +97,8 @@ is decoration. Add one when adding an invariant.
    order is not evidence.
 7. **Reconcile is at a fixed point** — running `reconcile` once more on a copy changes nothing (compared by a
    group-id-independent fingerprint). A reducer that re-forms a group with a fresh id every pass is valid
-   frame by frame and still churns the open switcher forever. Not checked after a bare shell step (`.track`,
-   `.setMinimized`, `.sortByMru`), whose reconcile is legitimately pending. A Space JOIN may be the first half
+   frame by frame and still churns the open switcher forever. Not checked after a bare shell step (any step
+   other than `.input`), whose reconcile is legitimately pending. A Space JOIN may be the first half
    of a swap whose leave lands a millisecond later, so its check is owed instead: a driver that knows no leave
    follows runs it with `checkConvergenceOwedByJoin` (`TestScenarioSimulator` does, at the end of every unit,
    since a unit never ends mid-handover).

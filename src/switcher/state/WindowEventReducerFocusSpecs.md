@@ -12,7 +12,9 @@ refused as a statement about the user.
 
 Specs + Tests without a same-named kernel (like `WindowEventReducerPhantom`): the subject is a set of reducer
 decisions, not a pure function of its own. Sequence-shaped scenarios are driven through `TestReducerRunner`;
-rule-level ones drive `WindowEventReducer.reduce` directly.
+rule-level ones drive `WindowEventReducer.reduce` directly, except windowless continuity, whose kernel is
+`TrackedWindowState.inheritWindowlessFocus` (called by the shell, not the reducer) and is tested on the state
+directly.
 
 ## Why the physical events do not move the order
 
@@ -30,8 +32,9 @@ app had already said. There is one engine, no mode and no runtime switch: an 808
 exactly as they found them, with one exception. An 815 on a wid we do not track yet, while its app is frontmost,
 is remembered as a circumstantial promotion, and once discovery confirms the window is that app's it is placed
 at its order-in time, never ahead of later attention (a discovery-gap repair: a window re-shown under the same
-wid, #5785; see "A promotion held over the discovery gap"). A wake or Mission Control re-showing every window at once (#5936) and an app
-raising all of its windows (#5974) are bursts of those events, so they need no rule of their own.
+wid, #5785; see "A promotion held over the discovery gap"). A wake or Mission Control re-showing every window
+at once (#5936) and an app raising all of its windows (#5974) are bursts of those events, so they need no rule
+of their own.
 
 A committed attention decision moves the order and asks for immediate selection reconciliation and painting:
 a modifier release can arrive before a trailing repaint, and must not commit the stale default selection. A
@@ -100,8 +103,8 @@ its old stamp.
   established group, so the window that went fullscreen would stay hidden.
 - The second form that evidence takes, for when no group exists yet: a cmd+T burst mints a wid per tab and
   hands the membership down `pendingGroupInheritance`, so a chain member adopted mid-burst has both wids in
-  one chain. Without it the adopted wid stands as a second tile until the burst's last mint is discovered. A chain naming only the held window is what the fullscreen transition arms, so it
-  links nothing.
+  one chain. Without it the adopted wid stands as a second tile until the burst's last mint is discovered. A
+  chain naming only the held window is what the fullscreen transition arms, so it links nothing.
 
 ## App Exposé — the re-show around a pick
 

@@ -24,7 +24,7 @@ import Cocoa
 /// | `CGEventTapCreateForPid` | yes, but one tap per app |
 ///
 /// **Listen-only, and masked to type 13 alone.** It is not in the HID stream and it absorbs nothing, so it
-/// cannot gate the cursor the way #5911's active tap did. It reads three integer fields and forwards them;
+/// cannot gate or delay input. It reads three integer fields and forwards them;
 /// keyboard events carry `field 51 = 0` and were verified to expose no key content through this accessor.
 ///
 /// **A stalled app delays this tap only when it is mid-activation.** Eight trials, one variable at a time:
@@ -42,7 +42,7 @@ import Cocoa
 /// WindowServer has already raised that window and made its process frontmost, which is what the user just
 /// asked for. Correction, when the app disagrees, is one transaction being corrected rather than two.
 ///
-/// Results reach the model through `AttentionDriver`: a click names both the app and the window at once.
+/// Results reach the model through `AttentionEngine.directedAttention`.
 class WindowAttentionEvents {
     /// CGS field ids. Not in `CGEventTypes.h`, but `CGEventGetIntegerValueField` is public API and these are
     /// the ids its private cousin `SLEventGetEventRecord` reads the same values from — cross-checked field by
@@ -54,9 +54,9 @@ class WindowAttentionEvents {
         static let recordLength = CGEventField(rawValue: 50)!
         static let subtype = CGEventField(rawValue: 83)!
     }
-    /// AppKit-defined events. `NSEvent.EventType.appKitDefined` is 13; the mask is that bit alone.
-    private static let appKitDefinedType = 13
-    /// the record length every measured type-13 event carried, used as the layout probe
+    /// The mask is this bit alone. `CGEventType` has no case for AppKit-defined events.
+    private static let appKitDefinedType = Int(NSEvent.EventType.appKitDefined.rawValue)
+    /// the record length every measured AppKit-defined event carried, used as the layout probe
     private static let expectedRecordLength = 248
 
     private static var eventTap: CFMachPort?
@@ -111,7 +111,8 @@ class WindowAttentionEvents {
     }
 
     private static func deliver(_ kind: AttentionSubtype, pid: pid_t, wid: CGWindowID) {
-        guard !isOurOwnPanel(pid) else { return }
+        // AltTab's own panels take no attention: the switcher appearing is not the user going somewhere.
+        guard pid != AXUIElement.currentProcessPid else { return }
         switch kind {
         case .clickActivate, .clickReactivate, .commandBacktick:
             AttentionEngine.directedAttention(pid: pid, wid: wid)
@@ -121,11 +122,6 @@ class WindowAttentionEvents {
             // false, and a hung app can leave a Space with no key window at all while its resign still fired.
             break
         }
-    }
-
-    /// AltTab's own panels take no attention: the switcher appearing is not the user going somewhere.
-    private static func isOurOwnPanel(_ pid: pid_t) -> Bool {
-        pid == AXUIElement.currentProcessPid
     }
 }
 

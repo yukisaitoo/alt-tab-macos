@@ -26,13 +26,13 @@ enum AppWindowsPanelLayout {
     /// A narrow window's tile hugs its thumbnail, but always fits the title row's buttons and app icon; the title
     /// truncates.
     static let minTileWidth = NativeLook.windowButtonsWidth + NativeLook.windowButtonsGap + iconSize + iconTitleSpacing
-    /// A tile, top to bottom: one row with the window buttons, the app icon and the title, then the thumbnail — as in
-    /// the switcher.
     static let titleHeight = CGFloat(18)
     static let iconSize = CGFloat(16)
     static let iconTitleSpacing = CGFloat(6)
     static let rowSpacing = CGFloat(4)
     static let tileInset = CGFloat(6)
+    /// A tile, top to bottom: one row with the window buttons, the app icon and the title, then the thumbnail — as in
+    /// the switcher.
     static let tileHeight = tileInset + titleHeight + rowSpacing + thumbnailBox.height + tileInset
     static let gridPadding = CGFloat(8)
     /// Concentric corners: thumbnail, then the tile around it, then the panel around the tiles.

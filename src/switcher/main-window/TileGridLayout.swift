@@ -35,8 +35,7 @@ enum TileGridLayout {
         var maxX = CGFloat(0)
         var maxY = currentY + input.tileHeight + input.padding
         var origins = [CGPoint]()
-        var rows = [[Int]]()
-        rows.append([Int]())
+        var rows: [[Int]] = [[]]
         for (index, width) in input.widths.enumerated() {
             let nextX = projectedX(currentX, width, input).rounded(.down)
             if needsNewRow(nextX, input) {

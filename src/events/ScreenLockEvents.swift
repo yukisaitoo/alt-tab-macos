@@ -23,7 +23,7 @@ class ScreenLockEvents {
     ///
     /// Unlock stays trusted, which has a cost: a fake one posted while the screen is locked clears
     /// `isScreenLocked` until the next lock, so liveness probes, surface acquisitions and captures run against
-    /// the locked screen again (#6021, #6031). Confirming it the same way would instead risk keeping the flag,
+    /// the locked screen again. Confirming it the same way would instead risk keeping the flag,
     /// and all of that work, off after a REAL unlock if the session flag lags there too, which is unmeasured.
     @objc private static func handleLocked() {
         Logger.info { "" }
@@ -38,10 +38,10 @@ class ScreenLockEvents {
         isScreenLocked = false
         AxObserverRegistry.shared.recoverAll(.unlock)
         // Whatever the OS reported while the screen was dark was measured on apps publishing zero windows;
-        // re-enumerate now that they answer again, instead of waiting for the next summon's throttled pass
-        // (#6021). Cheap: the same four passes a show already runs, behind the same throttle.
+        // re-enumerate now that they answer again, instead of waiting for the next summon's throttled pass.
+        // Cheap: the same four passes a show already runs, behind the same throttle.
         Applications.manuallyRefreshAllWindows()
-        // a locked/idle screen can let macOS disable our event taps (kCGEventTapDisabledByTimeout); re-enable on unlock (#5723)
+        // re-enable taps macOS disabled while locked
         SleepWakeEvents.reEnableAllTaps()
     }
 }

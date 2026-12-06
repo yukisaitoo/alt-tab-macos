@@ -54,7 +54,6 @@ final class CustomRecorderControlTests: XCTestCase {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
         ControlsTab.shortcuts["closeWindowShortcut"] = nil
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
-        ControlsTab.shortcuts = ControlsTab.defaultShortcuts
     }
 
     func testIsShortcutAcceptable_modifiersOnlyButContainsKeycode() {
@@ -74,7 +73,6 @@ final class CustomRecorderControlTests: XCTestCase {
     func testIsShortcutAcceptable_pressConflictsWithLocalShortcutsUnderItsOwnHold() {
         // the press is gone from the registry, the hold remains
         ControlsTab.shortcuts["nextWindowShortcut"] = nil
-        defer { ControlsTab.shortcuts = ControlsTab.defaultShortcuts }
         // ⌥ hold
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "→"))
@@ -100,7 +98,7 @@ final class CustomRecorderControlTests: XCTestCase {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
     }
 
-    // #5585: a ⌘ hold is accepted on macOS 26+ although ⌘+cancelShortcut(=⎋) is Game Overlay's: the
+    // A ⌘ hold is accepted on macOS 26+ although ⌘+cancelShortcut(=⎋) is Game Overlay's: the
     // cghid event tap in KeyboardEvents absorbs Esc at HID level, before Game Overlay's hook.
     func testIsShortcutAcceptable_cmdHoldShortcutIsAcceptedDespiteGameOverlay() {
         XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘")!), .accepted)

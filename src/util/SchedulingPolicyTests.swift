@@ -29,7 +29,7 @@ final class SchedulingPolicyTests: XCTestCase {
 
     // MARK: - A1. ThrottleSlot
 
-    /// #6047: a page load retitles a Chrome window several times within 200ms, and the switcher must end on
+    /// A page load retitles a Chrome window several times within 200ms, and the switcher must end on
     /// the last title, not the second one
     func testThrottleSlotTailRunsTheLatestWorkOfABurst() {
         var slot = ThrottleSlot<String>()
@@ -142,16 +142,6 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertEqual(RetryPolicy.backoffDelayNs(retryCount: -1), 200_000_000)    // floor to first step
     }
 
-    func testRetryGivesUpAtThreshold() {
-        XCTAssertTrue(RetryPolicy.shouldGiveUp(elapsedSinceStartNs: 60_000_000_000))
-        XCTAssertTrue(RetryPolicy.shouldGiveUp(elapsedSinceStartNs: 120_000_000_000))
-    }
-
-    func testRetryDoesNotGiveUpEarly() {
-        XCTAssertFalse(RetryPolicy.shouldGiveUp(elapsedSinceStartNs: 0))
-        XCTAssertFalse(RetryPolicy.shouldGiveUp(elapsedSinceStartNs: 59_999_999_999))
-    }
-
     func testOnlyATimeoutMarksTheAppUnresponsive() {
         XCTAssertTrue(RetryPolicy.marksUnresponsive(AxError.appUnresponsive))
         XCTAssertFalse(RetryPolicy.marksUnresponsive(AxError.retryLater), "a screen lock quarantined a healthy app")
@@ -176,8 +166,13 @@ final class SchedulingPolicyTests: XCTestCase {
     }
 
     func testAFailedCallGivesUpOnceTheBudgetIsSpent() {
-        XCTAssertEqual(RetryPolicy.step(after: AxError.retryLater, elapsedNs: RetryPolicy.giveUpAfterNs,
-                                        retryCount: 9, hasPending: false), .giveUp)
+        let step = { (elapsedNs: UInt64) in
+            RetryPolicy.step(after: AxError.retryLater, elapsedNs: elapsedNs, retryCount: 9, hasPending: false)
+        }
+        XCTAssertEqual(step(0), .retry(delayNs: 5_000_000_000))
+        XCTAssertEqual(step(59_999_999_999), .retry(delayNs: 5_000_000_000))
+        XCTAssertEqual(step(60_000_000_000), .giveUp)
+        XCTAssertEqual(step(120_000_000_000), .giveUp)
     }
 
     // MARK: - D. InFlightCap
@@ -453,7 +448,12 @@ final class SchedulingPolicyTests: XCTestCase {
 
     /// giving up is the same moment the sweep stops paying (`shouldAttempt` derives from `hasGivenUp`)
     func testGivingUpIsExactlyWhereTheSweepStops() {
-        XCTAssertTrue(SurfaceAcquisitionPolicy.hasGivenUp(attempts: SurfaceAcquisitionPolicy.maxAttemptsPerSituation))
+        let cap = SurfaceAcquisitionPolicy.maxAttemptsPerSituation
+        for spent in [cap - 1, cap] {
+            XCTAssertEqual(SurfaceAcquisitionPolicy.shouldAttempt(recordedSituation: 7, attempts: spent, situation: 7),
+                           !SurfaceAcquisitionPolicy.hasGivenUp(attempts: spent))
+        }
+        XCTAssertTrue(SurfaceAcquisitionPolicy.hasGivenUp(attempts: cap))
     }
 
     /// a new window set restarts the budget, so the app is not permanently condemned by one bad arrangement:
@@ -552,6 +552,8 @@ final class SchedulingPolicyTests: XCTestCase {
         XCTAssertTrue(AxTraversalPolicy.mayStartIpc(elapsedMs: AxTraversalPolicy.budgetMs - 0.001))
         XCTAssertFalse(AxTraversalPolicy.mayStartIpc(elapsedMs: AxTraversalPolicy.budgetMs))
     }
+
+    // MARK: - I. CaptureOrder
 
     func testCaptureOrderPutsPrioritizedFirstAndKeepsTheGivenOrder() {
         XCTAssertEqual(CaptureOrder.prioritizedFirst([5, 1, 4, 2, 3]) { [4, 1, 3].contains($0) }, [1, 4, 3, 5, 2])

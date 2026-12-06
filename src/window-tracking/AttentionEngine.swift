@@ -3,11 +3,14 @@ import Cocoa
 /// **The live shell around `AttentionModel`: the one place the running app decides which window the user is
 /// looking at.** Main-thread only, like the model it feeds.
 ///
-/// Three channels reach it, and they are the only three:
+/// Three channels carry attention evidence (inputs that can put a window in front), and they are the only three:
 /// - **the reducer's input stream** (`dispatched`), for an app activation and the `kAXFocusedWindow` reads
 ///   (the per-app seed, the bounded read on activation, and the read after AltTab's own switch);
 /// - **the app's own accessibility observer** (`axSemanticFocus`), settled per process;
 /// - **the click channel** (`directedAttention`), the type-13 tap in `WindowAttentionEvents`.
+///
+/// The reducer's input stream also carries window destroy and confirmed-dead invalidations, and
+/// `processStarted`/`processExited` change which facts stay alive; none of these fronts a window.
 ///
 /// A decision that arrives outside the reducer's input stream is committed back into the model here, as
 /// `.attentionCommitted`. This owns real-window attention; windowless entries follow confirmed process
@@ -34,9 +37,6 @@ class AttentionEngine {
     /// apply inside the same dispatch (`TrackedWindowStateBridge.dispatch`).
     @discardableResult
     static func dispatched(_ input: ReducerInput) -> DispatchOutcome {
-        // Our own commit coming back through the bridge. Deciding on it again would decide against our own
-        // output.
-        if case .attentionCommitted = input { return DispatchOutcome() }
         if case let .axFocusedWindowRead(pid, wid, viaActivationRead) = input,
            Windows.byWindowId[WindowSurfaceInventory.representativeWid(wid)] == nil {
             withRepresentedWindow(wid, pid: pid, success: { TrackedWindowStateBridge.dispatch(input) }) {
@@ -92,7 +92,7 @@ class AttentionEngine {
     /// A click is NOT settled: it names its target exactly, and it is the user's own action. Cmd+` reaches
     /// attention only through this accessibility channel and is settled with everything else the app says.
     static func axSemanticFocus(pid: pid_t, wid: CGWindowID) {
-        guard let offer = driver.offerSemantic(pid: pid, wid: wid, context: context()) else { return }
+        let offer = driver.offerSemantic(pid: pid, wid: wid, context: context())
         DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay()) {
             guard driver.takeSettled(offer) else { return }
             applySemanticFocus(offer)
@@ -143,8 +143,6 @@ class AttentionEngine {
         commit(target, observed: outcome.observedWid)
     }
 
-    /// Attention can beat discovery by several milliseconds. Hold the decision until the WindowServer row has
-    /// a model object, or the reducer would correctly reject an unknown wid and no later event would replay it.
     private struct RepresentationWaiter {
         let process: ProcessGeneration
         let success: () -> Void
@@ -153,6 +151,8 @@ class AttentionEngine {
 
     private static var representationWaiters = [CGWindowID: [RepresentationWaiter]]()
 
+    /// Attention can beat discovery by several milliseconds. Hold the decision until the WindowServer row has
+    /// a model object, or the reducer would correctly reject an unknown wid and no later event would replay it.
     private static func withRepresentedWindow(_ wid: CGWindowID, pid: pid_t,
                                               success: @escaping () -> Void,
                                               failure: @escaping () -> Void = {}) {

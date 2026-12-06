@@ -55,8 +55,8 @@ class AXCallScheduler {
         // The bursty periodic inventory: below the event-read lane on purpose, which is what actually keeps
         // it from starving a summon's reads.
         axQueryScanQueue = LabeledOperationQueue("axQueryScan", .userInitiated, 6)
-        // `.utility` because every call on it is a retry on a 200ms-5s backoff, nearly always against an app
-        // that has already blown the 1s messaging timeout: nobody is waiting on any one of them, and donating
+        // `.utility` because what runs here is backoff retries plus every call to an app currently quarantined
+        // for blowing the 1s messaging timeout: nobody is waiting on any one of them, and donating
         // user-interactive to a wedged app only asks it to beach-ball at high priority.
         axQueryRetryQueue = LabeledOperationQueue("axQueryRetry", .utility, 6)
     }
@@ -77,12 +77,6 @@ class AXCallScheduler {
         let start = book.request(key, call, pid: pid, quarantined: quarantined)
         lock.unlock()
         if let start { submitToQueue(start) }
-    }
-
-    func removeEntry(key: String) {
-        lock.lock()
-        book.remove(key: key)
-        lock.unlock()
     }
 
     func removeEntries(withPrefix prefix: String) {

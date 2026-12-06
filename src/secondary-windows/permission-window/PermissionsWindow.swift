@@ -4,8 +4,9 @@ import Cocoa
 /// `PermissionFlow`); its bottom bar's button grants the next permission. Reopened later (from Settings or the
 /// menubar callout) with nothing left to resolve, grant becomes close.
 ///
-/// There is deliberately no close box: closing quits AltTab, and users take a close box for "I'll deal
-/// with this later". Losing the titlebar means losing the drag handle too, hence `isMovableByWindowBackground`.
+/// There is deliberately no close box: closing quits AltTab until startup (see `windowShouldClose`), and users take a
+/// close box for "I'll deal with this later". Losing the titlebar means losing the drag handle too, hence
+/// `isMovableByWindowBackground`.
 class PermissionsWindow: NSWindow {
     static let contentWidth = CGFloat(440)
     static let contentInset = CGFloat(22)
@@ -141,7 +142,7 @@ class PermissionsWindow: NSWindow {
         return PermissionsBottomBar(views: [spacer, waiveView, primaryButton])
     }
 
-    /// "Continue without thumbnails", with what it costs written underneath. Deliberately not a
+    /// "Continue without thumbnails", with what it costs written underneath. Styled as a link, not a bordered
     /// button: it is the weaker of the two paths and shouldn't look like the way forward.
     private func makeWaiveView() -> NSView {
         let link = Button(NSLocalizedString("Continue without thumbnails", comment: "Permissions window")) { _ in
@@ -174,14 +175,14 @@ class PermissionsWindow: NSWindow {
     private func performPrimaryAction() {
         let (accessibility, screenRecording) = Self.statuses()
         switch PermissionFlow.primaryAction(accessibility: accessibility, screenRecording: screenRecording) {
-            case .grant: grantLiveStep()
+            case .grant:
+                guard let step = PermissionFlow.liveStep(accessibility: accessibility, screenRecording: screenRecording) else { return }
+                grantLiveStep(step)
             case .close: close()
         }
     }
 
-    private func grantLiveStep() {
-        let (accessibility, screenRecording) = Self.statuses()
-        guard let step = PermissionFlow.liveStep(accessibility: accessibility, screenRecording: screenRecording) else { return }
+    private func grantLiveStep(_ step: PermissionFlow.Step) {
         Logger.debug { "\(step)" }
         switch step {
             case .accessibility: AccessibilityPermission.request()
@@ -241,7 +242,7 @@ private class PermissionsBottomBar: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.alignment = .centerY
         stack.spacing = 16
-        // the stack's spacing after the spacer made the bar wider than the window
+        // no gap after the spacer, or the bar exceeds the window width
         stack.setCustomSpacing(0, after: views[0])
         addSubview(stack)
         NSLayoutConstraint.activate([

@@ -17,8 +17,6 @@ All share a **bundle-id gate**: an exception applies to an app iff it *covers* t
 
 - **Hide rules**: `.none` never hides; `.always` always hides; `.whenNoOpenWindow` hides only the
   windowless placeholder row.
-- **Retired hide value**: the old window-title rule's saved value `"3"` reads as `.none`, and the entry
-  keeps its other rules. Any other unknown hide value makes the entry unreadable, so it is skipped.
 - **Active-app override**: when `activeAppOverride` is set (filter is "Active app" and this is the active
   app), no hide rule applies: the shortcut intent beats the Exceptions list.
 - **Ignore rules**: `.always` disables shortcuts whenever the app is frontmost; `.whenFullscreen` only
@@ -36,8 +34,8 @@ All share a **bundle-id gate**: an exception applies to an app iff it *covers* t
   current-Space cache. It also counts a fullscreen window of the app that its display is showing, on the
   display of the named window: a shown native fullscreen window has that display to itself. The fact can be
   stale: after a swipe back to Remote Desktop's fullscreen session it can still name the windowed Connection
-  Center, because the app was already frontmost (no activation) and the session window may give no AX answer
-  (#5842). The display is the one whose Spaces include the window's observed Space, not
+  Center, because the app was already frontmost (no activation) and the session window may give no AX answer.
+  The display is the one whose Spaces include the window's observed Space, not
   `Spaces.currentSpaceId`, which follows the main screen and can lag a click across displays. So a fullscreen
   window shown on another display does not count, and neither does one whose Space membership was never
   observed (`Window.init` guesses the current Space). App-only, unknown, or an exact identity not yet

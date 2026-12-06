@@ -1,17 +1,13 @@
 import XCTest
 import Carbon.HIToolbox.Events
 
-/// Pins `NativeHotkeyResolver.resolve` against the configurations that historically tripped
-/// issue #5653 (intermittent native ⌘⇥ override on launch).
-///
-/// Groups: A repro case (⌘⇥ + ⌘⇧⇥ with hold ⌘⇧) · B single ⌘⇥ pairing ·
-/// C ⌘\` only (nothing to disable) · D ⌥⇥ config, and the hold's part in ⌘⇧⇥ · E empty.
+/// Pins `NativeHotkeyResolver.resolve` (see `NativeHotkeyResolverSpecs.md`).
 final class NativeHotkeyResolverTests: XCTestCase {
     private func snap(_ mods: Int, _ key: Int) -> ShortcutSnapshot {
         ShortcutSnapshot(modifiers: UInt32(mods), keyCode: UInt32(key))
     }
 
-    // MARK: - A. Issue #5653 — ⌘⇥ + ⌘⇧⇥ with hold ⌘⇧
+    // MARK: - A. ⌘⇥ + ⌘⇧⇥ with hold ⌘⇧
 
     /// With both ⌘⇥ and ⌘⇧⇥ bound (and a ⌘⇧ hold), both native
     /// switchers must be disabled — even though the ⌘⇥ snapshot matches *two* native predicates
@@ -48,8 +44,7 @@ final class NativeHotkeyResolverTests: XCTestCase {
 
     // MARK: - C. ⌘` alone — disables nothing
 
-    /// Binding ⌘\` disables no native hotkey: the OS's ⌘` is handled by AppKit inside the front app, which
-    /// AltTab's Carbon hotkey already pre-empts, and neither switcher hotkey overlaps it.
+    /// Binding ⌘\` disables no native hotkey (see `CGSSymbolicHotKey`).
     func testCommandKeyAboveTabAloneDisablesNothing() {
         let result = NativeHotkeyResolver.resolve(
             shortcuts: [snap(cmdKey, kVK_ANSI_Grave)],

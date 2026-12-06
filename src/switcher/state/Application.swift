@@ -3,7 +3,7 @@ import ApplicationServices.HIServices.AXUIElement
 
 @dynamicMemberLookup
 class Application: NSObject {
-    var kvObservers: [NSKeyValueObservation]?
+    private var kvObservers: [NSKeyValueObservation]?
     /// Canonical data record this application exposes to the switcher's logic kernels; the subscript below
     /// forwards its fields.
     var state: ApplicationState
@@ -42,13 +42,10 @@ class Application: NSObject {
         return 24
     }()
 
-    /// Converting NSImage to CGImage may seem simple, but it's actually very tricky. Lots of time has been put to make it work robustly
-    /// The RunningApplication.icon can have store bitmaps or vectors. We have to rasterize into pixels. This is not easy as there are many APIs:
-    ///   * icon.cgImage(forProposedRect:) > context.draw -> only API which works
-    ///   * icon.cgImage(forProposedRect:) > cgImage.draw -> returns nil for some users (could never reproduce it locally)
-    ///   * icon.draw() -> returns nil for some users (could never reproduce it locally)
-    ///   * icon.bestRepresentation() > bestRep.draw(in:) -> returns nil for some users (could never reproduce it locally)
-    /// MacOS Big Sur also introduced a constant padding around app icons. It was later increased with Tahoe. We have to crop it
+    /// `NSRunningApplication.icon` can hold bitmaps or vectors, so it has to be rasterized into pixels. Only
+    /// `icon.cgImage(forProposedRect:)` followed by `context.draw` works for every user; `cgImage.draw`,
+    /// `icon.draw()` and `icon.bestRepresentation()` > `bestRep.draw(in:)` return nil for some users. Since Big Sur,
+    /// macOS pads app icons with a constant margin (larger since Tahoe, see `appIconPadding`); this crops it.
     static func appIconWithoutPadding(_ icon: NSImage?) -> CGImage? {
         guard let icon else { return nil }
         let finalWidth = max(TilesPanel.maxPossibleAppIconSize.width, TilesPanel.maxPossibleAppIconSize.height)
@@ -60,7 +57,6 @@ class Application: NSObject {
         var proposedRect = CGRect(origin: .zero, size: NSSize(width: sourceWidth, height: sourceWidth))
         let hints: [NSImageRep.HintKey: NSNumber] = [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]
         guard let cgImage = icon.cgImage(forProposedRect: &proposedRect, context: nil, hints: hints) else { return nil }
-        // we have to crop this image; let's scale our intended padding, given the image size we got
         let paddingScaled = padding * (CGFloat(cgImage.width) / sourceWidth)
         guard let image = cgImage.cropping(to: CGRect(x: paddingScaled, y: paddingScaled, width: CGFloat(cgImage.width) - paddingScaled * 2, height: CGFloat(cgImage.height) - paddingScaled * 2).integral),
               let context = CGContext(data: nil, width: Int(finalWidth), height: Int(finalWidth), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue).union(.byteOrder32Little).rawValue) else { return nil }
@@ -107,10 +103,10 @@ class Application: NSObject {
         ].compactMap { $0 }
     }
 
-    /// Observing an `NSRunningApplication` property makes AppKit subscribe to a LaunchServices notification
-    /// callback, and when that subscription fails AppKit raises NSInternalInconsistencyException
-    /// ("Failed to register for runningApplicationNotificationCallback") instead of returning, which
-    /// terminated AltTab from `init`. Losing an observer only costs the mirror's freshness: the value
+    /// Observing an `NSRunningApplication` property makes AppKit subscribe to a LaunchServices notification callback,
+    /// and when that subscription fails AppKit raises NSInternalInconsistencyException ("Failed to register for
+    /// runningApplicationNotificationCallback") instead of returning, which would terminate AltTab from `init`, so
+    /// registration runs inside an ObjC try/catch. Losing an observer only costs the mirror's freshness: the value
     /// seeded above stands, and `RunningApplicationsEvents` still sees launches and quits.
     private func observeMirror<Value>(_ keyPath: KeyPath<NSRunningApplication, Value>,
                                       _ handler: @escaping (NSRunningApplication, NSKeyValueObservedChange<Value>) -> Void) -> NSKeyValueObservation? {
@@ -126,9 +122,7 @@ class Application: NSObject {
 
     deinit {
         Logger.debug { self.debugId }
-        // Safety net for any path that drops an Application without going through
-        // `Applications.removeRunningApplications`. Checked against the generation this object registered,
-        // so a late deinit cannot tear down a replacement process that reused the pid.
+        // Safety net for paths that skip `Applications.removeRunningApplications`.
         AxObserverRegistry.shared.processExited(state.pid, generation: trackingGeneration)
         // Removing the observation raises the same AppKit exception as registering it (see `observeMirror`),
         // here when the notification XPC service has gone away: the observed app terminated, or we are
@@ -177,8 +171,8 @@ class Application: NSObject {
         state.inheritWindowlessFocus(window.id, replacing: removed)
         TrackedWindowStateBridge.apply(state)
         focusedWindow = nil
-        // The add/remove pair is logged because the placeholder's LIFECYCLE was the #5849 bug: it is added
-        // while an app's only window looks phantom, and a path that misses the removal shows the app twice.
+        // Logged because the placeholder is added while an app's only window looks phantom, and a missed
+        // removal shows the app twice.
         Logger.debug { "windowless + \(self.localizedName ?? "?") pid=\(self.pid) (no non-phantom window)" }
         App.refreshOpenUiAfterExternalEvent([])
         return window

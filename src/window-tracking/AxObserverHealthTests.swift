@@ -26,9 +26,19 @@ final class AxObserverHealthTests: XCTestCase {
     }
 
     private func begin(_ state: inout AxObserverHealthState, _ process: ProcessGeneration,
-                       _ capability: AxNotificationCapability = .focusedWindowChanged) -> UInt64 {
+                       _ capability: AxNotificationCapability = .focusedWindowChanged,
+                       file: StaticString = #filePath, line: UInt = #line) -> UInt64 {
+        guard let generation = tryBegin(&state, process, capability) else {
+            XCTFail("subscription of \(capability) did not start", file: file, line: line)
+            return 0
+        }
+        return generation
+    }
+
+    private func tryBegin(_ state: inout AxObserverHealthState, _ process: ProcessGeneration,
+                          _ capability: AxNotificationCapability) -> UInt64? {
         guard case let .subscriptionStarted(generation) = reduce(&state, .beginSubscription(process, capability))
-        else { return 0 }
+        else { return nil }
         return generation
     }
 
@@ -41,8 +51,8 @@ final class AxObserverHealthTests: XCTestCase {
     /// One attempt of `capability` refused with `cannotComplete` at `at`, then released at its deadline.
     private func refuse(_ state: inout AxObserverHealthState, _ capability: AxNotificationCapability,
                         at: UInt64) -> UInt64? {
-        let generation = begin(&state, process, capability)
-        guard case let .retryScheduled(retry) = complete(&state, process, generation, capability, .cannotComplete, at)
+        guard let generation = tryBegin(&state, process, capability),
+              case let .retryScheduled(retry) = complete(&state, process, generation, capability, .cannotComplete, at)
         else { return nil }
         _ = reduce(&state, .recover(process, at: retry))
         return retry.rawValue

@@ -1,9 +1,5 @@
 import Foundation
 
-/// Pure timing and budget decisions for throttling, repaint coalescing, AX retries and brute-force scans,
-/// unit-testable without real clocks or queues. The owners keep the actual clock reads + queue dispatch; they
-/// just branch on these.
-
 /// The coalescing decision for one `throttleOrProceed` call: leading-edge runs immediately; calls within
 /// the window collapse to a single trailing run.
 enum ThrottleDecision: Equatable {
@@ -25,7 +21,7 @@ enum ThrottleDecision: Equatable {
 /// **The tail runs the LATEST work offered, never the one that scheduled it.** Callers hand in closures that
 /// carry values (`Applications.applyObservedTitle` carries the title an app just announced), so a tail that
 /// kept the closure it was scheduled with would apply the second title of a burst and drop the last one,
-/// leaving a stale or empty title until something re-read it (#6047).
+/// leaving a stale or empty title until something re-read it.
 struct ThrottleSlot<Work> {
     /// Nil until the first run, so the FIRST call is a leading edge rather than one throttled against the
     /// instant the owner happened to be built. Owners are often statics, which Swift builds lazily, i.e. inside
@@ -79,7 +75,8 @@ struct ThrottleSlot<Work> {
     }
 }
 
-/// **When the open switcher repaints after an external event** (`App.switcherUiRepaintCoalescer`).
+/// **When an open window list repaints after an external event** (`RepaintCoalescer`: the switcher's
+/// `App.switcherUiRepaintCoalescer` and `AppWindowsPanel`). The numbers below were measured on the switcher.
 ///
 /// Trailing edge, not leading: a repaint is scheduled one frame out and everything arriving before it
 /// collapses into it. A leading edge paints on the FIRST event of a burst, which is the one moment the
@@ -132,8 +129,8 @@ enum AxError: Error {
 
 /// Backoff + give-up policy for retrying an AX call, and what an attempt's outcome does to its app.
 enum RetryPolicy {
-    static let backoffStepsNs: [UInt64] = [200_000_000, 1_000_000_000, 2_000_000_000, 5_000_000_000] // 200ms, 1s, 2s, 5s…
-    static let giveUpAfterNs: UInt64 = 60_000_000_000 // 60s
+    static let backoffStepsNs: [UInt64] = [200 * NSEC_PER_MSEC, NSEC_PER_SEC, 2 * NSEC_PER_SEC, 5 * NSEC_PER_SEC]
+    static let giveUpAfterNs: UInt64 = 60 * NSEC_PER_SEC
 
     enum Step: Equatable {
         /// done with this call; the key's pending request, if any, starts now
@@ -148,10 +145,6 @@ enum RetryPolicy {
         backoffStepsNs[min(max(0, retryCount), backoffStepsNs.count - 1)]
     }
 
-    static func shouldGiveUp(elapsedSinceStartNs: UInt64) -> Bool {
-        elapsedSinceStartNs >= giveUpAfterNs
-    }
-
     /// What follows one attempt: `failure` is what it threw, nil when it succeeded. `elapsedNs` runs from the
     /// call's first attempt.
     static func step(after failure: Error?, elapsedNs: UInt64, retryCount: Int, hasPending: Bool) -> Step {
@@ -159,7 +152,7 @@ enum RetryPolicy {
         if case AxError.noAnswer = failure { return .complete }
         // A newer request for the key replaces the call that failed and starts now, not after the backoff.
         if hasPending { return .complete }
-        if shouldGiveUp(elapsedSinceStartNs: elapsedNs) { return .giveUp }
+        if elapsedNs >= giveUpAfterNs { return .giveUp }
         return .retry(delayNs: backoffDelayNs(retryCount: retryCount))
     }
 
@@ -290,12 +283,6 @@ struct AxCallBook<Call> {
         return start(key, pending.call, pending.pid)
     }
 
-    /// Forgets the key even while its call runs, so a request made before that call returns starts beside it.
-    /// Accepted: the callers remove the keys of a window or process that ended, which are rarely asked again.
-    mutating func remove(key: String) {
-        entries[key] = nil
-    }
-
     mutating func remove(withPrefix prefix: String) {
         for key in entries.keys where key.hasPrefix(prefix) {
             entries[key] = nil
@@ -407,8 +394,7 @@ enum InactiveTabScanPolicy {
 /// A window set is not the only thing that can move, so the caller drops its records outright at the two
 /// other moments its verdicts stop meaning anything: the process starts answering accessibility after
 /// answering nothing (`Applications.forgetAcquisitionFailures`), and it never records one reached while the
-/// screen is locked, where every app publishes zero windows and the sweep would write off the whole machine
-/// (#6031).
+/// screen is locked, where every app publishes zero windows and the sweep would write off the whole machine.
 enum SurfaceAcquisitionPolicy {
     static let maxAttemptsPerSituation = 3
 

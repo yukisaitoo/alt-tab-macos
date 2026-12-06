@@ -23,7 +23,6 @@ final class AppearanceTests: XCTestCase {
             actual = AppearanceTestable.comfortableWidth(physicalHeight)
             XCTAssertEqual(actual, expectedVertical, accuracy: 0.01, model)
         }
-
     }
 
     /// Screens that don't report their physical dimensions (`physicalWidth == nil`) get the 0.9

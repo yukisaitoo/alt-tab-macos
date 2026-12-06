@@ -27,14 +27,13 @@ class TileTitleView: NSTextField {
         }
     }
 
-    convenience init(font: NSFont) {
+    convenience init() {
         self.init(frame: .zero)
-        stringValue = ""
         isEditable = false
         isSelectable = false
         isBezeled = false
         drawsBackground = false
-        self.font = font
+        font = Appearance.font
         textColor = Appearance.fontColor
         lineBreakMode = .byTruncatingTail
         allowsDefaultTighteningForTruncation = false
@@ -51,9 +50,5 @@ class TileTitleView: NSTextField {
     /// One line, always: `TilesView.labelLineHeight()` says why the label's own content must not decide.
     func fixHeight() {
         frame.size.height = TilesView.labelLineHeight()
-    }
-
-    func setWidth(_ width: CGFloat) {
-        assignIfDifferent(self, \.frame.size.width, width)
     }
 }

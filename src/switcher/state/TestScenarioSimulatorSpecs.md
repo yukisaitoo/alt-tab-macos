@@ -19,7 +19,7 @@ generated event interleavings, so a race can be reproduced without a live captur
   action can be replayed under different event ORDERINGS. Four OS-behaviour switches, each observed live:
   `duplicateTitles` (Finder names every window after its folder), `reusesTabWindows` (a switch reuses the
   tab's own window — the default — instead of minting a fresh wid with no create event),
-  `tabBarResizesWindow` and `composedWindowTitles` (both #5785; off by default because they change the
+  `tabBarResizesWindow` and `composedWindowTitles` (both off by default because they change the
   geometry and titles other scenarios assert on).
 - **`TestReducerRunner`** — feeds the steps to `WindowEventReducer` and checks its invariants after every step
   (`TestReducerRunnerSpecs.md`).
@@ -87,12 +87,12 @@ produced failures that looked exactly like app bugs:
 - **Fullscreen resizes only the ACTIVE tab** — background tabs stayed at 920x436 while the active was
   1440x900, and a tab backgrounded WHILE fullscreen freezes at 1440x900. A tab freezes at the frame it last
   had while active.
-- **Tab creation order** (#5785 logs, and a per-window probe on macOS 26): create → JOIN(new tab) →
+- **Tab creation order** (captured logs, and a per-window probe on macOS 26): create → JOIN(new tab) →
   816(old tab) → LEAVE(old tab). The join names the successor; the 816 is what separates a background tab
   from a real window whose Space we lost. The create→leave order is guaranteed (the new tab is what
   backgrounds the old).
 - **The tab bar grows the window** with the SECOND tab (Terminal 757x547 → active 757x583, background
-  757x543, via `SLSWindowQueryWindows`; the #5785 reporter's capture is 1017x610 against 1017x565), so the
+  757x543, via `SLSWindowQueryWindows`; a reporter's capture is 1017x610 against 1017x565), so the
   pair disagrees on size for as long as it lives. Not in fullscreen: a screen-sized window takes the room from
   its content.
 - **Terminal composes its window title** from more than the tab title (`"~/Documents — -zsh ▸ -zsh — 80×23"`
@@ -110,7 +110,7 @@ produced failures that looked exactly like app bugs:
 - **Reads are issued before they land.** A `show` snapshots tracked-ness (and the queried wid set) when it
   issues its reads, so the Space re-query never names a wid the same show is still discovering.
 - **No all-empty Space map**: unreachable live, since `syncSpacesState` backfills any tracked wid the
-  enumeration missed (#5791).
+  enumeration missed.
 - **Adoption is downstream of discovery.** `Applications.discoverInactiveTabs` is driven by `untrackedTitles`
   from `matchSiblings`, which needs the active tracked and its AXTabGroup read, so a pre-existing group
   converges over TWO shows.
@@ -158,6 +158,7 @@ AXTabGroup, the frames). Watching a window from birth is the one condition under
 detector cannot fail; events report CHANGES in Space occupancy and cannot be integrated without an initial
 condition. Cold-start scenarios assert `requireCompleteGroups`, since the tile count is blind there — all but
 the accepted gap under "Holes in coverage".
+
 `tabsFrozenAtWindowedFrame` chooses what a pre-existing fullscreen window's background tabs wear: the
 fullscreen frame if the user switched tabs since fullscreening, the windowed frame if not.
 

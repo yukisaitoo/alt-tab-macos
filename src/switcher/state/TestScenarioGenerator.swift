@@ -12,11 +12,12 @@ import Foundation
 struct TestScenarioGenerator {
     /// The knobs a scenario runs under. Generated alongside the actions, because OS behaviour is part of the
     /// input space: Finder's duplicate titles and its reuse-vs-mint switch decide which races are reachable.
-    struct Config: Equatable {
+    struct Config: CustomStringConvertible {
         var duplicateTitles: Bool
         var reusesTabWindows: Bool
         /// The tab bar grows the window, so a window's two tabs report different sizes. See
-        /// `TestInteractionModel.tabBarResizesWindow` — swept because #5785 is invisible without it.
+        /// `TestInteractionModel.tabBarResizesWindow` — swept because the races it exposes only show when the
+        /// two sizes differ.
         var tabBarResizesWindow: Bool
         /// Window titles composed from more than the tab title, so titles match NOTHING (not merely
         /// collide, which is `duplicateTitles`). See `TestInteractionModel.composedWindowTitles`.
@@ -27,8 +28,8 @@ struct TestScenarioGenerator {
         }
     }
 
-    /// Deterministic LCG (Knuth MMIX constants). `Foundation.random` is seedable only via global state, and a
-    /// generative test that can't be replayed exactly is worse than none.
+    /// Deterministic LCG (Knuth MMIX constants). The system generator can't be seeded and libc `random()` seeds
+    /// global state, and a generative test that can't be replayed exactly is worse than none.
     private struct Rng {
         private var state: UInt64
         init(seed: UInt64) { state = seed &* 6364136223846793005 &+ 1442695040888963407 }
@@ -197,17 +198,15 @@ struct TestScenarioGenerator {
     /// bug this generator has found lived in a race, not in an exotic action sequence.
     ///
     /// When a seed does land here and the cause is in `matchSiblings`, resist bolting on another guard: it is
-    /// pinned by several tests and deserves a considered change. In particular, widening the title path to the
-    /// full `settledOnAnotherWindowsSpace` rule the geometry path uses breaks
-    /// `testTitleReadThatChangesMembershipLeavesAFixedPoint`. The narrow version that did land is
-    /// `belongsToAWindowOnAnotherSpace`.
+    /// pinned by several tests and deserves a considered change. In particular, widening the title path's
+    /// `belongsToAWindowOnAnotherSpace` to the full `settledOnAnotherWindowsSpace` rule the geometry path uses
+    /// breaks `testTitleReadThatChangesMembershipLeavesAFixedPoint`.
     ///
     /// Current entry, untriaged; it fails under `.prompt`, so it is not a late-read race:
     /// - `94` — `[newWindow, openTab, switchTab, openTab, minimize, show]`: a 3-tab window shows TWO tiles.
     static let knownFailingSeeds: Set<UInt64> = [94]
 
     private struct SweptFailure {
-        let rank: Int                  // position in the swept seeds, so the report picks the same one every run
         let seed: UInt64
         let scenario: TestScenario
         let config: Config
@@ -219,20 +218,21 @@ struct TestScenarioGenerator {
     /// suite's slowest test, and on an M2 (4+4 cores) it dropped from 8.8s to 2.2s in Debug, taking the whole
     /// suite from 11.2s to 4.6s. Reporting stays deterministic because the LOWEST seed wins rather than
     /// whichever core lands first, and only that one is shrunk.
-    static func sweepFailure(seeds: Range<UInt64>, length: Int = 14) -> String? {
+    static func sweepFailure(seeds: Range<UInt64>) -> String? {
         let swept = seeds.filter { !knownFailingSeeds.contains($0) }
         let lock = NSLock()
         var lowest: SweptFailure? = nil
-        DispatchQueue.concurrentPerform(iterations: swept.count) { rank in
+        DispatchQueue.concurrentPerform(iterations: swept.count) { i in
+            let seed = swept[i]
             lock.lock()
-            let outranked = lowest.map { $0.rank < rank } ?? false
+            let outranked = lowest.map { $0.seed < seed } ?? false
             lock.unlock()
             guard !outranked else { return }
-            let (scenario, config) = self.scenario(seed: swept[rank], length: length)
+            let (scenario, config) = self.scenario(seed: seed)
             guard failure(scenario, config) != nil else { return }
             lock.lock()
-            if lowest.map({ rank < $0.rank }) ?? true {
-                lowest = SweptFailure(rank: rank, seed: swept[rank], scenario: scenario, config: config)
+            if lowest.map({ seed < $0.seed }) ?? true {
+                lowest = SweptFailure(seed: seed, scenario: scenario, config: config)
             }
             lock.unlock()
         }
@@ -246,7 +246,7 @@ struct TestScenarioGenerator {
         return """
             seed \(found.seed) (\(found.config.description)) shrunk to \(minimal.count) action(s) from \(found.scenario.count), \
             which breaks under ordering .\(ordering) handover .\(handover) lateRead .\(late):
-              [\(minimal.map { $0.description }.joined(separator: ", "))]
+              [\(minimal.map { "\($0)" }.joined(separator: ", "))]
               \(failures.joined(separator: "\n  "))
             """
     }

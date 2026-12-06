@@ -10,9 +10,9 @@ func sidebarSeparatorView() -> NSBox {
     return separator
 }
 
-/// Builds the [sidebar | 1px separator | editor] horizontal chassis of the Exceptions page. Callers are responsible for pinning a fixed width on `sidebar` and `editor`.
-/// Sidebar, separator and editor heights are tied, and the content is
-/// pinned to all four edges of the returned `SidebarListContainer`.
+/// Builds the [sidebar | 1pt separator | editor] horizontal chassis of the Exceptions page. Callers are responsible
+/// for pinning a fixed width on `sidebar` and `editor`. Sidebar, separator and editor heights are tied, and the
+/// content is pinned to all four edges of the returned `SidebarListContainer`.
 func makeSidebarEditorContainer(sidebar: NSView, editor: NSView, minHeight: CGFloat) -> SidebarListContainer {
     let separator = sidebarSeparatorView()
     separator.widthAnchor.constraint(equalToConstant: sidebarSeparatorWidth).isActive = true

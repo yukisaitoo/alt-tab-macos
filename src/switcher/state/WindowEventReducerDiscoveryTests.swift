@@ -69,12 +69,8 @@ final class WindowEventReducerDiscoveryTests: XCTestCase {
 
     func testTrackedGeometryIsNeverCapped() {
         var state = TrackedWindowState()
-        state.windows = [TrackedWindow(id: "wid-7", wid: 7, pid: 42, title: "Document",
-            size: CGSize(width: 300, height: 200), position: .zero,
-            spaceIds: [1], spaceIndexes: [1], isOnAllSpaces: false, spaceIsBorrowed: false,
-            isFullscreen: false, isFullscreenMirrored: false, isMinimized: false,
-            isWindowlessApp: false, cgsPhantomLatch: false, lastFocusOrder: 0,
-            creationOrder: 0, hasThumbnail: true)]
+        state.windows = [trackedWindow(7, 42, "Document", order: 0, size: CGSize(width: 300, height: 200),
+            position: .zero, creationOrder: 0)]
         state.carried.moveDiscoveryAt[7] = 4
         for time in [4.01, 4.02, 4.03] {
             XCTAssertEqual(geometry(&state, time), [.queryWindowServerState(wids: [7])])
@@ -235,7 +231,7 @@ final class WindowEventReducerDiscoveryTests: XCTestCase {
 /// the held group: a separate window sits at its own frame, a tab wears the held window's frame or none yet.
 final class HeldGroupInheritanceTests: XCTestCase {
     private let pid: pid_t = 42
-    private static let names: [CGWindowID: String] = [9: "Desktop", 10: "Documents", 11: "Recents", 20: "Applications", 30: "fs"]
+    private static let names: [CGWindowID: String] = [9: "Desktop", 10: "Documents", 11: "Recents", 20: "Applications"]
 
     private func finder(_ wid: CGWindowID, order: Int, spaceIds: [UInt64] = [1], pos: CGPoint = CGPoint(x: 10, y: 10),
                         orderedIn: Bool = true) -> TrackedWindow {
@@ -287,8 +283,8 @@ final class HeldGroupInheritanceTests: XCTestCase {
         XCTAssertEqual(r.violations, [])
     }
 
-    /// A background Finder window with tabs goes fullscreen and Finder answers by activating its other window (the
-    /// 2026-09-09 sequence, with tabs). Nothing repairs a wrong merge here, so the window would vanish for the session.
+    /// A background Finder window with tabs goes fullscreen and Finder answers by activating its other window.
+    /// Nothing repairs a wrong merge here, so the window would vanish for the session.
     func testATabbedWindowGoingFullscreenDoesNotSwallowTheWindowTheAppActivates() {
         var s = finderState([finder(10, order: 1), finder(9, order: 2, spaceIds: [], orderedIn: false),
                              finder(20, order: 0, pos: CGPoint(x: 500, y: 300))])

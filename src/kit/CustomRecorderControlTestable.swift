@@ -3,10 +3,10 @@ import ShortcutRecorder
 
 class CustomRecorderControlTestable {
     /// The arrows always move the selection, so a dialog never offers to unassign them.
-    static let arrowKeyIds: Set<String> = ["←", "→", "↑", "↓"]
+    static let arrowKeyIds = ["←", "→", "↑", "↓"]
     /// The Force-Quit chords, ⌘⌥⎋, ⌘⌥⇧⎋ and ⌘⌥⇧⌃⎋. macOS reserves them and they cannot be unbound, so AltTab refuses
     /// to assign them. ⌘⎋ (Game Overlay) is not one of them: the cghid event tap in `KeyboardEvents` intercepts Esc
-    /// at HID level, before Game Overlay's hook (#5585).
+    /// at HID level, before Game Overlay's hook.
     static let reservedByMacos = [
         Shortcut(code: KeyCode.escape, modifierFlags: [.command, .option], characters: nil, charactersIgnoringModifiers: nil),
         Shortcut(code: KeyCode.escape, modifierFlags: [.command, .option, .shift], characters: nil, charactersIgnoringModifiers: nil),
@@ -75,25 +75,28 @@ class CustomRecorderControlTestable {
     static func newCombinationsFromCandidate(_ candidateId: String, _ candidateShortcut: Shortcut) -> [(String, Shortcut)] {
         var combos = [(String, Shortcut)]()
         for atShortcut in ControlsTab.shortcuts.values {
-            guard atShortcut.id != candidateId
-                      && !(atShortcut.shortcut.keyCode == .none && atShortcut.shortcut.modifierFlags == []) else { continue }
+            guard atShortcut.id != candidateId && !isUnassigned(atShortcut) else { continue }
             if candidateId == "holdShortcut" {
                 // combine the candidate's (new) hold modifiers with a local shortcut, which is stored raw
                 if !isTrigger(atShortcut.id) {
                     combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
-                // nextWindowShortcut is stored COMBINED with the CURRENT (old) hold, so strip the old hold
-                // before applying the candidate's new hold — otherwise changing the hold (e.g. ⌘→⌥) leaks the
-                // old modifier (⌥⌘⇥ instead of ⌥⇥) and a real conflict is missed.
                 } else {
+                    // nextWindowShortcut is stored COMBINED with the CURRENT (old) hold, so strip the old hold before
+                    // applying the candidate's new hold — otherwise changing the hold (e.g. ⌘→⌥) leaks the old
+                    // modifier (⌥⌘⇥ instead of ⌥⇥) and a real conflict is missed.
                     let oldHoldModifiers = ControlsTab.shortcuts["holdShortcut"]?.shortcut.modifierFlags ?? []
                     combos.append((atShortcut.id, Shortcut(code: atShortcut.shortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags.subtracting(oldHoldModifiers)], characters: nil, charactersIgnoringModifiers: nil)))
                 }
-            // the press and every local shortcut combine with the hold
             } else if atShortcut.id == "holdShortcut" {
+                // the press and every local shortcut combine with the hold
                 combos.append((candidateId, Shortcut(code: candidateShortcut.keyCode, modifierFlags: [candidateShortcut.modifierFlags, atShortcut.shortcut.modifierFlags], characters: nil, charactersIgnoringModifiers: nil)))
             }
         }
         return combos
+    }
+
+    private static func isUnassigned(_ s: ATShortcut) -> Bool {
+        s.shortcut.keyCode == .none && s.shortcut.modifierFlags == []
     }
 
     /// Whether `existingId`'s chords are already represented in `newCombinationsFromCandidate`,
@@ -122,8 +125,7 @@ class CustomRecorderControlTestable {
         var holds = [ATShortcut]()
         var nonHolds = [ATShortcut]()
         for atShortcut in ControlsTab.shortcuts.values {
-            guard !isExcluded(atShortcut.id)
-                      && !(atShortcut.shortcut.keyCode == .none && atShortcut.shortcut.modifierFlags == []) else { continue }
+            guard !isExcluded(atShortcut.id) && !isUnassigned(atShortcut) else { continue }
             if atShortcut.id == "holdShortcut" {
                 holds.append(atShortcut)
             } else {
@@ -139,9 +141,9 @@ class CustomRecorderControlTestable {
         return combos
     }
 
-    static func isReservedByMacos(_ newCombinationsFromCandidate: [(String, Shortcut)] ) -> String? {
+    static func isReservedByMacos(_ newCombos: [(String, Shortcut)]) -> String? {
         for r in reservedByMacos {
-            for c in newCombinationsFromCandidate {
+            for c in newCombos {
                 if c.1.carbonKeyCode == r.carbonKeyCode && c.1.carbonModifierFlags == r.carbonModifierFlags {
                     return c.0
                 }
@@ -156,7 +158,7 @@ class CustomRecorderControlTestable {
                 guard chordsCollide(newCombo.1, oldCombo.1) else { continue }
                 // The 2 already collided before the edit, so the edit doesn't introduce that collision.
                 // Reporting it blocks an unrelated change, naming a shortcut the user isn't editing and
-                // can only "fix" by sacrificing it (#5455). A saved configuration is never re-validated,
+                // can only "fix" by sacrificing it. A saved configuration is never re-validated,
                 // so one written before a validation hole was plugged still carries such a pair.
                 guard !currentCombos.contains(where: { $0.0 == newCombo.0 && chordsCollide($0.1, oldCombo.1) }) else { continue }
                 return oldCombo.0
@@ -170,7 +172,7 @@ class CustomRecorderControlTestable {
     static func collisionAmongNewCombinations(_ newCombos: [(String, Shortcut)], _ currentCombos: [(String, Shortcut)]) -> String? {
         let sorted = newCombos.sorted { $0.0 < $1.0 }
         for (i, a) in sorted.enumerated() {
-            for b in sorted[(i + 1)...] where a.0 != b.0 && chordsCollide(a.1, b.1) {
+            for b in sorted[(i + 1)...] where chordsCollide(a.1, b.1) {
                 guard !currentCombos.contains(where: { c in c.0 == a.0 && currentCombos.contains { $0.0 == b.0 && chordsCollide(c.1, $0.1) } }) else { continue }
                 return [a.0, b.0].min { unassignOrder($0) < unassignOrder($1) }
             }

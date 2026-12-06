@@ -21,7 +21,7 @@ arrive out of order.
   commits its own physically completed gesture. Two complete hold+Tab pairs stay two sessions; two Tab
   taps under one held modifier stay one. Only the registered switching chord is recorded, auto-repeats
   are not, a registration change resets the log, and a key-down Carbon never reports is forgotten so the
-  next gesture doesn't pair with its release (#6091). It is forgotten only after main has had a second free
+  next gesture doesn't pair with its release. It is forgotten only after main has had a second free
   to deliver it: a wait that a second stall overran starts over. Caps Lock does not stop a hotkey pairing
   with its key-down.
 - In-switcher shortcuts (close window) act on the selection.

@@ -156,7 +156,7 @@ class TabReadPolicyTests: XCTestCase {
         XCTAssertEqual(read, [1, 2, 3])
     }
 
-    // MARK: - E. Reads that end unknown
+    // MARK: - D. Reads that end unknown
 
     /// a window whose reads keep ending unknown stops being read on every show: it waits in the backstop
     func testRepeatedlyUnknownWindowIsNotForcedEveryShow() {
@@ -198,7 +198,7 @@ class TabReadPolicyTests: XCTestCase {
         XCTAssertEqual(TabReadPolicy.windowsToRead(candidates), [1, 2, 3])
     }
 
-    // MARK: - D. Edges
+    // MARK: - E. Edges
 
     /// no candidates, nothing read
     func testEmptyInput() {

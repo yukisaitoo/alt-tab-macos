@@ -1,8 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// A named sequence of user actions — a `TestScenario` IS a test. The simulator runs it (through
-/// `TestInteractionModel` + `TestReducerRunner`) and, in `fuzzFailure`, RE-runs it under several event ORDERINGS.
+/// A sequence of user actions.
 typealias TestScenario = [TestUserAction]
 
 /// Drives a `TestScenario`: asks `TestInteractionModel` for each action's OS events, feeds them to the
@@ -36,33 +35,12 @@ final class TestScenarioSimulator {
         }
     }
 
-    /// The SECOND fuzz axis: which half of a Space HANDOVER arrives first. A tab switch is one window leaving
-    /// a Space (1326) and another joining it (1325), and those are two separate WindowServer datagrams. Our
-    /// notify proc runs on whichever thread snarfs each one and then hops to main
-    /// (`WindowServerEvents.notifyProc`), so nothing in the delivery path pins their relative order. Every
-    /// handover captured so far arrived JOIN-first (`RealWorldScenariosTests.fullscreenTabSwitchEvents`, the
-    /// per-window probe in `TestInteractionModel.openTab`); a leave-first one has not been captured, so this
-    /// axis rests on the delivery path alone, and a `.swapped`-only failure needs the model ruled out first.
-    /// The model emits every handover join-first; this axis replays it leave-first, so a rule that quietly
-    /// depends on the pair arriving one way round fails here rather than in the field.
-    ///
-    /// Except a MINTED switch, which stays join-first: every capture of one is join-first, and the reducer
-    /// supports leave-first only where a create armed the outgoing tab's hold, which a minted switch has none
-    /// of (the known gap in `TestScenarioSimulatorSpecs.md`). Pinned by
-    /// `testSwappedHandoverKeepsAMintedSwitchJoinFirst`.
-    ///
-    /// A HANDOVER is defined narrowly, and the definition is the whole design: **a JOIN, and the first LATER
-    /// leave of a DIFFERENT wid from the SAME Space**. That is one window taking another's place on a Space,
-    /// which is the only thing a tab switch can look like from the WindowServer. The join MOVES to right
-    /// after its leave rather than trading slots with it, so every wid keeps its own events in order: the
-    /// outgoing tab's measured 816→1326 and a new tab's guaranteed create→join. Other membership shapes are
-    /// deliberately left alone:
-    /// - the SAME wid leaving one Space and joining another is a window MOVING (entering fullscreen), not a
-    ///   handover. Swapping it makes the window transiently Space-less, which fails every fullscreen
-    ///   transition falsely.
-    /// - the create→leave order of a new tab, which IS guaranteed (the new tab is what backgrounds the old,
-    ///   so its 811 precedes the old tab's 1326, `RealWorldScenariosTests`). Permuting a guaranteed order
-    ///   manufactures races the OS never delivers, and each one costs a triage.
+    /// The SECOND fuzz axis: which half of a Space HANDOVER arrives first. The model emits every handover
+    /// join-first; `.swapped` replays it leave-first. A HANDOVER is **a JOIN, and the first LATER leave of a
+    /// DIFFERENT wid from the SAME Space**; the join MOVES to right after its leave, so every wid keeps its own
+    /// events in order. A MINTED switch stays join-first (pinned by
+    /// `testSwappedHandoverKeepsAMintedSwitchJoinFirst`). Why nothing pins the order, and which shapes are
+    /// left alone, is in `TestScenarioSimulatorSpecs.md` §"The interleaving fuzz".
     enum HandoverOrder: CaseIterable {
         case asEmitted
         case swapped
@@ -92,13 +70,13 @@ final class TestScenarioSimulator {
             var stamps = steps.compactMap { membership($0)?.now }.makeIterator()
             return out.map { step in membership(step).map { rebuilt($0, now: stamps.next()!) } ?? step }
         }
-        private func rebuilt(_ m: (wid: CGWindowID, spaceId: UInt64, added: Bool, now: TimeInterval,
-                                   inSpaceTransition: Bool), now: TimeInterval) -> TestReducerRunner.Step {
+        private typealias Membership = (wid: CGWindowID, spaceId: UInt64, added: Bool, now: TimeInterval,
+                                        inSpaceTransition: Bool)
+        private func rebuilt(_ m: Membership, now: TimeInterval) -> TestReducerRunner.Step {
             .input(.spaceMembershipChanged(wid: m.wid, spaceId: m.spaceId, added: m.added, now: now,
                                            inSpaceTransition: m.inSpaceTransition))
         }
-        private func membership(_ step: TestReducerRunner.Step)
-                -> (wid: CGWindowID, spaceId: UInt64, added: Bool, now: TimeInterval, inSpaceTransition: Bool)? {
+        private func membership(_ step: TestReducerRunner.Step) -> Membership? {
             guard case .input(let input) = step,
                   case .spaceMembershipChanged(let wid, let spaceId, let added, let now, let inTransition) = input
             else { return nil }
@@ -106,17 +84,13 @@ final class TestScenarioSimulator {
         }
     }
 
-    /// The THIRD axis: an ordinary AX read landing LATE — after the user has already done the next thing.
-    /// Live, a queued titles read was captured landing ~800ms after the click that superseded it, and treating
-    /// the reader as the current active ejected the REAL active from its own group.
-    ///
-    /// BOUNDED to the TITLES read, one action deep. A blunt "defer every read to the next show" is unfaithful
-    /// (a discovery lands in ~ms, not many actions later) and fails most scenarios falsely. The titles read is
-    /// the one genuinely queued behind `AXCallScheduler`.
+    /// The THIRD axis: an ordinary AX read landing LATE — after the user has already done the next thing —
+    /// where treating the reader as the current active would eject the REAL active from its own group.
+    /// BOUNDED to the TITLES read, one action deep (`TestScenarioSimulatorSpecs.md` says why).
     enum LateRead: CaseIterable {
         case prompt
         case titlesOneActionLate
-        func isTitleRead(_ unit: [TestReducerRunner.Step]) -> Bool {
+        static func isTitleRead(_ unit: [TestReducerRunner.Step]) -> Bool {
             unit.contains { step in
                 if case .input(let i) = step, case .titleAndTabsRead = i { return true }
                 return false
@@ -124,7 +98,7 @@ final class TestScenarioSimulator {
         }
     }
 
-    private(set) var model: TestInteractionModel
+    private var model: TestInteractionModel
     let runner: TestReducerRunner
     private let ordering: Ordering
     private let handoverOrder: HandoverOrder
@@ -171,8 +145,8 @@ final class TestScenarioSimulator {
         var units = ordering.order(events.readUnits)
         var holdBack = [[TestReducerRunner.Step]]()
         if lateRead == .titlesOneActionLate {
-            holdBack = units.filter { lateRead.isTitleRead($0) }
-            units = units.filter { !lateRead.isTitleRead($0) }
+            holdBack = units.filter { LateRead.isTitleRead($0) }
+            units = units.filter { !LateRead.isTitleRead($0) }
         }
         for unit in units { run(unit: unit) }
         // reads held back by the PREVIOUS action land now, against a model the user has moved on from
@@ -209,13 +183,10 @@ final class TestScenarioSimulator {
         lastUnit.map { $0.map { "\($0)" }.joined(separator: " | ") } ?? "(initial)"
     }
 
-    /// **A tile may never vanish.** Checked after every UNIT, because the bugs this catches are TRANSIENTS —
-    /// the tile came back a beat later, so the settled state at the end of the scenario looks perfect (live,
-    /// a group's tile disappeared for ~800ms–1s mid-switch). Deliberately weaker than the
-    /// end-of-run property: it does NOT demand that the ACTIVE tab be the one shown, because mid-switch the
-    /// outgoing tab is legitimately held as the visible one — it demands only that SOME tile stands for the
-    /// window. A window AltTab has never tracked doesn't count (it can't show what it hasn't discovered), nor
-    /// does one the OS is currently moving between Spaces.
+    /// **A tile may never vanish or double**, checked after every UNIT (why per unit, and why it is weaker
+    /// than the end-of-run property, is in `TestScenarioSimulatorSpecs.md`): SOME tile must stand for each
+    /// window, not necessarily its active tab. A window AltTab has never tracked doesn't count, nor does one
+    /// the OS is currently moving between Spaces.
     private func checkNothingVanished() {
         guard vanishFailures.isEmpty else { return }
         let transitioning = model.windowsInSpaceTransition
@@ -269,8 +240,7 @@ final class TestScenarioSimulator {
 
     /// Run a whole scenario, then drain anything the last action deferred — ground truth is a STEADY-state
     /// property, so the scenario must be allowed to settle before it is checked.
-    @discardableResult
-    func run(_ scenario: TestScenario) -> TestScenarioSimulator {
+    func run(_ scenario: TestScenario) {
         for action in scenario { perform(action) }
         for id in settling { run(unit: model.spaceTransitionSettleSteps(for: id)) }
         settling = []
@@ -278,14 +248,15 @@ final class TestScenarioSimulator {
         // end of the scenario would be judged as though the app had chosen never to apply it
         for unit in deferredReads { run(unit: unit) }
         deferredReads = []
-        return self
     }
 
     // MARK: - ground truth (checked at steady state, after a `show` settles)
 
-    /// Failures = the runner's per-frame + convergence invariants, plus the ground-truth count property.
+    /// Failures = the runner's per-frame and convergence invariants, the per-unit vanish and icon-flash
+    /// checks, and the steady-state properties: each window shows exactly its active tab, and no group spans
+    /// two real windows.
     ///
-    /// `requireCompleteGroups` adds the third property: every tracked tab of one window is in ONE group with
+    /// `requireCompleteGroups` adds one more: every tracked live tab of one window is in ONE group with
     /// the others. Off by default because the tile count — the property the user actually sees — is satisfied
     /// either way: an un-grouped background tab is Space-less, therefore phantom, therefore hidden, so a
     /// window whose tabs were never linked still shows exactly one tile and passes. That makes the count

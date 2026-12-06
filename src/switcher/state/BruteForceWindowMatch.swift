@@ -8,7 +8,7 @@ import Cocoa
 /// button, outline, tab bar, and menu of the target window also matches its wid. Those descendants often sit
 /// at a LOWER AXUIElementID than the window element itself, so a scan that stops at the first wid match
 /// hands admission a descendant (role `AXOutline` / `AXGroup` / `AXTabGroup` / `AXMenuButton`,
-/// subrole nil), which is rightly rejected — and the window vanishes from the switcher entirely (#5849).
+/// subrole nil), which is rightly rejected — and the window vanishes from the switcher entirely.
 ///
 /// Hence a root check: the target's root window element is the one whose role is `AXWindow`. Subrole is
 /// judged downstream by `WindowAdmissionResolver` (a real window can be `AXStandardWindow` or `AXDialog`), so we
@@ -33,12 +33,12 @@ enum BruteForceWindowMatch {
     /// The on-screen gate in `Applications.discoverInactiveTabs` does not reach this: an inactive tab of another
     /// window is not on screen either, so it looks exactly like one of ours.
     ///
-    /// The separating fact is where the candidate SITS. A tab is positioned by its parent window, so a
-    /// candidate parked exactly on another of this app's tracked windows is that window's tab, not the
-    /// requester's. Deliberately one-sided rather than "it must match the requester": Merge All Windows never
-    /// converges the absorbed windows' frames — they keep their own cascade positions, frozen — so demanding a
-    /// match would make a merged group's tabs permanently un-adoptable. Those frozen frames sit on
-    /// top of nothing, so this rule waves them through.
+    /// The separating fact is where the candidate SITS. A tab is positioned by its parent window, so a candidate
+    /// parked exactly on another of this app's windows (as the WindowServer lists them, tracked or not) is that
+    /// window's tab, not the requester's. Deliberately one-sided rather than "it must match the requester": Merge All
+    /// Windows never converges the absorbed windows' frames — they keep their own cascade positions, frozen — so
+    /// demanding a match would make a merged group's tabs permanently un-adoptable. Those frozen frames sit on top of
+    /// nothing, so this rule waves them through.
     ///
     /// Position only, not size: a tabbed window's members diverge in size as the tab bar resizes them, which is
     /// the same reason `TabGroupResolver.framePartitions` keys on position.

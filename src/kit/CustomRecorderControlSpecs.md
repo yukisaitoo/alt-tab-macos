@@ -19,11 +19,10 @@ macOS-reserved one.
   modifiers contain the other's (pressing ⇧ while holding ⌘⌥ satisfies both ⌥+⇧ and ⌘⌥+⇧).
 - **Only a collision the edit introduces is reported.** A saved configuration is never re-validated, so it can
   already double-assign a chord (written before a validation hole was plugged). Re-reporting that pair while the
-  user edits something else would name a shortcut they aren't touching (#5455). "Already collided" uses the same
+  user edits something else would name a shortcut they aren't touching. "Already collided" uses the same
   collision rule.
 - **The Force-Quit chords are refused** (⌘⌥⎋, ⌘⌥⇧⎋, and ⌘⌥⇧⌃⎋), including when they arise from combining with the
-  hold. ⌘⎋ (Game Overlay on macOS 26) is allowed: the event tap takes Esc at HID level, before Game Overlay's hook
-  (#5585).
+  hold. ⌘⎋ (Game Overlay on macOS 26) is allowed: the event tap takes Esc at HID level, before Game Overlay's hook.
 - **One dialog per problem.** A conflict is reported before a reserved chord. After each "Unassign existing shortcut
   and continue" the edit is checked again and the next problem gets its own dialog; the edit is saved only once
   nothing is left. Cancel on any dialog refuses the edit, keeping the unassigns already made. The arrows and a

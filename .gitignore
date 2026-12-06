@@ -16,5 +16,3 @@ codesign.crt
 codesign.key
 codesign.p12
 /.claude/*
-!/.claude/skills/
-/ai/output/

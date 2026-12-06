@@ -46,9 +46,7 @@ final class KeyRepeatTimerTests: XCTestCase {
 
     // MARK: C. The tick reached the main thread late — it stands for nothing
 
-    /// **#5977.** The first summon after a few idle minutes stalls the main thread AFTER the panel was
-    /// ordered front, so every tick the timer fired during the stall was eligible at once and the selection
-    /// walked ~8 tiles. A tick a whole repeat interval late is refused, whatever the anchors say.
+    /// A tick a whole repeat interval late is refused, whatever the anchors say.
     func testSkipsATickThatWaitedLongerThanOneRepeatInterval() {
         XCTAssertFalse(shouldApply(now: 100, firedAt: 99.4, armedAt: 99.0, panelShownAt: 99.0))
     }
@@ -74,8 +72,8 @@ final class KeyRepeatTimerTests: XCTestCase {
     // MARK: D. When the repeat stops
     // These pin `shouldStop`'s contract only; how `KeyRepeatTimer.handleEvent` gathers its inputs is not tested.
 
-    /// **#6075.** Carbon's hotkey-released event never arrived, so the shortcut still read `.down` and one tap
-    /// walked the selection to the last tile. The key read as physically up stops the repeat anyway.
+    /// Carbon's hotkey-released event went missing, so the shortcut still reads `.down`. The key read as physically
+    /// up stops the repeat anyway.
     func testStopsWhenTheKeyIsUpThoughItsReleaseWasLost() {
         XCTAssertTrue(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: false, holdModifierIsReleased: false))
     }

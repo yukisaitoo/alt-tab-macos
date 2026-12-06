@@ -11,16 +11,12 @@ struct Sysctl {
         return keys.withUnsafeBufferPointer { keysPointer in
             var requiredSize = 0
             let preFlightResult = Darwin.sysctl(UnsafeMutablePointer<Int32>(mutating: keysPointer.baseAddress), UInt32(keys.count), nil, &requiredSize, nil, 0)
-            if preFlightResult != 0 {
-                return nil
+            guard preFlightResult == 0 else { return nil }
+            var data = Array<Int8>(repeating: 0, count: requiredSize)
+            let result = data.withUnsafeMutableBufferPointer { dataBuffer -> Int32 in
+                return Darwin.sysctl(UnsafeMutablePointer<Int32>(mutating: keysPointer.baseAddress), UInt32(keys.count), dataBuffer.baseAddress, &requiredSize, nil, 0)
             }
-            let data = Array<Int8>(repeating: 0, count: requiredSize)
-            let result = data.withUnsafeBufferPointer { dataBuffer -> Int32 in
-                return Darwin.sysctl(UnsafeMutablePointer<Int32>(mutating: keysPointer.baseAddress), UInt32(keys.count), UnsafeMutableRawPointer(mutating: dataBuffer.baseAddress), &requiredSize, nil, 0)
-            }
-            if result != 0 {
-                return nil
-            }
+            guard result == 0 else { return nil }
             return data
         }
     }

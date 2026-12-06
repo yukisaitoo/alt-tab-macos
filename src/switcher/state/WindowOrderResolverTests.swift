@@ -4,14 +4,14 @@ import XCTest
 /// two `OrderWindow`s (a `WindowState` snapshot + `ApplicationState`) differing in one fact and asserts
 /// the comparator's answer under the right knobs. Pure data in, `Bool` out.
 ///
-/// Groups: A show-at-the-end buckets · D alphabetical · E space · F tiebreak/symmetry.
+/// Groups: A show-at-the-end buckets · B alphabetical · C space · D tiebreak/symmetry.
 final class WindowOrderResolverTests: XCTestCase {
 
     private func w(isWindowlessApp: Bool = false, isHidden: Bool = false, isMinimized: Bool = false,
                    isOnAllSpaces: Bool = false, spaceIndexes: [Int] = [], held: Bool = false,
                    creationOrder: Int = 0,
                    appName: String = "App", windowTitle: String = "Title") -> OrderWindow {
-        var state = WindowState(id: "w", isPhantom: false, isWindowlessApp: isWindowlessApp,
+        var state = WindowState(isPhantom: false, isWindowlessApp: isWindowlessApp,
                                 isFullscreen: false, isMinimized: isMinimized, isTabbed: false,
                                 isOnAllSpaces: isOnAllSpaces, spaceIds: [], spaceIndexes: spaceIndexes,
                                 lastFocusOrder: 0, creationOrder: creationOrder, title: windowTitle)
@@ -49,17 +49,17 @@ final class WindowOrderResolverTests: XCTestCase {
     }
 
     /// The bucket outranks the sort type: by creation order alone the hidden window would come first.
-    func testShownWindowBeforeMoreRecentHiddenWhenConfigured() {
+    func testShownWindowBeforeOlderHiddenWhenConfigured() {
         XCTAssertTrue(WindowOrderResolver.isOrderedBefore(w(isHidden: false, creationOrder: 1),
                                                           w(isHidden: true, creationOrder: 0), hiddenAtEnd: true))
     }
 
-    func testUnminimizedWindowBeforeMoreRecentMinimizedWhenConfigured() {
+    func testUnminimizedWindowBeforeOlderMinimizedWhenConfigured() {
         XCTAssertTrue(WindowOrderResolver.isOrderedBefore(w(isMinimized: false, creationOrder: 1),
                                                           w(isMinimized: true, creationOrder: 0), minimizedAtEnd: true))
     }
 
-    // MARK: - D. Alphabetical
+    // MARK: - B. Alphabetical
 
     func testAlphabeticalByAppName() {
         XCTAssertTrue(WindowOrderResolver.isOrderedBefore(w(appName: "Aaa"), w(appName: "Bbb"),
@@ -79,7 +79,7 @@ final class WindowOrderResolverTests: XCTestCase {
                                                           sortType: .alphabetical))
     }
 
-    // MARK: - E. Space
+    // MARK: - C. Space
 
     func testSpaceAllSpacesWindowsFirst() {
         XCTAssertTrue(WindowOrderResolver.isOrderedBefore(w(isOnAllSpaces: true),
@@ -132,7 +132,7 @@ final class WindowOrderResolverTests: XCTestCase {
         XCTAssertFalse(WindowOrderResolver.isOrderedBefore(later, held, sortType: .space, currentSpaceIndex: 1))
     }
 
-    // MARK: - F. Tiebreak / symmetry
+    // MARK: - D. Tiebreak / symmetry
 
     func testEqualWindowsAreNotOrderedBeforeEachOther() {
         let a = w(creationOrder: 3)

@@ -34,12 +34,13 @@ class BackgroundWork {
         accessibilityCommandsQueue = LabeledOperationQueue("axCommands", .userInteractive, 4)
         // we time key repeat on a background queue. We handle their consequence on the main-thread
         repeatingKeyQueue = LabeledOperationQueue("repeatingKey", .userInteractive, 1)
-        // we listen to keyboard events on a background thread, as it's more available/reliable than the main thread
+        // CGEvent taps (keyboard input, window attention) run on a background runloop, which is more
+        // available/reliable than the main thread
         inputEventsThread = BackgroundThreadWithRunLoop("inputDevices", .userInteractive)
         // we keep Mission Control state on a background thread. We protect reads from main-thread with an NSLock
         missionControlThread = BackgroundThreadWithRunLoop("missionControl", .userInteractive)
         // ONE runloop for every app's AXObserver, however many apps are running. Per-app runloops would put
-        // the thread budget in each user's app count; per-window sources are what leaked in #5612.
+        // the thread budget in each user's app count.
         axSemanticsThread = BackgroundThreadWithRunLoop("axSemantics", .userInteractive)
     }
 
@@ -47,7 +48,7 @@ class BackgroundWork {
     /// `accessibilityCommandsQueue`, at most two per app at once.** A command against a busy app blocks its
     /// worker for up to the 1s AX messaging timeout per call (close makes two), so a few repeated commands to
     /// one beach-balling app would take all 4 workers and every other app's focus would wait behind them. One
-    /// app now holds at most half of them. The focus operation itself is never capped: dismissal with focus is
+    /// app holds at most 2 of the 4 workers. The focus operation itself is never capped: dismissal with focus is
     /// latency-critical, and it must not wait behind its own app's commands. `afterSeconds` delays the enqueue.
     static func addCommand(pid: pid_t, afterSeconds delay: Int = 0, _ command: @escaping () -> Void) {
         guard delay == 0 else {

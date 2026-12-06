@@ -8,7 +8,7 @@
 - Favor low latency and responsiveness. Reuse objects, avoid wasting memory or I/O. Use observer APIs; don't poll.
 
 # Main-thread IPC
-Ordinary AppKit calls can be a synchronous XPC round trip: `searchField.stringValue = ""` froze a user's main thread for 3.0s by resigning first responder. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process. Evidence and audited call sites: `src/main-thread-ipc.md`.
+Ordinary AppKit calls can be a synchronous XPC round trip: making a text field resign first responder froze a user's main thread for 3.0s. Assume any AppKit call that changes first responder, orders a window, or resizes one talks to another process. Evidence and audited call sites: `src/main-thread-ipc.md`.
 - `NSResponder`/`NSCell` subclasses and `NSTextInputContext` are main-thread-only (AppKit asserts it), so the levers are ordering and deferral, not the off-main schedulers. `NSWorkspace` and `NSRunningApplication` are documented thread-safe and may run off-main; don't move them back.
 - On the latency-critical paths (summoning, a keystroke while cycling, dismissal with focus), put the visible work first and the bookkeeping after it.
 - A CoreAnimation transaction commits when the runloop turn ends, so `alphaValue`/`orderOut` don't reach the screen before that. Defer anything that can stall with `DispatchQueue.main.async` and re-check the state in the block.

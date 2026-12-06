@@ -252,7 +252,7 @@ extension CGEvent {
         return port
     }
 
-    /// macOS disables taps on sleep and on a callback timeout (#5723). Put one back in the stream if we
+    /// macOS disables taps on sleep and on a callback timeout. Put one back in the stream if we
     /// still want it on. Returns whether it re-enabled, so each caller logs its own wording.
     static func reEnableTapIfNeeded(_ port: CFMachPort?, wanted: Bool) -> Bool {
         guard let port, wanted, CFMachPortIsValid(port), !CGEvent.tapIsEnabled(tap: port) else { return false }

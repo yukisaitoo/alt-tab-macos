@@ -2,13 +2,14 @@ import Cocoa
 
 class SystemAppearanceEvents {
     static func observe() {
-        DistributedNotificationCenter.default.addObserver(self, selector: #selector(handleEvent), name: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(handleEvent), name: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
     }
 
     @objc private static func handleEvent(_ notification: Notification) {
         Logger.debug { notification.name.rawValue }
         Logger.info { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") ?? "Light" }
-        // fix layout issues by resetting components
         App.resetPreferencesDependentComponents()
+        // the reset gives an open switcher an empty scroll view, and apps redraw in the new appearance
+        App.refreshOpenUiAfterExternalEvent(Windows.list)
     }
 }

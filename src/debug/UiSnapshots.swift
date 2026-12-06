@@ -2,14 +2,15 @@
 import Cocoa
 import ScreenCaptureKit
 
-/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section and sheet, the per-app window panel, the windows the Troubleshooting buttons open and the About panel, logs layout problems, then quits. Lets an agent
-/// check UI changes without anyone clicking. Each step saves two pictures into `<dir>`: `<name>.png`, drawn by
-/// the app (`cacheDisplay`, in light mode except the switcher, which follows the system appearance; glass, blur,
-/// shadows and some layer contents come out blank), and
-/// `<name>-screen.png`, what is really on screen around the window. The switcher and the panel are also shown
-/// once in light mode (`-light`) without touching the system setting. Dock previews, when on in Settings, are checked end to end by
-/// moving the real pointer over the Dock (posted mouse moves, never clicks); otherwise the pointer is parked
-/// near the top of the screen, clear of the centred windows, so it causes no hover effects.
+/// `--benchmark snapshot <dir>`: opens the switcher, every Settings section, the Shortcuts in switcher sheet,
+/// the Reset confirmation, the per-app window panel, the windows the Troubleshooting buttons open and the About
+/// panel, logs layout problems, then quits. Lets an agent check UI changes without anyone clicking. Each step
+/// saves two pictures into `<dir>`: `<name>.png`, drawn by the app (`cacheDisplay`, in light mode except the
+/// switcher, which follows the system appearance; glass, blur, shadows and some layer contents come out blank),
+/// and `<name>-screen.png`, what is really on screen around the window. The switcher and the panel are also
+/// shown once in light mode (`-light`) without touching the system setting. Dock previews, when on in Settings,
+/// are checked end to end by moving the real pointer over the Dock (posted mouse moves, never clicks); otherwise
+/// the pointer is parked near the top of the screen, clear of the centred windows, so it causes no hover effects.
 enum UiSnapshots {
     private static let settleDelay = 0.8
     /// Lets the step's last runloop turn commit and the window server composite it before the screen capture.
@@ -19,6 +20,7 @@ enum UiSnapshots {
     private static let shadowMargin: CGFloat = 30
     private static var steps = [(name: String, run: () -> NSView?)]()
     private static var directory: URL!
+    private static var savedPointer: CGPoint?
 
     static func start(_ path: String) {
         directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -141,7 +143,7 @@ enum UiSnapshots {
     /// A running app's Dock item that has windows to list.
     private struct DockTarget {
         let pid: pid_t
-        let bundleId: String?
+        let bundleId: String
         let name: String
         let element: AXUIElement
     }
@@ -149,7 +151,6 @@ enum UiSnapshots {
     private static var dockList: AXUIElement?
     private static var dockTarget: DockTarget?
     private static var dockNeighbour: DockTarget?
-    private static var savedPointer: CGPoint?
     private static var panelVanished = false
 
     /// Reveal the Dock, hover an app (Safari if it's there: it runs from a different path than its Dock URL),

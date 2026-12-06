@@ -10,7 +10,7 @@ enum RefreshCausedBy {
 }
 
 /// Reached only on macOS 26+: `WindowThumbnails` routes older versions to `WindowCaptureScreenshotsPrivateApi`.
-@available(macOS 14.0, *)
+@available(macOS 26.0, *)
 class WindowCaptureScreenshots {
     // SCShareableContent.getExcludingDesktopWindows is expensive for the OS; we cache as much as possible.
     // Wrapped in ConcurrentArray because reads and writes happen from different operations on
@@ -197,27 +197,23 @@ class WindowCaptureScreenshots {
     }
 
     private static func oneTimeCapture(_ scWindow: SCWindow, _ request: CaptureRequest, _ source: RefreshCausedBy, _ isPrioritized: Bool) {
-        let scaleFactor = request.scaleFactor
         Applications.screenshotThrottler.throttleOrProceed(key: Applications.screenshotThrottleKey(scWindow.windowID), queue: BackgroundWork.screenshotsQueue, priority: isPrioritized ? .high : .normal) {
             guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, request.window != nil else { return }
             let area = captureArea(request, scWindow.windowID)
-            let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, scaleFactor)
+            let config = SCStreamConfiguration.forWindow(area?.size ?? request.size, request.scaleFactor)
             let filter = SCContentFilter(desktopIndependentWindow: scWindow)
             ActiveWindowCaptures.run { finish in
-                guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, let window = request.window else {
-                    finish()
-                    return
-                }
-                guard source.isStillWanted else {
+                guard !ActiveWindowCaptures.isTerminating, !ScreenLockEvents.isScreenLocked, let window = request.window,
+                      source.isStillWanted else {
                     finish()
                     return
                 }
                 // captureSampleBuffer spins up a short-lived capture stream per call; on some macOS 26 machines that
-                // churn leaks WindowServer memory until the session is force-logged-out (#5786), and the per-call
-                // replayd attribution work can wedge screenshots machine-wide under bursts (#5861). captureScreenshot
+                // churn leaks WindowServer memory until the session is force-logged-out, and the per-call
+                // replayd attribution work can wedge screenshots machine-wide under bursts. captureScreenshot
                 // avoids the churn but fails (SCStreamError -3811) on fullscreen windows whose Space is inactive, so
                 // that one case stays on captureSampleBuffer.
-                if #available(macOS 26.0, *), !request.isFullscreen {
+                if !request.isFullscreen {
                     captureScreenshot(filter, config, window, source, area, finish)
                 } else {
                     captureSampleBuffer(filter, config, window, source, area, finish)
@@ -226,7 +222,6 @@ class WindowCaptureScreenshots {
         }
     }
 
-    @available(macOS 26.0, *)
     private static func captureScreenshot(_ filter: SCContentFilter, _ streamConfig: SCStreamConfiguration, _ window: Window, _ source: RefreshCausedBy, _ area: CGRect?, _ finish: @escaping () -> Void) {
         let config = SCScreenshotConfiguration()
         config.width = streamConfig.width
@@ -327,7 +322,7 @@ extension CMSampleBuffer {
 }
 
 /// **The gate on in-flight window captures**, and the counter `main.swift` drains at quit (macOS pops
-/// permission dialogs for a capture still outstanding when the process dies, #5106).
+/// permission dialogs for a capture still outstanding when the process dies).
 ///
 /// ScreenCaptureKit requests return before the OS answers, freeing their `screenshotsQueue` slots at once;
 /// only this gate bounds their concurrency. Shutdown and capture admission share the counter's lock so
@@ -341,8 +336,8 @@ class ActiveWindowCaptures {
     /// closes drops what was never sent.
     private static let maxInFlight = 2
     private static let maxWaiting = 256
-    /// A capture the OS never answers must not hold its slot for the life of the session: #5861 has replayd
-    /// wedging machine-wide under bursts, which is exactly when a lost callback is likeliest and exactly when
+    /// A capture the OS never answers must not hold its slot for the life of the session: replayd can wedge
+    /// machine-wide under bursts, which is exactly when a lost callback is likeliest and exactly when
     /// the remaining slots matter most. Generous, because a slow capture is not a lost one — this is the
     /// pathological case only, and it matches the drain budget `makeSureAllCapturesAreFinished` allows.
     private static let watchdogSeconds = 5.0
@@ -439,7 +434,7 @@ class ActiveWindowCaptures {
         lock.lock()
         inFlight -= 1
         var next: (capture: (@escaping () -> Void) -> Void, id: UInt64)?
-        // Nothing queued may start once shutdown began (#5106, see the class header).
+        // Nothing queued may start once shutdown began (see the class header).
         if terminating {
             waiting.removeAll()
         } else if !waiting.isEmpty {

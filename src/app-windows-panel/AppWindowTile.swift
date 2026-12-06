@@ -12,7 +12,6 @@ final class AppWindowTile: NSView {
                            TrafficLightButton(.fullscreen, NSLocalizedString("Enter or exit fullscreen", comment: ""))]
     private var trackingArea: NSTrackingArea?
     private var isMouseInside = false
-    private var showsCapture = false
     private var window_: Window?
     var onFocus: (() -> Void)?
 
@@ -66,7 +65,7 @@ final class AppWindowTile: NSView {
         buttons.forEach { $0.window_ = nil }
     }
 
-    /// No mouse-exit arrives once the panel is ordered out or ignores the mouse, and tiles are reused.
+    /// No mouse-exit arrives once the panel is ordered out, and tiles are reused.
     func resetHover() {
         isMouseInside = false
         refreshColors()
@@ -76,7 +75,7 @@ final class AppWindowTile: NSView {
     /// The app's icon stands in until the window's first capture arrives; it gets no shadow or hairline, which
     /// would draw a box around its transparent corners.
     private func updateThumbnail(_ window: Window, _ application: Application, _ size: CGSize) {
-        showsCapture = window.thumbnail != nil
+        let showsCapture = window.thumbnail != nil
         thumbnail.imageLayer.contentsGravity = showsCapture ? .resize : .resizeAspect
         if let image = window.thumbnail {
             thumbnail.updateContents(image, size)
@@ -109,9 +108,7 @@ final class AppWindowTile: NSView {
     }
 
     private func refreshButtons(_ window: Window) {
-        buttons[0].isHidden = !window.canBeClosed()
-        buttons[1].isHidden = !window.canBeMinDeminOrFullscreened()
-        buttons[2].isHidden = !window.canBeMinDeminOrFullscreened()
+        buttons.forEach { $0.isHidden = !($0.type == .close ? window.canBeClosed() : window.canBeMinDeminOrFullscreened()) }
     }
 
     /// Layer colours don't follow a Dark/Light switch on their own, so they are resolved again on each update

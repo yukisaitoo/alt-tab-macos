@@ -93,14 +93,14 @@ class SettingsWindow: NSWindow {
     private let sidebarScrollView = NSScrollView()
     private let sidebarTableView = SidebarTableView()
     private let rightScrollView = NSScrollView()
+    private var sections = [SettingsSection]()
+    private var selectedSectionId: String?
+    private var liveResizeOriginX: CGFloat?
 
     /// Settings keeps overlay scrollers: its pages are laid out at a fixed width, and a legacy scroller would squeeze
     /// them by its 17pt. AppKit restyles every scroll view when "Show scroll bars" changes, so `SystemScrollerStyleEvents`
     /// calls this again then.
     func forceOverlayScrollers() { [sidebarScrollView, rightScrollView].forEach { $0.scrollerStyle = .overlay } }
-    private var sections = [SettingsSection]()
-    private var selectedSectionId: String?
-    private var liveResizeOriginX: CGFloat?
 
     convenience init() {
         let windowWidth = Self.sidebarWidth + Self.contentWidth + 2 * Self.sectionContentHorizontalMargin
@@ -111,12 +111,8 @@ class SettingsWindow: NSWindow {
         maxSize = NSSize(width: windowWidth, height: CGFloat.greatestFiniteMagnitude)
         setupWindow()
         setupView()
-        // setFrameAutosaveNameSafely applies the persisted frame (dropping a corrupt one that would
-        // otherwise abort the app) and returns whether a VALID saved frame existed — false on first
-        // launch OR when the saved frame was corrupt, both of which should fall through to the default.
         let hasSavedFrame = setFrameAutosaveNameSafely("SettingsWindow")
         if !hasSavedFrame {
-            // No saved frame → enforce the default size and center on the active screen.
             setContentSize(NSSize(width: windowWidth, height: Self.defaultWindowHeight))
             center()
         }
@@ -142,6 +138,7 @@ class SettingsWindow: NSWindow {
         sectionDefinitions().forEach { addSection($0) }
         sidebarTableView.reloadData()
         if let first = sections.first { selectSection(first) }
+        forceOverlayScrollers()
     }
 
     private func setupSplitView() {
@@ -168,8 +165,6 @@ class SettingsWindow: NSWindow {
     private func setupContentPane() {
         rightScrollView.drawsBackground = false
         rightScrollView.hasVerticalScroller = true
-        rightScrollView.hasHorizontalScroller = false
-        rightScrollView.scrollerStyle = .overlay
         rightScrollView.translatesAutoresizingMaskIntoConstraints = false
         contentContainer.addSubview(rightScrollView)
         NSLayoutConstraint.activate([
@@ -204,14 +199,11 @@ class SettingsWindow: NSWindow {
     private func setupSidebarTable(_ parent: NSView, below logo: NSView) {
         sidebarScrollView.drawsBackground = false
         sidebarScrollView.hasVerticalScroller = true
-        sidebarScrollView.hasHorizontalScroller = false
-        sidebarScrollView.scrollerStyle = .overlay
         sidebarTableView.headerView = nil
         sidebarTableView.intercellSpacing = NSSize(width: 0, height: 2)
         sidebarTableView.rowHeight = 28
         sidebarTableView.backgroundColor = .clear
         sidebarTableView.focusRingType = .none
-        sidebarTableView.usesAlternatingRowBackgroundColors = false
         sidebarTableView.style = .sourceList
         // like System Settings: a click on blank space or a Cmd-click keeps the open section highlighted
         sidebarTableView.allowsEmptySelection = false

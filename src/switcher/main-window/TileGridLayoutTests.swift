@@ -4,7 +4,7 @@ import XCTest
 /// sized from, and how a short row is centered. Pure numbers in, numbers out — no AppKit, no screen, no
 /// `Appearance`.
 ///
-/// Groups: A one row · B wrapping · C right-to-left · D tile size (the shape of #6010) · E centering.
+/// Groups: A one row · B wrapping · C right-to-left · D tile size · E centering.
 final class TileGridLayoutTests: XCTestCase {
     private let padding = CGFloat(5)
     private let tileHeight = CGFloat(100)
@@ -103,10 +103,10 @@ final class TileGridLayoutTests: XCTestCase {
         XCTAssertEqual(frames[0].maxX, viewportWidth - frames[1].minX, accuracy: 1)
     }
 
-    // MARK: - D. Tile size (the shape of #6010)
+    // MARK: - D. Tile size
 
-    /// A tile 38pt taller (two line heights at the medium appearance, what a three-line title added in #6010)
-    /// moves every row below the first down by that much, for every window: the grid breaking that #6010 reports.
+    /// A taller tile moves row n down by n times the height difference (38pt here, two line heights at the medium
+    /// appearance), and keeps every tile on its row.
     func testATallerTileMovesEveryRowDownByTheDifference() {
         let normal = layout([40, 40, 40], widthMax: 100)
         let inflated = layout([40, 40, 40], widthMax: 100, tileHeight: tileHeight + 38)

@@ -5,8 +5,7 @@ import Cocoa
 /// so no Specs/Tests triad — verified at runtime. MUST run off the main thread: the query blocks while the
 /// WindowServer is busy (measured up to ~27ms during a Space transition vs ~84µs idle for the whole screen).
 enum WindowServerQuery {
-    /// One batched query → a decoded snapshot per wid. The iterator getters read the local snapshot the
-    /// query returned, so the cost is one IPC for the batch, not one per field.
+    /// One batched query → a decoded snapshot per wid.
     static func query(_ wids: [CGWindowID]) -> [WsRawWindow] {
         guard !wids.isEmpty else { return [] }
         let result = SLSWindowQueryWindows(CGS_CONNECTION, wids as CFArray, SLSWindowQueryOptions.titles).takeRetainedValue()

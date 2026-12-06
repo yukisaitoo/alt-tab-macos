@@ -1,10 +1,12 @@
 import XCTest
 
-/// Pins the WindowServer notification ids to the ones observed on macOS 26, so a refactor that
-/// drops or renumbers a case fails here. It cannot detect a macOS that renumbers them.
+/// Notification-id decoding and `WsEventIngress` coalescing.
 final class WsEventRoutingTests: XCTestCase {
 
     // MARK: - A. Notification decoding
+
+    // Pins the WindowServer notification ids to the ones observed on macOS 26, so a refactor that
+    // drops or renumbers a case fails here. It cannot detect a macOS that renumbers them.
 
     func testKnownIdsDecode() {
         XCTAssertEqual(WsEventRouting.notification(811), .windowCreated)

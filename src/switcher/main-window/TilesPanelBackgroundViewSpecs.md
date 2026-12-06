@@ -9,9 +9,9 @@ No unit tests: the glass branch needs `NSGlassEffectView`, which exists only on 
 - **Made once, reused.** `TilesView` keeps one instance and calls `updateAppearance()` on reuse, so anything that
   varies with size is applied there, not at construction.
 - **Glass corners clip to the glass shape.** The backing layer clips to the same continuous corner radius as
-  `NSGlassEffectView`, which bounds the rectangular corner artifacts of #5757. This works around a rendering bug
-  without identifying it: disabling the window shadow, allowing glass layout, and clipping to a rectangle all
-  failed. On a later macOS, confirm the artifact is still there before keeping the rounded clip.
+  `NSGlassEffectView`, which bounds the rectangular corner artifacts. This works around a rendering bug without
+  identifying it: disabling the window shadow, allowing glass layout, and clipping to a rectangle don't fix it.
+  On a later macOS, confirm the artifact is still there before keeping the rounded clip.
 
 ## Manual check
 

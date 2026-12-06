@@ -61,23 +61,3 @@ replaces the old entry. Subscription results and callbacks carry the observer ge
 replaced, rebuilt or torn-down observer is ignored. A callback for a notification still subscribing is
 accepted: it proves the registration succeeded, and can arrive before the result. Teardown is generation-checked, and a reused pid starts
 from a fresh entry.
-
-## Window-node end reconciliation
-
-`AxElementEndPolicy` (in `TrackedWindowState.swift`). `AXUIElementDestroyed` ends one app-side element; it
-does not by itself end the window. The reducer moves the window to `axElementEnded` and joins two reads:
-
-- a fresh AX lookup can heal the cached element in place;
-- WindowServer absence confirms that the surface ended;
-- a retained surface plus a completed current-Space AX absence confirms a non-tab close; a non-tab window
-  the AX query did not cover stays `replacementPending`;
-- a tab needs positive evidence: a still-published sibling whose tab bar lost a tab, or no published window
-  on a Space the group was on still carrying the group's `AXTabGroup` (a whole-group close, where Finder
-  keeps the last surface). Every sibling is asked whether it is still published, even for a tab with no
-  count of its own, and a live sibling rules out the whole-group close. Without that evidence a tab stays
-  `replacementPending`;
-- a hidden app's AX absence is never a close: WeChat ends its window's element on ⌘H while the surface stays
-  (#6020). Only WindowServer absence can condemn it until the app is shown again.
-
-The join has a timeout. A found replacement or physical absence can decide from partial evidence; any other
-partial result stays inconclusive.

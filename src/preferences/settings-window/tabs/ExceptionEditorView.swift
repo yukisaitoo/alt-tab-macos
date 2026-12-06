@@ -189,15 +189,13 @@ class ExceptionEditorView: NSView {
 
     private func makeRowLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = NSFont.systemFont(ofSize: 13)
         label.lineBreakMode = .byWordWrapping
         label.maximumNumberOfLines = 0
         return label
     }
 
     private func refreshFromEntry() {
-        let bundleId = entry.bundleIdentifier
-        bundleIdField.stringValue = bundleId
+        bundleIdField.stringValue = entry.bundleIdentifier
         // the menus list every case in order (`makeHideRow`, `makeIgnoreRow`)
         hideDropdown.selectItem(at: entry.hide.index)
         ignoreDropdown.selectItem(at: entry.ignore.index)

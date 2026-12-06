@@ -46,7 +46,7 @@ extension NSScreen {
         guard case .window(let identity) = AttentionEngine.currentUserContext,
               let focusedWindow = Windows.byWindowId[identity.wid] else { return NSScreen.withActiveMenubar() }
         // Read the focused window's cached screen rather than refreshing it here: this runs on the show
-        // path (NSScreen.updatePreferred), and a fresh one needs the window's Spaces, a synchronous CGS call (#5721).
+        // path (NSScreen.updatePreferred), and a fresh one needs the window's Spaces, a synchronous CGS call.
         // The screen is refreshed on main as a reducer effect (`.updateScreenId`) on focus events and after the
         // off-main Spaces re-query lands (Applications.syncSpacesState); the only cost is a possibly-wrong
         // active screen on the very first summon of a never-yet-resolved window.

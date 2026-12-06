@@ -27,7 +27,7 @@ class DockBadgeView: NSView {
     private var attributedText: NSAttributedString
     private var textSize: NSSize
     /// "8888": every count up to `maxDigits` fits it, so a changing count never moves the badge.
-    private var widestDigitsWidth = CGFloat(0)
+    private let widestDigitsWidth: CGFloat
 
     init(badgeSize: CGFloat) {
         self.badgeSize = badgeSize
@@ -38,9 +38,9 @@ class DockBadgeView: NSView {
         text = "0"
         attributedText = NSAttributedString(string: text, attributes: [.font: badgeFont, .foregroundColor: textColor])
         textSize = attributedText.size()
-        super.init(frame: .zero)
         let widest = String(repeating: "8", count: BadgeSizing.maxDigits)
         widestDigitsWidth = NSAttributedString(string: widest, attributes: [.font: badgeFont]).size().width
+        super.init(frame: .zero)
         frame.size = frameSize(textWidth: widestDigitsWidth)
     }
 

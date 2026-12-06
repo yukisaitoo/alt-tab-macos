@@ -6,7 +6,7 @@ PRODUCT_BUNDLE_IDENTIFIER = com.yukisaitoo.alt-tab-macos
 // launch on `App.version`.
 CURRENT_PROJECT_VERSION = 11.10.2
 MACOSX_DEPLOYMENT_TARGET = 12.0 // the lowest target current Xcode supports
-SWIFT_VERSION = 5.8 // xcode 14.2 translates this to 5.0; xcode 16.2 as 5.8
+SWIFT_VERSION = 5.8
 SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
 INFOPLIST_FILE = Info.plist
 CODE_SIGN_ENTITLEMENTS = alt_tab_macos.entitlements

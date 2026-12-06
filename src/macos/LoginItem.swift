@@ -37,7 +37,7 @@ enum LoginItem {
     }
 
     private static func writePlistToDisk(_ enabled: Bool) throws {
-        var launchAgentsPath = (try? FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)) ?? URL(fileURLWithPath: "~/Library", isDirectory: true)
+        var launchAgentsPath = try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         launchAgentsPath.appendPathComponent("LaunchAgents", isDirectory: true)
         if !FileManager.default.fileExists(atPath: launchAgentsPath.path) {
             try FileManager.default.createDirectory(at: launchAgentsPath, withIntermediateDirectories: false)

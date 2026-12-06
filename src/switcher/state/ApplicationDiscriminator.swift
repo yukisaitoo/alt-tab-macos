@@ -45,7 +45,8 @@ class ApplicationDiscriminator {
     private static func isNotXpc(_ processIdentifier: pid_t, _ bundleIdentifier: String?) -> Bool {
         let memo = xpcByPid.withLock { $0[processIdentifier] }
         if let memo, memo.bundleId == bundleIdentifier { return !memo.isXpc }
-        // these private APIs are more reliable than Bundle.init? as it can return nil (e.g. for com.apple.dock.etci)
+        // Carbon Process Manager (public, deprecated) is used because Bundle(path:) can return nil, e.g. for
+        // com.apple.dock.etci
         var psn = ProcessSerialNumber()
         GetProcessForPID(processIdentifier, &psn)
         var info = ProcessInfoRec()

@@ -137,10 +137,8 @@ class AccessibilityPermission {
         set { statusLock.lock(); storedStatus = newValue; statusLock.unlock() }
     }
 
-    @discardableResult
-    static func update() -> PermissionStatus {
+    static func update() {
         status = detect()
-        return status
     }
 
     // `AXIsProcessTrusted` answers from an in-process cache, refreshed when the distributed `com.apple.accessibility.api`
@@ -189,7 +187,6 @@ class ScreenRecordingPermission {
         set { statusLock.lock(); storedStatus = newValue; statusLock.unlock() }
     }
 
-    @discardableResult
     static func update() -> PermissionStatus? {
         let detected = detect()
         if let detected { status = detected }
@@ -204,9 +201,9 @@ class ScreenRecordingPermission {
         if otherAppsWindowTitlesAreVisible() {
             return .granted
         }
-        // The user opted out of the prompt (#5548), so we must not call isGrantedOnSomeDisplay(): it shows the system
+        // The user opted out of the prompt, so we must not call isGrantedOnSomeDisplay(): it shows the system
         // prompt when ungranted. The skip flag only downgrades .notGranted to .skipped to suppress nagging; it never
-        // masks a real grant (#5739). CGPreflightScreenCaptureAccess is frozen per-process, so it only covers the
+        // masks a real grant. CGPreflightScreenCaptureAccess is frozen per-process, so it only covers the
         // launch state; a later grant is seen through the titles above.
         guard !Preferences.screenRecordingPermissionSkipped else {
             return CGPreflightScreenCaptureAccess() ? .granted : .skipped

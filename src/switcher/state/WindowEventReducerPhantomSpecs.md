@@ -11,14 +11,13 @@ Driven through `WindowEventReducer.reduce` directly rather than the replay harne
 `TestReducerRunner` does not model the windowless placeholder (`TestReducerRunnerSpecs.md`), so a scenario
 replay cannot observe `.removeWindowlessPlaceholder`.
 
-## The windowless placeholder follows the verdict (#5849)
+## The windowless placeholder follows the verdict
 
 An app whose only window looks phantom is indistinguishable from an app with no windows, so a windowless
 placeholder tile is added for it. When the window later un-phantoms, that placeholder is stale and must be
 dropped — on every path that can un-phantom it, including the CGS-list pass, which owns the authoritative
-verdict and is the path that actually clears an Electron app's latch. Otherwise Slack ends up with a real tile
-AND a windowless tile, permanently ("it appears twice in the list and won't change even if I wait or switch
-windows").
+verdict and is the path that actually clears an Electron app's latch. Otherwise the app keeps a real tile AND
+a windowless tile at once, permanently.
 
 - Un-phantoming emits `.removeWindowlessPlaceholder`.
 - Becoming phantom never emits a removal: the app is becoming windowless, which is exactly when the

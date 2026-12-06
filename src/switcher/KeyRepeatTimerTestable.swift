@@ -1,8 +1,7 @@
 import Foundation
 
-/// Pure decision for the artificial key-repeat: given wall-clock timestamps, should this repeat tick actually
-/// advance the selection? Extracted from `KeyRepeatTimer` so the timing rule is unit-tested in isolation
-/// (no timer, no DispatchSource, no AppKit). See `KeyRepeatTimerSpecs.md`.
+/// Pure decision for the artificial key-repeat, given `systemUptime` timestamps: should this tick advance the
+/// selection? See `KeyRepeatTimerSpecs.md`.
 enum KeyRepeatTimerTestable {
     /// If `panelShownAt` is unknown, fall back to arm-relative timing after this extra budget so hold-to-cycle
     /// can't get permanently wedged.
@@ -20,10 +19,10 @@ enum KeyRepeatTimerTestable {
 
     /// Stop when the shortcut is known released, by its own event or by reading the key itself.
     ///
-    /// **The key's physical state is read because Carbon's hotkey-released event can go missing** (#6075).
+    /// **The key's physical state is read because Carbon's hotkey-released event can go missing.**
     /// While the hold modifier stays down, that event is the only thing that sets a key shortcut's state to
-    /// `.up`, so without it the timer kept cycling after a single tap, pinned the selection on the last tile
-    /// (cycling refuses to wrap while the timer runs), and every later tap was refused the same way. The read
+    /// `.up`, so without it the timer would keep cycling after a single tap, pin the selection on the last tile
+    /// (cycling refuses to wrap while the timer runs), and refuse every later tap the same way. The read
     /// stays true for a held key while Secure Input is on (checked with a synthetic F19 press).
     static func shouldStop(shortcutIsUp: Bool, keyIsPhysicallyDown: Bool?, holdModifierIsReleased: Bool) -> Bool {
         shortcutIsUp || keyIsPhysicallyDown == false || holdModifierIsReleased
@@ -45,8 +44,8 @@ enum KeyRepeatTimerTestable {
     /// the main thread is busy, and a tick that waited is not evidence that the key is still held: the key-up
     /// that would have stopped the timer is an event source, and the run loop drains the whole main dispatch
     /// queue before it reads the next event, so a backlog of ticks is always applied BEFORE the release that
-    /// cancels them. A stall after the panel was ordered front made every queued tick eligible at once and
-    /// walked the selection ~8 tiles (#5977).
+    /// cancels them. A stall after the panel is ordered front would otherwise make every queued tick eligible at
+    /// once and walk the selection ~8 tiles.
     static func shouldApplyArtificialRepeat(now: TimeInterval, firedAt: TimeInterval, armedAt: TimeInterval,
                                             panelShownAt: TimeInterval?,
                                             initialDelay: TimeInterval, repeatRate: TimeInterval) -> Bool {

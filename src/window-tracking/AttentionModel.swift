@@ -37,15 +37,12 @@ enum AttentionModel {
             let before = state.visibleFront
             state.frontProcess = process
             state.awaitingAnswer.remove(process)
-            // One bounded read, one trigger. An app activation names NO window from any source when the
-            // app's focused window did not change — measured, and it is the one hole nothing else fills.
+            // One bounded read, one trigger (`AttentionModelSpecs.md`).
             guard let fact = state.focusedWindow[process] else { return .readFocusedWindow(process) }
             guard fact.target != before else { return .none }
             return .front(fact.target)
         case let .frontProcessChangedAwaitingAnswer(process):
-            // An answer already on its way beats the one already here (see the input case). Fronting the
-            // stored fact walks the window the user is leaving to the top of the order and leaves it one tile
-            // from the next summon's default pick.
+            // An answer already on its way beats the one already here (`AttentionModelSpecs.md`).
             guard isLive(state, process) else { return .ignored(.staleGeneration) }
             state.frontProcess = process
             state.awaitingAnswer.insert(process)
@@ -54,10 +51,7 @@ enum AttentionModel {
             guard isLive(state, observed.process) else { return .ignored(.staleGeneration) }
             guard let target = eligible(observed, representative) else { return .ignored(.ineligible) }
             let process = target.process
-            // Per-process monotonicity, and nothing else is compared. Sequences are allocated on arrival,
-            // so this only ever bites the one answer that carries an OLDER sequence than its arrival: the
-            // bounded read, which is issued at the activation and lands after whatever the app said in the
-            // meantime. Across processes nothing is compared at all.
+            // Per-process monotonicity, and nothing else is compared (`AttentionModelSpecs.md`).
             if let existing = state.focusedWindow[process], sequence < existing.sequence {
                 return .ignored(.staleSequence)
             }
@@ -69,8 +63,7 @@ enum AttentionModel {
             state.focusedWindow[process] = FocusedWindowFact(observed: observed, target: target,
                 sequence: sequence)
             if namer.carriesTheFrontProcess { state.frontProcess = process }
-            // Every namer writes a fact, never a command. A late answer from an app the user has already
-            // left updates that app's entry and moves nothing.
+            // Every namer writes a fact, never a command (`AttentionModelSpecs.md`).
             guard state.frontProcess == process, owesFront || !repeats(before, observed, target) else {
                 return .recorded(target)
             }
@@ -88,7 +81,7 @@ enum AttentionModel {
     /// the same tile is a move. A tab just moved to a window of its own is named while its old group still
     /// lists it, so the fact records the old group's tile; the user's switch to that group then names the
     /// tile the fact already holds, and comparing tiles alone would leave the moved window first in the order
-    /// (`testANewWindowNamedBehindTheTileThatHoldsTheFrontMovesTheFront`, #6093).
+    /// (`testANewWindowNamedBehindTheTileThatHoldsTheFrontMovesTheFront`).
     private static func repeats(_ before: FocusedWindowFact?, _ observed: WindowIdentity,
                                 _ target: WindowIdentity) -> Bool {
         before?.target == target && before?.observed == observed
@@ -192,8 +185,8 @@ enum AttentionModelDecision: Equatable {
     /// a fact landed, and nothing the user can see moved: either for an app that is not in front, or naming
     /// the window that already held the front
     case recorded(WindowIdentity)
-    /// this process took the front and nobody has ever named a window for it. Fire exactly one
-    /// `kAXFocusedWindow` read, off-main, with a 250 ms messaging timeout.
+    /// this process took the front and nobody has ever named a window for it. Fire exactly one bounded
+    /// `kAXFocusedWindow` read, off-main (`AttentionOrderSpecs.md`, Timing bounds).
     case readFocusedWindow(ProcessGeneration)
     case ignored(AttentionIgnoreReason)
     case none

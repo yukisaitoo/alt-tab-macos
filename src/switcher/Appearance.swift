@@ -32,7 +32,7 @@ enum Appearance {
 
     private static func updateSize() {
         maxWidthOnScreen = AppearanceTestable.comfortableWidth(NSScreen.preferred.physicalSize().map { $0.width })
-        updateSizes()
+        updateMetrics()
         updateFont()
     }
 
@@ -41,7 +41,7 @@ enum Appearance {
         fontColor = isDark ? .white.withAlphaComponent(0.85) : .black.withAlphaComponent(0.8)
     }
 
-    private static func updateSizes() {
+    private static func updateMetrics() {
         let isHorizontalScreen = NSScreen.preferred.isHorizontal()
         windowPadding = 14
         windowCornerRadius = 20

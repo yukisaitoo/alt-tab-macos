@@ -164,7 +164,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
         XCTAssertTrue(effects.isEmpty)
     }
 
-    // MARK: the front of the MRU after a removal (#5346)
+    // MARK: the front of the MRU after a removal
 
     /// Another app holds slot 1, but focus never crosses apps because a window closed: the frontmost app's
     /// own next window takes the front, and `.applyFocus` names it so the live model agrees.
@@ -365,7 +365,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
 
     /// **Closing the front window is not a claim about the user.** Something has to take the slot, so this
     /// repair keeps writing where no attention decision exists. The successor stays inside the same app,
-    /// which is the #5346 rule this test must not disturb.
+    /// which is the removal rule this test must not disturb.
     func testAStructuralRepairStillWrites() {
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "REAPER", order: 0),
                        trackedWindow(Self.reaperDialogWid, Self.reaperPid, "Dialog", order: 1),
@@ -534,7 +534,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
     }
 
     /// The chain must name BOTH sides: one that names only the held window is what a fullscreen transition
-    /// arms, and the window the app answers with is not in it (#6017).
+    /// arms, and the window the app answers with is not in it.
     func testSemanticFocusDoesNotCarryAHeldWindowOutsideTheChain() {
         let incomingWid: CGWindowID = 900
         var s = state([trackedWindow(Self.reaperMainWid, Self.reaperPid, "Window 1", order: 0),
@@ -564,8 +564,7 @@ final class WindowEventReducerFocusTests: XCTestCase {
 
     // MARK: App Exposé — the re-show around a pick
 
-    /// A window of the front app the user had not opened in a long time — the one the reporter picked out of
-    /// App Exposé, and the one their MRU came back claiming was the most recent.
+    /// A long-unfocused window of the front app.
     private static let reaperStaleWid: CGWindowID = 4601
 
     /// The wids in the order the switcher would draw them.
@@ -578,8 +577,8 @@ final class WindowEventReducerFocusTests: XCTestCase {
     /// App Exposé shows every window of the front app, and the pick puts them all back at once: a burst of
     /// order-ins in the OS's layout order rather than the user's, with no order-out in front of them, either
     /// side of the click that named the window they chose. Read as in-app raises, those order-ins walk the
-    /// app's OTHER windows to the top behind the pick, which is how a Chrome window untouched for hours came
-    /// back sitting at the front of the switcher.
+    /// app's OTHER windows to the top behind the pick, putting a window untouched for hours at the front of
+    /// the switcher.
     ///
     /// Another app's window sits BETWEEN the app's own windows in the order, because that is what makes the
     /// damage visible: with them already adjacent, a burst that re-fronts all three changes nothing anybody

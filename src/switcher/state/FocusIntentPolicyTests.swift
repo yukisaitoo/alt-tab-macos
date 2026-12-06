@@ -1,7 +1,6 @@
 import XCTest
 
-/// Pins the supersede-and-repair rule that keeps a slow focus operation from raising its window after a
-/// faster one already switched. See FocusIntentPolicySpecs.md.
+/// See FocusIntentPolicySpecs.md.
 final class FocusIntentPolicyTests: XCTestCase {
     private let safari: pid_t = 500
     private let terminal: pid_t = 600

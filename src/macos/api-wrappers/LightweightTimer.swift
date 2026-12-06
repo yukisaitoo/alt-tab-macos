@@ -12,14 +12,13 @@ class LightweightTimer {
     var elapsedMilliseconds: Double {
         let now = mach_absolute_time()
         let nanos = Double(now - start) * Self.timebaseRatio
-        return nanos / 1_000_000 // ns → ms
+        return nanos / 1_000_000
     }
 
     init() {
         start = mach_absolute_time()
     }
 
-    /// Returns true if the given number of milliseconds has passed
     func hasElapsed(milliseconds: Double) -> Bool {
         elapsedMilliseconds >= milliseconds
     }

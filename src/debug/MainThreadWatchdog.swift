@@ -14,7 +14,7 @@ import Foundation
 /// <0x100000000 + OFF>` resolves it. Any load address works, as long as the address passed is that load
 /// address plus OFF.
 enum MainThreadWatchdog {
-    static let thresholdInMs = 100.0
+    private static let thresholdInMs = 100.0
     private static let intervalInMs = 50
     private static let maxSamples = 20
     private static let maxFrames = 64
@@ -45,7 +45,7 @@ enum MainThreadWatchdog {
         // A static is initialized on first access, which may allocate: that must not happen while main is suspended.
         frameBuffer.initialize(repeating: 0, count: maxFrames)
         // The first register read resolves imported Swift metadata. Do it before suspending a thread that
-        // may hold the runtime metadata lock (the C-12 startup timeout captured both sides of that deadlock).
+        // may hold the runtime metadata lock.
         _ = walkStack()
         observeRunLoop()
         startTimer()

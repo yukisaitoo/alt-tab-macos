@@ -39,13 +39,12 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testOnScreenWindowsAreNotFoldedIntoAFullscreenNewcomer() {
-        // #5954, from the reporter's `--detailed-list`: four Firefox windows at one frame (1147x719 @ 0,26),
-        // one of them entering fullscreen, the other three reading Space-less. Geometry folded the three
-        // behind the newcomer and the switcher showed ONE of the four — "a window is missing, and when it
-        // comes back a different one goes missing". Firefox exposes no AXTabGroup (probed live), so the
-        // fullscreen clause is the only confirmation available and nothing could ever dissolve the result.
-        // The WindowServer's ordered-in bit is what the fold was missing: a real background tab is ordered
-        // OUT, so an on-screen member is a real window whose Space membership we lost, not a tab.
+        // From a reporter's window list: four Firefox windows at one frame (1147x719 @ 0,26), one of them
+        // entering fullscreen, the other three reading Space-less. Folding the three behind the newcomer would
+        // show ONE of the four. Firefox exposes no AXTabGroup (probed live), so the fullscreen clause is the
+        // only confirmation available and nothing could ever dissolve the result. The WindowServer's
+        // ordered-in bit decides it: a real background tab is ordered OUT, so an on-screen member is a real
+        // window whose Space membership we lost, not a tab.
         let size = CGSize(width: 1147, height: 719), pos = CGPoint(x: 0, y: 26)
         let goingFullscreen = tw(wid: 54689, size: size, position: pos, spaceIds: [9], isFullscreen: true,
             isOrderedIn: true, lastFocusOrder: 0)
@@ -66,10 +65,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testTabCountConfirmsWhenTitlesCannot() {
-        // #5785: stock Terminal composes its WINDOW title from components its TAB title has no setting for
+        // Stock Terminal composes its WINDOW title from components its TAB title has no setting for
         // ("~/Documents — -zsh ▸ -zsh — 80×23" vs "~/Documents"), so `matchSiblings` names nobody and
         // `tabbedSiblingWids` stays nil forever — the confirmation this gate normally waits for can never
-        // arrive and the tabs churned as separate tiles. The AXTabGroup's COUNT is the half of that read
+        // arrive, and the tabs would churn as separate tiles. The AXTabGroup's COUNT is the half of that read
         // which is never in doubt, so it confirms the cluster on its own.
         let visible = tw(wid: 1, spaceIds: [1], title: "~/Documents — -zsh — 80×23", tabCount: 2)
         let background = tw(wid: 2, spaceIds: [], title: "~ — -zsh — 80×23")
@@ -183,7 +182,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testNormalUnconfirmedNotGrouped() {
-        // #5830: separate normal windows of one app sharing a default size, one briefly Space-less (a flaky
+        // Separate normal windows of one app sharing a default size, one briefly Space-less (a flaky
         // CGS read or a mid-transition strip). Not fullscreen, never AX-confirmed as tabs → NOT grouped.
         // `tabCount` 0 is also what a window whose tabs are gone reads: the reducer retires it when a read
         // returns no AXTabGroup for a window that is in no group, so a stale count cannot open the gate.
@@ -261,8 +260,8 @@ final class TabGroupResolverTests: XCTestCase {
     func testJoinsExistingGroupWhenBackgroundAlreadyTabbed() {
         // A new active tab of a FULLSCREEN group: AX can't read its AXTabGroup and its own fullscreen flag
         // lags discovery, so the visible is unconfirmed — but a Space-less same-size background tab is ALREADY
-        // grouped (tabbedSiblingWids), which confirms the cluster is a real tab group the new visible joins.
-        // Without this the new tab stayed a separate 2nd tile on fullscreen tab switches.
+        // grouped (tabbedSiblingWids), which confirms the cluster is a real tab group the new visible joins;
+        // otherwise the new tab would stay a separate 2nd tile on fullscreen tab switches.
         let visible = tw(wid: 1, spaceIds: [1])  // new active: not fullscreen, no link yet
         let bgTabbed = tw(wid: 2, spaceIds: [], isTabbed: true, tabbedSiblingWids: [3, 2])
         XCTAssertEqual(TabGroupResolver.geometryGroups([visible, bgTabbed]),
@@ -283,8 +282,8 @@ final class TabGroupResolverTests: XCTestCase {
     func testGeometryPrefersEstablishedVisibleOverBackgroundTab() {
         // Hysteresis: `normalizeGroupVisibility` backfills the active's Space onto every background tab, so several members
         // hold a Space. Geometry must keep the ESTABLISHED visible (`!isTabbed`) as the representative, not
-        // reassign it to a background tab that merely also holds a (backfilled) Space — that flip changed
-        // which wid is shown and flickered its thumbnail. Ordered so a tabbed member comes first.
+        // reassign it to a background tab that merely also holds a (backfilled) Space — that flip would change
+        // which wid is shown and flicker its thumbnail. Ordered so a tabbed member comes first.
         let tabbedBg = tw(wid: 1, spaceIds: [1], isTabbed: true, tabbedSiblingWids: [3, 1, 2])
         let realVisible = tw(wid: 3, spaceIds: [1], isTabbed: false, tabbedSiblingWids: [3, 1, 2])
         let spaceless = tw(wid: 2, spaceIds: [], isTabbed: true, tabbedSiblingWids: [3, 1, 2])
@@ -312,8 +311,8 @@ final class TabGroupResolverTests: XCTestCase {
 
     func testOnScreenWindowNeverClaimedAsTab() {
         // An on-Space, non-tabbed window is by definition NOT an inactive tab — even with a matching title
-        // and close position (Finder cmd-N: new window, same name, cascaded ~28px). Without this, the new
-        // window was claimed to fill a title whose real tab has no window and vanished from the switcher.
+        // and close position (Finder cmd-N: new window, same name, cascaded ~28px). Claimed to fill a title
+        // whose real tab has no window, the new window would vanish from the switcher.
         let active = tw(wid: 1, title: "lwouis")
         let newWindow = tw(wid: 2, position: CGPoint(x: 128, y: 128), spaceIds: [1], title: "lwouis")
         let m = TabGroupResolver.matchSiblings(active: active, axTitles: ["lwouis", "lwouis"],
@@ -343,7 +342,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testStillTabbedSiblingKeptDespiteNoTitle() {
-        // #5830 stability: a window still tabbed into this group (isTabbed + tabbedSiblingWids ∋ active) is
+        // Stability: a window still tabbed into this group (isTabbed + tabbedSiblingWids ∋ active) is
         // kept even when no AX title names it — a renamed/duplicate title must not flap it out.
         let active = tw(wid: 1, title: "git")
         let sibling = tw(wid: 2, title: "old", isTabbed: true, tabbedSiblingWids: [1, 2])
@@ -386,7 +385,7 @@ final class TabGroupResolverTests: XCTestCase {
 
     func testOtherGroupTabsNotUntabbed() {
         // A same-app window belonging to a DIFFERENT tab group (its `tabbedSiblingWids` doesn't contain this
-        // active) is neither kept nor un-tabbed here — the two groups don't churn each other (#5830).
+        // active) is neither kept nor un-tabbed here — the two groups don't churn each other.
         let active = tw(wid: 1, title: "git")
         let otherGroupTab = tw(wid: 9, title: "x", isTabbed: true, tabbedSiblingWids: [8, 9])
         let m = TabGroupResolver.matchSiblings(active: active, axTitles: ["git"],
@@ -442,11 +441,11 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testFramelessActiveKeepsThePromotedRepresentative() {
-        // Measured live 2026-08-31: mid Cmd+T burst the incoming tab is 0x0, so normalize left the previous
-        // tab as the group's presentable representative — un-tabbed and on screen, which no claim path can
-        // re-take. The discovery read kept it; the plain `axMainWindow` read that landed in the same
-        // millisecond had no `activeIsNewlyDiscovered` and untabbed it, and the burst drew 3 Finder tiles
-        // instead of 2 until the geometry pass repaired it.
+        // A frameless active keeps the promoted representative. Mid Cmd+T burst the incoming tab is 0x0
+        // (measured live), so normalize leaves the previous tab as the group's presentable representative —
+        // un-tabbed and on screen, which no claim path can re-take. A plain `axMainWindow` read landing in the
+        // same millisecond has no `activeIsNewlyDiscovered`, and untabbing the representative there would draw
+        // one Finder tile too many until the geometry pass repairs it.
         let active = tw(wid: 3, size: .zero, position: .zero, title: "lwouis", tabbedSiblingWids: [1, 2, 3],
                         lastFocusOrder: 0, tabCount: 3)
         let rep = tw(wid: 2, title: "lwouis", tabbedSiblingWids: [1, 2, 3], isOrderedIn: true, lastFocusOrder: 1)
@@ -591,10 +590,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testDynamicTitleMismatchKeepsSibling() {
-        // The cause-B flap: the AXTabGroup reports the inactive tab as "B2" (Terminal renamed it)
-        // but the tracked window still reads "B1". Title equality fails, yet the sibling is still tabbed into
-        // this group, so it's KEPT (not dropped, not shown as a separate window) and "B2" is NOT reported
-        // untracked (we already hold that tab). The #5830 stability rule.
+        // A renamed inactive tab must not be ejected from its group: the AXTabGroup reports it as "B2"
+        // (Terminal renamed it) but the tracked window still reads "B1". Title equality fails, yet the sibling
+        // is still tabbed into this group, so it's KEPT (not dropped, not shown as a separate window) and "B2"
+        // is NOT reported untracked (we already hold that tab). The stability rule.
         let active = tw(wid: 1, title: "A", tabbedSiblingWids: [1, 2])
         let stale = tw(wid: 2, title: "B1", isTabbed: true, tabbedSiblingWids: [1, 2])
         let m = TabGroupResolver.matchSiblings(active: active, axTitles: ["A", "B2"],
@@ -606,7 +605,7 @@ final class TabGroupResolverTests: XCTestCase {
     // MARK: - B2. matchSiblings — the group token
 
     func testTokenClaimsSiblingNoTitleCanName() {
-        // #5785's shape: Terminal composes tab titles unlike window titles, so no title names the sibling and
+        // Terminal composes tab titles unlike window titles, so no title names the sibling and
         // the frames disagree (the tab bar resized the active). Both windows named the same AXTabGroup
         // element, which settles it without either.
         let active = tw(wid: 1, title: "1. bash", tabGroupToken: 77)
@@ -702,10 +701,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testSpacelessTabIsNotFiledUnderASameFrameWindowOnAnotherSpace() {
-        // #6146, AltTab launched over two tabbed windows sharing one frame, one per Space (window rig in a VM).
-        // Tab 95 had been looked for on 96's behalf, yet geometry handed it to 89, the Space 1 window: nothing
-        // in a frame or a Space says whose a Space-less tab is when two windows share both. This fixture makes
-        // 96 the visible; the next test makes 89 the visible, the shape of the reported theft.
+        // AltTab launched over two tabbed windows sharing one frame, one per Space. Tab 95 was looked for on
+        // 96's behalf, and geometry must not hand it to 89, the Space 1 window: nothing in a frame or a Space
+        // says whose a Space-less tab is when two windows share both. This fixture makes 96 the visible; the
+        // next test makes 89 the visible, the shape of the reported theft.
         let size = CGSize(width: 900, height: 600), pos = CGPoint(x: 60, y: 172)
         let home = tw(wid: 89, size: size, position: pos, spaceIds: [1], tabbedSiblingWids: [89, 88],
                       isOrderedIn: true, lastFocusOrder: 0, tabCount: 3)
@@ -733,9 +732,9 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testSharedTitleDoesNotClaimTabsOfASameFrameWindowOnAnotherSpace() {
-        // #6146 with Ghostty in a VM: every tab of both same-frame windows reads "~". The Space 2 window's read
-        // claimed two of the Space 1 window's tabs, the other window claimed the rest, and selecting any of them
-        // later fused both windows. Four unlinked "~" tabs for two "~" slots name nobody.
+        // Same-frame windows on different Spaces must not share tabs. With Ghostty, every tab of both windows
+        // reads "~", so the Space 2 window's read could claim two of the Space 1 window's tabs and selecting
+        // any of them later would fuse both windows. Four unlinked "~" tabs for two "~" slots name nobody.
         let frame = (size: CGSize(width: 888, height: 584), pos: CGPoint(x: 0, y: 70))
         let active = tw(wid: 133, size: frame.size, position: frame.pos, spaceIds: [14], title: "~",
                         isOrderedIn: true, tabCount: 3, tabGroupToken: 83)
@@ -755,10 +754,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testStabilityDoesNotKeepMembersReadInAnotherTabGroup() {
-        // #6146, from the window rig in a VM: two same-frame tabbed windows on two Spaces. Launch geometry filed
-        // tab 153 of the Space 2 window under the Space 1 window (147 and its tabs, all read with token 49).
-        // Selecting 153 reads token 65 and names only its own window's tabs, yet the stability rule kept every
-        // linked member, so both windows became one group and each Space showed nothing.
+        // Two same-frame tabbed windows on two Spaces, with tab 153 of the Space 2 window filed under the
+        // Space 1 window (147 and its tabs, all read with token 49). Selecting 153 reads token 65 and names only
+        // its own window's tabs, so the stability rule must not keep the members read in the other tab group:
+        // both windows would become one group and each Space would show nothing.
         let active = tw(wid: 153, spaceIds: [2], title: "Window Lab 5", tabbedSiblingWids: [147, 146, 139, 153],
                         isOrderedIn: true, lastFocusOrder: 0, tabCount: 3, tabGroupToken: 65)
         let ownTab = tw(wid: 154, spaceIds: [], title: "Window Lab 6", isTabbed: true,
@@ -779,7 +778,7 @@ final class TabGroupResolverTests: XCTestCase {
 
     // MARK: - C. positionsCompatible
 
-    func testFullscreenFallsBackToTitle() {
+    func testFullscreenWaivesPositionCheck() {
         let a = tw(wid: 1, position: CGPoint(x: 0, y: 0), isFullscreen: true)
         let b = tw(wid: 2, position: CGPoint(x: 999, y: 999))
         XCTAssertTrue(TabGroupResolver.positionsCompatible(a, b))
@@ -793,8 +792,7 @@ final class TabGroupResolverTests: XCTestCase {
 
     func testNearbyButNotIdenticalPositionsIncompatible() {
         // macOS CASCADES new windows by 29px, so "close" is precisely where a SECOND window lives
-        // (`testCascadedWindowTabsAreNotClaimedAcrossWindows`: two same-size Finder windows one cascade
-        // step apart swallowed each other). A tab IS its parent's frame: same window ⇒ same position, exactly.
+        // (`testCascadedWindowTabsAreNotClaimedAcrossWindows`). Same window ⇒ same position, exactly.
         let a = tw(wid: 1, position: CGPoint(x: 100, y: 100))
         let b = tw(wid: 2, position: CGPoint(x: 120, y: 130))
         XCTAssertFalse(TabGroupResolver.positionsCompatible(a, b))
@@ -906,8 +904,8 @@ final class TabGroupResolverTests: XCTestCase {
 
     // MARK: - dragOutVerdict and geometry: what the handover pair decides
     //
-    // Each states a case where two candidate windows are identical on every fact the kernel has EXCEPT who
-    // handed over to whom — so neither is closable by tightening geometry.
+    // Each is a case the handover pair (`replacedWid`/`replacedByWid`) decides and frames cannot: the frames
+    // are identical, not yet known, or point the wrong way.
 
     /// **The stacked-windows theft.** Terminal opens each new window at the SAME position and size, so two
     /// windows of one app can be identical in every geometric fact. Tab X backgrounds inside window A; before
@@ -968,10 +966,11 @@ final class TabGroupResolverTests: XCTestCase {
             pairingWindowElapsed: false), true)
     }
 
-    /// Three Finder tabs all titled "Recents": the group was formed from titles before the visible tab was
-    /// matched, so its representative was a background tab. The switch's joiner replaced the visible tab,
-    /// which geometry folded into the group before the check. Read as a drag-out, it split the window into
-    /// two tiles under an open switcher (macOS 15, 2026-10-04).
+    /// A joiner that replaced a member of its own group is a tab switch, not a drag-out. Three Finder tabs
+    /// all titled "Recents": the group was formed from titles before the visible tab was matched, so its
+    /// representative is a background tab. The switch's joiner replaced the visible tab, which geometry
+    /// folded into the group before the check. Read as a drag-out, it would split the window into two tiles
+    /// under an open switcher.
     func testAJoinThatReplacedAMemberOfItsOwnGroupIsATabSwitch() {
         var joiner = tw(wid: 67, spaceIds: [1])
         joiner.replacedWid = 69
@@ -1058,10 +1057,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testHoldsWhenAMintedTabSwitchAnnouncedItselfViaAnUntrackedSpaceJoin() {
-        // Finder mints a brand-new wid per tab switch and emits NO create for it — only a 1325 onto
-        // the visible Space, one beat before the outgoing tab's 1326. That join is as much a replacement
-        // signal as an 811; without this leg the outgoing rep went phantom and the tile vanished ~800ms
-        // until the minted wid's discovery re-claimed the group.
+        // An untracked Space join counts as a replacement signal.
         XCTAssertTrue(TabGroupResolver.shouldHoldVisibleThroughDiscovery(
             isTabbed: false, becomesSpaceless: true, hadRecentWindowCreate: false,
             hadRecentUntrackedSpaceJoin: true))
@@ -1118,12 +1114,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testAnotherFullscreenWindowIsNotAReplacement() {
-        // Live: bursting ⌘T inside a FULLSCREEN Finder window while a second fullscreen Finder window
-        // sat on another Space made the first window's tile go out and come back. Every fullscreen window is
-        // screen-sized at 0,0, so `sameFrame` — which normally proves "same window", since separate windows
-        // of one app are cascaded 29px apart — matched the unrelated window on Space 4594 and released the
-        // hold early, leaving the group with nothing to show. A window SETTLED on a Space the held tab is not
-        // on is a different window, whatever its frame says.
+        // A window SETTLED on a Space the held tab is not on is a different window, whatever its frame says.
         let held = tw(wid: 1, size: CGSize(width: 1440, height: 900), position: .zero, spaceIds: [5335])
         let otherFullscreen = tw(wid: 2, size: CGSize(width: 1440, height: 900), position: .zero,
                                  spaceIds: [4594])
@@ -1133,10 +1124,8 @@ final class TabGroupResolverTests: XCTestCase {
         XCTAssertTrue(TabGroupResolver.hasPresentableReplacement(for: held, among: [held, ownNextTab]))
     }
 
-    /// The live flicker: the held tab is Space-LESS — that is what being held MEANS, its 1326 just landed —
-    /// so "is the candidate settled somewhere else?" cannot be answered against the held window's current
-    /// Space (`held.spaceIds` is empty in exactly the case that matters). It has to be answered against the
-    /// Space it just LEFT (`lastLeftSpaceId`).
+    /// The held tab is Space-LESS, so a replacement is judged against the Space it just LEFT
+    /// (`lastLeftSpaceId`).
     func testReplacementIsJudgedAgainstTheSpaceTheHeldTabJustLeft() {
         var held = tw(wid: 91409, size: CGSize(width: 1440, height: 900), position: .zero, spaceIds: [])
         held.lastLeftSpaceId = 5335
@@ -1159,10 +1148,10 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     // MARK: - F. dissolution (owned by `TabGroupsTable`, not the resolver)
+    //
+    // These pin `TabGroupsTable.remove`.
 
-    /// Dissolution is not a resolver decision: membership IS the table, so a function taking a sibling array
-    /// and a set of still-present wids would take two redundant inputs. These pin `TabGroupsTable.remove`,
-    /// which is what the app actually calls.
+    /// One group with `wids[0]` as representative.
     private func table(_ wids: [CGWindowID]) -> TabGroupsTable {
         var t = TabGroupsTable()
         _ = t.form(wids, representative: wids[0], reason: "test", repPicker: { r, _ in r.first })

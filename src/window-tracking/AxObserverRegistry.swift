@@ -4,15 +4,17 @@ import ApplicationServices
 /// **One `AXObserver` per live process generation, and nothing per window.**
 ///
 /// An observer created for a pid and subscribed on the APPLICATION element receives the descendant window
-/// notifications this needs. Per-window observers are therefore redundant, and orphaned per-window runloop
-/// sources caused #5612's reported 399 GB virtual-memory growth. The observer count here is one per eligible
-/// process and is independent of how many windows that process has.
+/// notifications this needs. Per-window observers are therefore redundant: the observer count here is one per
+/// eligible process and is independent of how many windows that process has. An observer's runloop source is
+/// removed explicitly when it is released, rather than left to the observer's deallocation: a source still
+/// installed keeps delivering into a generation that no longer exists.
 ///
 /// This provider contributes the app-side story: focus, titles, tab groups, and AX-node creation/end. An AX
 /// edge may prompt discovery or reconciliation, but WindowServer evidence still admits and physically retires
 /// surfaces. An AX failure must not remove a window, block another process, or delay the first frame.
 ///
-/// Results feed `AttentionDriver`, which is what turns them into a window order.
+/// Focus answers go to `AttentionEngine.axSemanticFocus`; see `AttentionOrderSpecs.md` for how they reach the
+/// window order.
 ///
 /// Threading: `observers` and `health` belong to `BackgroundWork.axSemanticsThread` and are only touched
 /// there. Callbacks arrive on that thread and hand any IPC to `AXCallScheduler`, so a wedged app stalls its
@@ -74,7 +76,7 @@ class AxObserverRegistry {
         }
     }
 
-    static func forgetTrackedElements(pid: pid_t) {
+    private static func forgetTrackedElements(pid: pid_t) {
         trackedElements.withLock { $0[pid] = nil }
         nonWindowElements.withLock { $0[pid] = nil }
     }
@@ -228,8 +230,6 @@ class AxObserverRegistry {
         CFRunLoopAddSource(runLoop, AXObserverGetRunLoopSource(entry.observer), .commonModes)
     }
 
-    /// Deliberately narrow. `kAXFocusedUIElementChanged` is NOT here and must never be: subscribing to it
-    /// harmed JetBrains-derived apps, LibreOffice and MATLAB.
     private func subscribeAll(_ process: ProcessGeneration) {
         for capability in AxNotificationCapability.allCases {
             subscribe(process, capability)
@@ -270,7 +270,7 @@ class AxObserverRegistry {
                 // The rescan is owed a fresh surface budget or it cannot act on what this moment just
                 // taught it: the inventory sweep's give-up is keyed to the app's window set, so the
                 // verdicts it reached while this process was silent would refuse this very pass, and the
-                // app would keep its icon placeholder for as long as it keeps its window set still (#6031).
+                // app would keep its icon placeholder for as long as it keeps its window set still.
                 Applications.forgetAcquisitionFailures(pid: process.pid)
                 Applications.manuallyRefreshAllWindows()
             }
@@ -298,7 +298,7 @@ class AxObserverRegistry {
 
     /// An element that outlived its window (Electron and Zoom replace one without sending a destroy) makes
     /// every later call return `.invalidUIElement`. The cure is a new observer generation, not a retry; the
-    /// policy decides whether it is created now or after a cooldown.
+    /// policy decides whether it is created now, after a cooldown, or not until the next trigger.
     private func rebuild(_ process: ProcessGeneration, _ decision: AxObserverHealthDecision) {
         releaseObserver(process.pid)
         dropQueuedSubscriptions(process.pid)
@@ -314,9 +314,7 @@ class AxObserverRegistry {
 
     // MARK: teardown
 
-    /// **Synchronous invalidation.** The runloop source is removed explicitly rather than left to the
-    /// observer's deallocation: orphaned sources are what leaked in #5612, and a source still installed keeps
-    /// delivering into a generation that no longer exists.
+    /// **Synchronous invalidation**, runloop source included (see the type doc).
     private func teardown(_ pid: pid_t) {
         guard let process = health.entries[pid]?.process else { return }
         _ = AxObserverHealth.reduce(&health, .teardown(process))
@@ -346,8 +344,8 @@ class AxObserverRegistry {
     }
 
     /// Runs on the observer thread. It makes no AX call itself: each edge's reads go to `AXCallScheduler`, so a
-    /// wedged app cannot hold this runloop. What each edge reads is on `refreshTitle`, `windowCreated`,
-    /// `resolveWid` and `readTabGroup`.
+    /// wedged app cannot hold this runloop. What each edge reads is on `refreshTitle`, `windowCreated` and
+    /// `resolveWid`.
     private func handle(_ pid: pid_t, _ observerGeneration: UInt64, _ capability: AxNotificationCapability,
                         _ element: AXUIElement) {
         guard let entry = observers[pid], entry.observerGeneration == observerGeneration else { return }
@@ -371,8 +369,8 @@ class AxObserverRegistry {
     /// window continuously.
     ///
     /// **The role decides whether the title counts.** A delivery names any element of the app, and only a
-    /// window's own element speaks for the window: `AxTitleNotificationPolicy` says why, and #6011 is what
-    /// it costs to skip.
+    /// window's own element speaks for the window: `AxTitleNotificationPolicy` says why, and
+    /// `AxTitleNotificationPolicySpecs.md` what it costs to skip.
     ///
     /// Two local `CFEqual` scans run before any IPC, on the observer thread. An element cached as a window's
     /// root (`trackedElements`) IS the window, so its wid is known and only the title is read. An element
@@ -386,9 +384,7 @@ class AxObserverRegistry {
                                         context: "axSemantics", pid: process.pid) {
             if let wid = trackedWid {
                 guard let axTitle = try? element.attributes([kAXTitleAttribute], pid: process.pid).title else { return }
-                let title = Window.axOrLiveWindowServerTitle(axTitle, wid)
-                DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title, axTitleIsEmpty: axTitle.isEmpty) }
-                return
+                return Self.pushTitle(wid: wid, axTitle: axTitle)
             }
             guard let attributes = try? element.attributes([kAXTitleAttribute, kAXRoleAttribute], pid: process.pid)
                 else { return }
@@ -400,16 +396,22 @@ class AxObserverRegistry {
                 case .apply(let axTitle):
                     guard let wid = try? element.cgWindowId(pid: process.pid), wid != 0 else { return }
                     Self.offerElement(process, wid, element, source: "axTitle")
-                    let title = Window.axOrLiveWindowServerTitle(axTitle, wid)
-                    DispatchQueue.main.async { Applications.applyObservedTitle(wid: wid, title: title, axTitleIsEmpty: axTitle.isEmpty) }
+                    Self.pushTitle(wid: wid, axTitle: axTitle)
             }
+        }
+    }
+
+    private static func pushTitle(wid: CGWindowID, axTitle: String) {
+        let title = Window.axOrLiveWindowServerTitle(axTitle, wid)
+        DispatchQueue.main.async {
+            Applications.applyObservedTitle(wid: wid, title: title, axTitleIsEmpty: axTitle.isEmpty)
         }
     }
 
     /// **The app says one window element ended.** Matched locally, then reconciled against a fresh AX window
     /// list and a direct WindowServer surface query. The notification is authoritative only for the node:
     /// apps rebuild one while its window stays on screen (Chromium and Electron do it routinely), and
-    /// condemning on that edge alone made a live QQ window vanish and return with no MRU history (#5785).
+    /// condemning on that edge alone makes a live window (seen with QQ) vanish and return with no MRU history.
     private func windowDestroyed(_ process: ProcessGeneration, _ element: AXUIElement) {
         guard let wid = Self.trackedWid(of: element, pid: process.pid) else { return }
         Self.noteDestroy(pid: process.pid, wid: wid, at: ProcessInfo.processInfo.systemUptime)
@@ -429,27 +431,23 @@ class AxObserverRegistry {
                                         context: "axSemantics", pid: process.pid) {
             let wid = try element.cgWindowId(pid: process.pid)
             guard wid != 0 else { return }
-            let group = Self.readTabGroup(element, pid: process.pid)
+            // The `AXTabGroup` read inside the delivery is the group's identity: every window of a native tab
+            // group hands out the same element while it is the selected tab, and it is readable at the instant
+            // the OS announces the window (measured on Finder, Terminal and TextEdit).
+            //
+            // **Not gated on the app's known tab capability, deliberately**, here or on `AXMainWindowChanged`
+            // (`resolveWid`). The walk costs a bounded child-count + child-page pair, then one round trip per
+            // child, which IS the expense `TabReadPolicy` rations — but what it rations is the per-show pass
+            // doing this for every tracked window on every summon, hundreds of trips per press. Here it is one
+            // window, on a real user action, and `AXCallScheduler`'s per-key dedup collapses a burst. A "this
+            // app has shown tabs before" gate would never open for an app that had no tabs when AltTab
+            // started, so the tabs it opens later would never be read here.
+            let group = element.tabGroupObservation(pid: process.pid)
             DispatchQueue.main.async {
                 Applications.applyObservedWindowCreated(wid: wid, pid: process.pid, element: element,
                     tabGroup: group)
             }
         }
-    }
-
-    /// The `AXTabGroup` the notification's element belongs to, read INSIDE the delivery. Every window of a
-    /// native tab group hands out the same element while it is the selected tab, so this is the group's
-    /// identity rather than a guess from titles or geometry — and it is readable at the instant the OS
-    /// announces the window (measured on Finder, Terminal and TextEdit).
-    ///
-    /// **Not gated on the app's known tab capability, deliberately.** The walk costs a bounded child-count +
-    /// child-page pair, then one round trip per child, which IS the expense `TabReadPolicy` rations — but
-    /// what it rations is the per-show pass doing this for every tracked window on every summon, hundreds of
-    /// trips per press. Here it is one window, on a real user action, and `AXCallScheduler`'s per-key dedup
-    /// collapses a burst. A "this app has shown tabs before" gate would never open for an app that had no
-    /// tabs when AltTab started, so the tabs it opens later would never be read here.
-    private static func readTabGroup(_ element: AXUIElement, pid: pid_t) -> TabGroupObservation {
-        element.tabGroupObservation(pid: pid)
     }
 
     /// **Every notification arrives holding a live window element, so offer it rather than drop it.** It
@@ -490,7 +488,7 @@ class AxObserverRegistry {
             // otherwise reconstructs it from. Read in the same scheduled block as the wid so a switch costs
             // one trip to the app.
             if capability == .mainWindowChanged {
-                let group = Self.readTabGroup(element, pid: process.pid)
+                let group = element.tabGroupObservation(pid: process.pid)
                 DispatchQueue.main.async {
                     Applications.applyObservedTabGroup(wid: wid, pid: process.pid,
                         observation: group, source: "axMainWindow")

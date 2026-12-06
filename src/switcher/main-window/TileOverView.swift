@@ -35,8 +35,7 @@ class TileOverView: FlippedView {
 
     /// `point` is in the superview's coordinates, as AppKit passes it to `hitTest`.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let location = convert(point, from: superview)
-        return windowControlButtons.first { !$0.isHidden && $0.bounds.contains($0.convert(location, from: self)) }
+        findButton(convert(point, from: superview))
     }
 
     // MARK: - Mouse hover management
@@ -59,7 +58,6 @@ class TileOverView: FlippedView {
         }
     }
 
-    /// Find the TrafficLightButton at the given point (in TileOverView's coordinate space)
     func findButton(_ location: NSPoint) -> TrafficLightButton? {
         guard isShowingWindowControls else { return nil }
         for button in windowControlButtons where !button.isHidden {
@@ -85,14 +83,15 @@ class TileOverView: FlippedView {
         previousHoveredButton = newHoveredButton
     }
 
-    /// Each tile is grown over the 1pt gap that follows it (`Appearance.interCellPadding`: right and below in LTR,
+    /// Each tile is grown over the gap that follows it (`Appearance.interCellPadding`: right and below in LTR,
     /// left and below in RTL), so a pointer in the gap still hovers a tile.
     func findTarget(_ location: NSPoint) -> TileView? {
         guard let documentView = superview else { return nil }
-        let leadingGrowth: CGFloat = App.shared.userInterfaceLayoutDirection == .leftToRight ? 0 : 1
+        let gap = Appearance.interCellPadding
+        let leadingGrowth: CGFloat = App.shared.userInterfaceLayoutDirection == .leftToRight ? 0 : gap
         for case let view as TileView in documentView.subviews {
             let frame = view.frame
-            let expandedFrame = CGRect(x: frame.minX - leadingGrowth, y: frame.minY, width: frame.width + 1, height: frame.height + 1)
+            let expandedFrame = CGRect(x: frame.minX - leadingGrowth, y: frame.minY, width: frame.width + gap, height: frame.height + gap)
             if expandedFrame.contains(location) {
                 return view
             }

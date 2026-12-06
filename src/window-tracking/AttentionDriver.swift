@@ -91,7 +91,7 @@ struct AttentionDriver {
 
     /// Stamp an AX answer at ingress. Settling may delay when it is reduced, but never redates it. It
     /// supersedes whatever this process had pending.
-    mutating func offerSemantic(pid: pid_t, wid: CGWindowID, context: Context) -> SemanticAttentionOffer? {
+    mutating func offerSemantic(pid: pid_t, wid: CGWindowID, context: Context) -> SemanticAttentionOffer {
         syncFrontmost(context)
         let offer = SemanticAttentionOffer(process: register(pid, context), wid: wid, sequence: nextAttention())
         pendingSemantic[pid] = offer
@@ -162,7 +162,7 @@ struct AttentionDriver {
              .windowServerStateRead, .spacesSynced, .cgsWindowListsRead,
              .axElementEnded, .axElementReconciled,
              .holdReleaseCheck, .dragOutCheck, .standaloneTabCheck,
-             // filtered earlier, in `AttentionEngine.dispatched`; listed for exhaustiveness
+             // committed output coming back through the bridge, which the model never treats as evidence
              .attentionCommitted:
             return []
         }
@@ -197,10 +197,8 @@ struct AttentionDriver {
         return IngressSequence(rawValue: attentionSequence)
     }
 
-    /// **Seed the model's idea of the front app from the world, not only from transitions it happened to
-    /// witness.** It learns "frontmost" from activations, and an app that was already frontmost when AltTab
-    /// started produces none, so without this its answers would be about a process the model does not think
-    /// is in front, and Cmd+` inside it would move nothing.
+    /// Seeds the model's front app from the world before an answer is translated. Why:
+    /// `AttentionDriverSpecs.md` (Seeding the front process).
     private mutating func syncFrontmost(_ context: Context) {
         guard let pid = context.frontmostPid() else { return }
         let process = context.generation(pid)

@@ -23,6 +23,8 @@ struct AxDestroyCorrelation {
     }
 }
 
+/// The notifications every observer subscribes, deliberately narrow. `kAXFocusedUIElementChanged` is NOT here
+/// and must never be: subscribing to it harmed JetBrains-derived apps, LibreOffice and MATLAB.
 enum AxNotificationCapability: CaseIterable, Hashable {
     case focusedWindowChanged
     case mainWindowChanged
@@ -49,10 +51,10 @@ enum AxNotificationCapability: CaseIterable, Hashable {
     /// or as a background tab. Measured at ~175ms on 11 real closes across 6 apps, where WindowServer 816
     /// covers only the on-screen case and 804 arrives 57-231s later.
     ///
-    /// The notification's element is already dead, so `_AXUIElementGetWindow` cannot name it — but `CFEqual`
-    /// against the element AltTab cached for the window does, locally, in ~30ns
-    /// (`AxObserverRegistry.trackedElements`). An unmatched delivery is dropped before any attribute read,
-    /// which is what makes the known bursts (Finder: 16 in one millisecond, all sub-window elements) free.
+    /// The notification's element is already dead, so `_AXUIElementGetWindow` cannot name it; it is matched
+    /// against the cached elements instead (`AxObserverRegistry.trackedElements`). An unmatched delivery is
+    /// dropped before any attribute read, which is what makes the known bursts (Finder: 16 in one millisecond,
+    /// all sub-window elements) free.
     case elementDestroyed
 }
 
@@ -83,9 +85,8 @@ enum AxObserverError: Equatable {
     case failure
 }
 
-/// Where a recovery attempt came from. Only logged: every trigger respects the cooldown alike. These events
-/// are the only retry drivers once a cooldown reaches the sparse cap (`AxObserverRetryPolicy`): nothing
-/// wakes on a timer for an app that never answers.
+/// Where a recovery attempt came from. Only logged: every trigger respects the cooldown alike. Past the timed
+/// tiers these are the only retry drivers (`AxObserverRetryPolicy.sparseCooldown`).
 enum AxRecoveryTrigger {
     case processBecameFrontmost
     case wake
@@ -101,7 +102,7 @@ struct AxProcessObserverHealth: Equatable {
     /// resets another's tier
     var refusalTier = [AxNotificationCapability: Int]()
     var observerCreationFailures = 0
-    /// Rebuilds since a notification last subscribed. Past the first, a rebuild waits on the sparse schedule.
+    /// Rebuilds since a notification last subscribed (`rebuild`).
     var rebuildsWithoutAnswer = 0
     /// Some notification has been subscribed for this process, under any observer generation. A rebuild keeps
     /// it, so only the process's first answer owes the registry's rescan.
@@ -300,8 +301,8 @@ enum AxObserverHealth {
         return .retryScheduled(at: retry)
     }
 
-    /// The deadline of a timed retry, or nil once the wait reaches `sparseCooldown`, where only a trigger
-    /// retries. The caller then releases the cooldown at `time`, so that trigger is not refused.
+    /// The deadline of a timed retry, or nil once the wait reaches `sparseCooldown`. On nil the caller
+    /// releases the cooldown at `time`, so the next trigger is not refused.
     private static func timedRetry(_ delay: UInt64, _ time: MonotonicTimestamp,
                                    _ policy: AxObserverRetryPolicy) -> MonotonicTimestamp? {
         delay < policy.sparseCooldown ? adding(delay, to: time) : nil
@@ -372,8 +373,8 @@ enum AxObserverHealth {
         doubling(tier, from: policy.initialSparseDelay, cap: policy.sparseCooldown)
     }
 
-    /// `step` counts from 1: `initial`, doubling each step up to `cap`, and there forever. Stops doubling at
-    /// the cap, so a long-wedged app's growing tier costs nothing.
+    /// `step` counts from 1: `initial`, doubling each step and held at `cap`, so a long-wedged app's growing
+    /// tier costs nothing.
     private static func doubling(_ step: Int, from initial: UInt64, cap: UInt64) -> UInt64 {
         var delay = min(initial, cap)
         var remaining = step - 1

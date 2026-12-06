@@ -42,7 +42,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.currentUserContext, .application(p1))
     }
 
-    /// ...and an activation that already has an answer asks for nothing.
+    /// An activation that already has an answer asks for nothing.
     func testActivationWithAFactMovesTheFrontWithoutReading() {
         var state = state()
         name(&state, .app, wid(p1, 1), 2)
@@ -95,7 +95,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.focusedWindow[p1]?.target, wid(p1, 3))
     }
 
-    /// ...and no teeth at all across processes: one app's sequence says nothing about another's.
+    /// One app's sequence says nothing about another's.
     func testAcrossProcessesNothingIsCompared() {
         var state = state()
         name(&state, .app, wid(p2, 7), 9)
@@ -173,7 +173,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(state.currentUserContext, .unknown)
     }
 
-    /// #5974's shape: an app raising all its windows emits one true answer per window and ends on the window it
+    /// An app raising all its windows emits one true answer per window and ends on the window it
     /// started on. This covers the reducer only: taking every answer still lands there. Each step does move the
     /// front, and the settle that keeps those steps out of the order is tested in `AttentionDriverTests`.
     func testARaiseBurstEndsWhereItStarted() {
@@ -193,7 +193,7 @@ final class AttentionModelTests: XCTestCase {
         XCTAssertEqual(name(&state, .app, wid(p1, 1), 3), .recorded(wid(p1, 1)))
     }
 
-    /// #6093: a tab moved to its own window (5) is named while its old group still lists it, so the fact
+    /// A tab moved to its own window (5) is named while its old group still lists it, so the fact
     /// lands on the group's tile (1). The user then switches to that group, and the app names 1 itself: a
     /// different window behind the same tile is a move, or the moved window stays first in the order.
     func testANewWindowNamedBehindTheTileThatHoldsTheFrontMovesTheFront() {

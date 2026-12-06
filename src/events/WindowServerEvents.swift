@@ -24,6 +24,8 @@ class WindowServerEvents {
     /// The cadence the shell re-arms the reducer's re-checks on (hold-release, drag-out). The reducer owns the
     /// attempt CAPS (`WindowEventReducer.holdReleaseMaxAttempts` / `dragOutMaxAttempts`); the wall-clock
     /// backstop is `cap × this`, so changing this silently rescales those caps — keep the two in view together.
+    /// It also spaces the re-reads `WindowEventReducer.transparentRereadLimit` bounds (through `requeryLater`)
+    /// and the standalone-tab check's single re-check.
     static let recheckInterval: TimeInterval = 0.4
     /// Space switches emit storms of transient animation/snapshot windows. While this holds, the create, order
     /// in/out, move/resize and Space-membership inputs carry `inSpaceTransition` for the reducer to discount;
@@ -40,11 +42,10 @@ class WindowServerEvents {
         // here: `SLSGetOnScreenWindowList` sees only the current Space's on-screen windows, which is a subset
         // of what the inventory sweep enumerates a beat later and misses exactly the windows this opt-in is
         // for (hidden ones that come back). `subscribe` owns the set; see it for why the sweep feeds it.
-        // We deliberately DO NOT call `SLSConnectionDispatchNotificationsToMainQueueIfNotMainThread`: on the
-        // shared connection it overrode AppKit's own coordinated-notification routing, so AppKit's
-        // `activeSpaceChanged:` / appearance handlers started firing inline on the `_NSEventThread` (whichever
-        // thread snarfs the datagram), crashing on their main-thread-only AppKit work. Our `notifyProc` hops to
-        // main itself, so we don't need that call — letting AppKit keep its main-thread delivery.
+        // Never call `SLSConnectionDispatchNotificationsToMainQueueIfNotMainThread` on the shared connection: it
+        // overrides AppKit's own coordinated-notification routing, so AppKit's `activeSpaceChanged:` / appearance
+        // handlers run inline on the `_NSEventThread` (whichever thread snarfs the datagram), and they crash doing
+        // main-thread-only work. Our `notifyProc` hops to main itself.
         for n in WsEventRouting.Notification.allCases {
             SLSRegisterConnectionNotifyProc(CGS_CONNECTION, notifyProc, n.rawValue, nil)
         }
@@ -248,7 +249,7 @@ class WindowServerEvents {
     /// app where key focus actually landed. A switch inside the app that is already frontmost produces no
     /// activation, so for an app whose AX focus notifications never arrive this read is the only thing that
     /// says the user moved (`testTwoAltTabsIntoTheSameAppBothMoveTheOrder`). A focus that did not take reads
-    /// back the window that kept focus, and the order stays true to the screen (#6055).
+    /// back the window that kept focus, and the order stays true to the screen.
     static func readFocusedWindowAfterFocusing(_ pid: pid_t, attempt: Int = 0) {
         readFocusedWindow(pid, key: "pid-\(pid)-post-focus", viaActivationRead: false, attempt: attempt)
     }
@@ -322,7 +323,7 @@ class WindowServerEvents {
 
     private static func applicationVisibilityChanged(_ pid: pid_t, hidden: Bool) {
         guard let app = Applications.list.first(where: { $0.pid == pid }) else { return }
-        // Timestamped so a capture can place the hide/unhide against the per-window AX end it races (#6020).
+        // Timestamped so a capture can place the hide/unhide against the per-window AX end it races.
         Logger.debug { "appVisibility \(app.runningApplication.bundleIdentifier ?? "?") hidden=\(hidden)" }
         app.isHidden = hidden
         App.refreshOpenUiAfterExternalEvent(Windows.list.filter { $0.application.pid == pid })
@@ -347,7 +348,7 @@ class WindowServerEvents {
     /// it (Electron: QQ, WeChat, Notion, Slack) also tears down its a11y tree, so discovery can acquire no
     /// element and rejects the window — and if rejection also meant "unsubscribed", the re-show would be silent
     /// (it emits no `windowCreated`; the per-window events are the ONLY signal it is back) and the window would
-    /// stay invisible until the next switcher-show sweep (#5785). Subscribing is a WindowServer fact; being
+    /// stay invisible until the next switcher-show sweep. Subscribing is a WindowServer fact; being
     /// tracked is an AX one. The verdict gate is not a formality: subscribing ahead of it puts every menu,
     /// tooltip and Dock indicator on this connection's per-window stream. The parents in a discovered chain and
     /// every tracked window (`Windows.appendWindow`) are subscribed without it.
@@ -371,7 +372,7 @@ class WindowServerEvents {
     ///
     /// Dropping a wid here is a real unsubscribe, not just bookkeeping: the next request carries the set as
     /// it stands, and the call replaces the watch list. So the enumeration alone must NOT decide — a window
-    /// it happens to miss (an inactive tab, an other-Space window CGS omits, #1324) would go silently deaf.
+    /// it happens to miss (an inactive tab, an other-Space window CGS omits) would go silently deaf.
     /// Anything still in the model is kept whatever the enumeration says, and so is anything the inventory holds:
     /// called right after `WindowSurfaceInventory.replace`, whose fence keeps a wid upserted while this sweep was
     /// in flight, before AX accepted it. What's left to drop is a wid neither listed, inventoried nor tracked.

@@ -1,4 +1,4 @@
-/// for some reason, this attribute is missing from ApplicationServices.HIServices.AXUIElement
+/// private HIServices function, not in the public headers
 /// returns the CGWindowID of the provided AXUIElement
 /// * macOS 10.10+
 @_silgen_name("_AXUIElementGetWindow") @discardableResult
@@ -9,7 +9,7 @@ func _AXUIElementGetWindow(_ axUiElement: AXUIElement, _ wid: UnsafeMutablePoint
 /// - 0 (4 bytes)
 /// - 0x636f636f "coco" (4 bytes)
 /// - AXUIElementID (8 bytes)
-@_silgen_name("_AXUIElementCreateWithRemoteToken") @discardableResult
+@_silgen_name("_AXUIElementCreateWithRemoteToken")
 func _AXUIElementCreateWithRemoteToken(_ data: CFData) -> Unmanaged<AXUIElement>?
 
 /// for some reason, these constants are missing from ApplicationServices.HIServices.AXAttributeConstants
@@ -35,5 +35,3 @@ func GetProcessInformation(_ psn: UnsafeMutablePointer<ProcessSerialNumber>, _ i
 /// * removed from the SDK headers in 10.9; still exported by the system, and called on every supported macOS (12.0+)
 @_silgen_name("GetProcessForPID") @discardableResult
 func GetProcessForPID(_ pid: pid_t, _ psn: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
-
-

@@ -32,7 +32,8 @@ so a refactor that regresses it fails; they cannot detect a macOS that shifts th
 
 One window walked through every state, diffing `tags`. Baseline for a plain windowed window is
 `0x0300000100482001`. Verified on TextEdit, Chrome, Finder and an own-process `NSWindow` (the last one built
-for the probe, because the two #5714 phantom shapes cannot be produced on demand in someone else's app).
+for the probe, because the two phantom shapes, ordered-out and alpha=0, cannot be produced on demand in
+someone else's app).
 
 | state | tags | vs baseline |
 |---|---|---|
@@ -43,12 +44,12 @@ for the probe, because the two #5714 phantom shapes cannot be produced on demand
 | fullscreen | `0x0300048100082401` | +10 +39 +42, −22 |
 | fullscreen + hidden | same as fullscreen | — |
 | fullscreen + minimize attempt | unchanged | macOS refuses to minimize a fullscreen window |
-| `orderOut:` (#5714 phantom) | `0x0300000100480001` | −13 only, **no bit 60** |
-| alpha=0 (#5714 phantom) | unchanged from normal | tags do not see alpha at all |
+| `orderOut:` (ordered-out phantom) | `0x0300000100480001` | −13 only, **no bit 60** |
+| alpha=0 (alpha=0 phantom) | unchanged from normal | tags do not see alpha at all |
 | background tab, Space-less | `0x0300000100480001` | −13 only, **no bit 60** |
 | restored | back to baseline | bit 60 clears — it is not sticky |
 
-**Bit 60 is specific.** Every state that otherwise looks identical from CGS — both #5714 phantom shapes,
+**Bit 60 is specific.** Every state that otherwise looks identical from CGS — both phantom shapes,
 app-hidden alone, fullscreen, and a native background tab — leaves it clear. It composes independently with
 bit 39. Tab cases were measured on Finder and Terminal `AXTabGroup`s (4 tabs each), not on Chrome, whose tabs
 are not native windows: **minimizing a tab group sets bit 60 on every member**, active and background alike,

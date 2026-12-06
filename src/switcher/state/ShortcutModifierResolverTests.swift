@@ -4,7 +4,7 @@ import XCTest
 /// `ATShortcut.modifiersMatch`). Pure data in, `Bool` out — no AppKit, no globals.
 ///
 /// Groups: A holdShortcut ("contains at least") · B nextWindow base-key during a session ·
-/// C default exact / exact+hold matching.
+/// C default exact / exact+hold matching · D arrow-key collisions.
 final class ShortcutModifierResolverTests: XCTestCase {
 
     // Opaque modifier bits — the kernel only compares bits, so real Carbon values aren't needed.
@@ -59,7 +59,7 @@ final class ShortcutModifierResolverTests: XCTestCase {
         XCTAssertFalse(match(event: Self.command | Self.shift, shortcut: Self.command))
     }
 
-    // MARK: - E. Arrow-key collisions
+    // MARK: - D. Arrow-key collisions
 
     /// `firesWithBareArrow` must agree with `matches` itself: some press fires both the bare arrow and the
     /// shortcut. Every modifier combination of the shortcut and the hold, as the next-window key or not.

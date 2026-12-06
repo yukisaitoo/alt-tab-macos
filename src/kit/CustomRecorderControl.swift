@@ -67,8 +67,7 @@ class CustomRecorderControl: RecorderControl {
     // with an NSException. We catch it here, one frame below AppKit's crash-on-exception wrapper,
     // so the worst case is a momentarily mis-sized label instead of a crash. Both calls still
     // return normally, so `RecorderControl.updateConstraints` reaches its `[super updateConstraints]`
-    // and the pass completes (no relayout loop). Seen via applicationShouldHandleReopen building
-    // the Settings window's Controls tab (TableGroupView.setMainRow -> the Trigger row).
+    // and the pass completes (no relayout loop).
     override func updateActiveConstraints() {
         ObjCExceptionCatcher.catching { super.updateActiveConstraints() }
     }
@@ -137,13 +136,6 @@ class CustomRecorderControl: RecorderControl {
         cancelButton.setAccessibilityFocused(true)
         return alert.runAttached(to: window) == .alertFirstButtonReturn
     }
-
-    /// Saves what the recorder holds before the recording lands. Returning `true` from `canRecord` then lets the
-    /// recorder set `objectValue` and send its action, which saves again and calls `shortcutChangedCallback`
-    /// (`LabelAndControl.makeRecorder`).
-    private func save() {
-        LabelAndControl.controlWasChanged(self)
-    }
 }
 
 extension CustomRecorderControl: RecorderControlDelegate {
@@ -152,7 +144,7 @@ extension CustomRecorderControl: RecorderControlDelegate {
         let accepted = CustomRecorderControlTestable.acceptAfterUnassigning(id, shortcut, ask: { asked = true; return askToUnassign($0, $1) },
                                                                             unassign: ControlsTab.unassignShortcut)
         guard accepted else { return false }
-        if asked { updateShortcut(shortcut) } else { save() }
+        if asked { updateShortcut(shortcut) } else { LabelAndControl.controlWasChanged(self) }
         return true
     }
 }

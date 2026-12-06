@@ -65,7 +65,7 @@ class TilesPanel: NSPanel {
     }
 
     /// Dismissal bookkeeping must wait for the keyboard release, including an unfinished focus.
-    /// Its AppKit calls can pump incoming keys while blocking the main queue that releases the panel (S-21).
+    /// Its AppKit calls can pump incoming keys while blocking the main queue that releases the panel.
     func whenOrderedOut(_ work: @escaping () -> Void) {
         afterOrderOut = work
         if !isVisible { runAfterOrderOut() }
@@ -83,7 +83,7 @@ class TilesPanel: NSPanel {
 
     /// Hides the panel now, but orders it out only once the returned release runs, or after `keyHoldLimit`.
     /// Ordering it out gives the keyboard back to the app being left, and CapCut answers that by making itself
-    /// front again, over the front switch the focus requests a moment later (#6097). So the focus releases the
+    /// front again, over the front switch the focus requests a moment later. So the focus releases the
     /// panel once it has fronted the target; the limit covers a focus that never does (refused, superseded,
     /// queued behind older ones).
     func orderOutOnceFronted() -> () -> Void {
@@ -122,12 +122,10 @@ class TilesPanel: NSPanel {
         MainThreadStall.step()
         alphaValue = 1
         TilesView.redisplayTitles(force: true)
-        // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN, and this
-        // is the only anchor for that which is guaranteed to exist — see `SwitcherSession.panelShownAt`. Set
-        // once per summon (a re-show within one session must not restart the grace under the user's fingers).
-        if let session = SwitcherSession.current, session.panelShownAt == nil {
-            session.panelShownAt = ProcessInfo.processInfo.systemUptime
-        }
+        // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN (see
+        // `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`). Set once per session, so a re-show can't restart
+        // the grace under the user's fingers: `App.revealPanel`, the only caller, runs once per session.
+        SwitcherSession.current?.panelShownAt = ProcessInfo.processInfo.systemUptime
         ContextMenuEvents.toggle(true)
         CursorEvents.toggle(true)
         DispatchQueue.main.async { TilesView.scrollView.flashScrollers() }
@@ -162,7 +160,7 @@ class TilesPanel: NSPanel {
 
 extension TilesPanel: NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
-        // other windows can steal key focus from alt-tab; we make sure that if it's active, if keeps key focus
+        // Other windows can steal key focus; while the switcher is active the panel takes it back.
         // dispatching to the main queue is necessary to introduce a delay in scheduling the makeKey; otherwise it is ignored
         DispatchQueue.main.async {
             if SwitcherSession.isActive {
@@ -181,8 +179,8 @@ extension TilesPanel: NSWindowDelegate {
         // Refresh the window model once the main run loop next goes idle after showing — i.e. after AppKit has
         // finished ALL the show's main-thread work for this frame. A one-shot kCFRunLoopBeforeWaiting observer
         // fires only when the loop is about to sleep, so it provably can't preempt the render, yet still runs
-        // ASAP with no timer guess. A CATransaction-commit hook fires mid-render instead, and the reconcile's
-        // re-layout then races the first frame.
+        // ASAP with no timer guess. A CATransaction-commit hook would fire mid-render, and the reconcile's re-layout
+        // would race the first frame.
         let refreshObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 0) { observer, _ in
             if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
             // The show is its own reason to re-read the world, and it does not wait out any quiet period:

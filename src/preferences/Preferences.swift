@@ -21,7 +21,6 @@ class Preferences {
         "exceptions": defaultExceptions(),
         "screenRecordingPermissionSkipped": "false",
         "settingsWindowShownOnFirstLaunch": "false",
-        // the one switcher shortcut: hold ⌘, press ⇥
         "holdShortcut": defaultShortcut("⌘"),
         "nextWindowShortcut": defaultShortcut("⇥"),
         "appsToShow": AppsToShowPreference.all.indexAsString,
@@ -66,7 +65,7 @@ class Preferences {
     static let showFullscreenWindowsChoices = ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }
     static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", showFullscreenWindowsChoices) }
     static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
-    static var windowOrder: WindowOrderPreference { CachedUserDefaults.macroPref("switcherOrder", WindowOrderPreference.allCases) }
+    static var switcherOrder: WindowOrderPreference { CachedUserDefaults.macroPref("switcherOrder", WindowOrderPreference.allCases) }
     static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
 
     static func initialize() {
@@ -90,7 +89,7 @@ class Preferences {
         PreferencesReset.resetAll(UserDefaults.standard, domain: App.bundleIdentifier)
     }
 
-    static func registerDefaults() {
+    private static func registerDefaults() {
         UserDefaults.standard.register(defaults: defaultValues)
     }
 
@@ -102,12 +101,8 @@ class Preferences {
         shortcutStorage(shortcutFromKeyEquivalent(keyEquivalent), keyEquivalent)
     }
 
-    static func setShortcut(_ key: String, _ shortcut: Shortcut?, _ notify: Bool = true) {
-        setShortcut(key, shortcut, stringRepresentation: nil, notify)
-    }
-
-    static func setShortcut(_ key: String, _ shortcut: Shortcut?, stringRepresentation: String?, _ notify: Bool = true) {
-        write(key, notify) { UserDefaults.standard.set(shortcutStorage(shortcut, stringRepresentation), forKey: key) }
+    static func setShortcut(_ key: String, _ shortcut: Shortcut?, stringRepresentation: String? = nil) {
+        write(key, true) { UserDefaults.standard.set(shortcutStorage(shortcut, stringRepresentation), forKey: key) }
     }
 
     static func shortcut(_ key: String) -> Shortcut? {
@@ -123,8 +118,8 @@ class Preferences {
         write("exceptions", true) { UserDefaults.standard.set(jsonEncode(entries), forKey: "exceptions") }
     }
 
-    static func remove(_ key: String, _ notify: Bool = true) {
-        write(key, notify) { UserDefaults.standard.removeObject(forKey: key) }
+    static func remove(_ key: String) {
+        write(key, true) { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// The setters' path: the store write, then the cache that shadows it (`CachedUserDefaults`), then the observers.
@@ -138,11 +133,11 @@ class Preferences {
         }
     }
 
-    static func returnKeyEquivalent() -> String {
+    private static func returnKeyEquivalent() -> String {
         return LiteralKeyCodeTransformer.shared.transformedValue(NSNumber(value: kVK_Return)) ?? "↩"
     }
 
-    static func defaultExceptions() -> String {
+    private static func defaultExceptions() -> String {
         return jsonEncode([
             ExceptionEntry(bundleIdentifier: "com.apple.finder", hide: .whenNoOpenWindow, ignore: .none),
             ExceptionEntry(bundleIdentifier: "com.apple.FaceTime", hide: .whenNoOpenWindow, ignore: .none, hideDockPreview: true),
@@ -181,9 +176,7 @@ class Preferences {
     }
 
     private static func unarchiveShortcut(_ data: Data) -> (Bool, Shortcut?) {
-        let shortcut: Shortcut?
-        shortcut = try? NSKeyedUnarchiver.unarchivedObject(ofClass: Shortcut.self, from: data)
-        guard let shortcut else { return (false, nil) }
+        guard let shortcut = try? NSKeyedUnarchiver.unarchivedObject(ofClass: Shortcut.self, from: data) else { return (false, nil) }
         return (true, shortcut.keyCode == .none && shortcut.modifierFlags == [] ? nil : shortcut)
     }
 

@@ -6,7 +6,7 @@ struct FocusGeneration: RawRepresentable, Hashable {
     let rawValue: UInt64
 }
 
-/// **Whether a switch that reported success left another app's window over its target** (#6064). See "Verifying
+/// **Whether a switch that reported success left another app's window over its target**. See "Verifying
 /// the result" in FocusIntentPolicySpecs.md.
 struct FocusOutcomePolicy {
     struct Surface {
@@ -46,7 +46,7 @@ struct FocusOutcomePolicy {
 /// window sits on top.
 ///
 /// Checking here before each step stops an operation blocked in the 1s AX messaging timeout from spending its
-/// #5586 retry budget on a target the user has left. But a z-order call is a post to another process and
+/// retry budget on a target the user has left. But a z-order call is a post to another process and
 /// cannot be recalled, so a bail alone still leaves the screen wrong for an operation that already acted —
 /// hence the repair, which re-asserts the current intent. This is that rule as a pure function; `FocusIntents`
 /// holds it behind a lock and `Window.focus()` does the actual calls.
@@ -112,7 +112,7 @@ struct FocusIntentPolicy {
     /// committed 240ms later, and the stale window was left second in the order, above the one the user came
     /// from.
     /// An answer naming another window of the awaited app is asked again; one that still names it after
-    /// `earlyAnswerRereads` is the truth, a switch that did not take (#6055).
+    /// `earlyAnswerRereads` is the truth, a switch that did not take.
     func answeredTooEarly(pid: pid_t, wid: CGWindowID?, attempt: Int, now: TimeInterval) -> Bool {
         guard let wid, attempt < Self.earlyAnswerRereads, let awaited = awaitedAnswer(now: now) else { return false }
         return awaited.pid == pid && awaited.wid != wid

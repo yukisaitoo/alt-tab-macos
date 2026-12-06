@@ -1,10 +1,10 @@
 import XCTest
 
 final class WindowAdmissionResolverTests: XCTestCase {
-    private func physical(wid: CGWindowID = 1, y: CGFloat = 0, width: CGFloat = 800, height: CGFloat = 600,
+    private func physical(wid: CGWindowID = 1, x: CGFloat = 0, y: CGFloat = 0, width: CGFloat = 800, height: CGFloat = 600,
                           level: CGWindowLevel = 0, parentWid: CGWindowID = 0, isVisible: Bool = true,
                           isFullscreen: Bool = false) -> PhysicalSurface {
-        PhysicalSurface(wid: wid, pid: 7, bounds: CGRect(x: 0, y: y, width: width, height: height),
+        PhysicalSurface(wid: wid, bounds: CGRect(x: x, y: y, width: width, height: height),
             level: level, parentWid: parentWid, isVisible: isVisible, isFullscreen: isFullscreen)
     }
 
@@ -40,7 +40,7 @@ final class WindowAdmissionResolverTests: XCTestCase {
             evidence: .attention), .destination(.exactAttention))
     }
 
-    /// Chrome's fullscreen toolbar strip and its content window, as logged in #6094.
+    /// Chrome's fullscreen toolbar strip and its content window, with the frames a capture logged.
     private func chromeToolbar(isVisible: Bool = true) -> PhysicalSurface {
         physical(wid: 192, width: 2560, height: 158, isVisible: isVisible, isFullscreen: true)
     }
@@ -89,10 +89,8 @@ final class WindowAdmissionResolverTests: XCTestCase {
 
     /// Two windows of one app side by side in Split View share a fullscreen Space without overlapping.
     func testExactAttentionAdmitsAnUndescribedSplitViewNeighbour() {
-        let left = PhysicalSurface(wid: 1, pid: 7, bounds: CGRect(x: 0, y: 0, width: 1276, height: 1440),
-            level: 0, isFullscreen: true)
-        let right = PhysicalSurface(wid: 2, pid: 7, bounds: CGRect(x: 1284, y: 0, width: 1276, height: 1440),
-            level: 0, isFullscreen: true)
+        let left = physical(wid: 1, width: 1276, height: 1440, isFullscreen: true)
+        let right = physical(wid: 2, x: 1284, width: 1276, height: 1440, isFullscreen: true)
         XCTAssertEqual(WindowAdmissionResolver.resolve(right, nil, evidence: .attention,
             describedSiblings: [left]), .destination(.exactAttention))
     }
@@ -138,8 +136,8 @@ final class WindowAdmissionResolverTests: XCTestCase {
             evidence: .attention), .reject(.nonWindowRole))
     }
 
-    /// Emacs 29.4's frame as read in #6072. Discovery admits it on the subrole, so focusing it must not
-    /// remove it: each removal re-added the window at the end of the switching order.
+    /// Emacs 29.4's frame as accessibility reads it. Discovery admits it on the subrole, so focusing it must
+    /// not remove it: each removal would re-add the window at the end of the switching order.
     func testExactAttentionKeepsAStandardWindowWithATextFieldRole() {
         let s = semantic(title: "emacs@host : main.tex", role: kAXTextFieldRole, isMain: true)
         XCTAssertEqual(WindowAdmissionResolver.resolve(physical(), s), .destination(.conventionalWindow))
@@ -177,7 +175,7 @@ final class WindowAdmissionResolverTests: XCTestCase {
 
     /// ChatGPT's dictation strip once accessibility describes it, which is how it actually arrives: wid at
     /// level 3, 720x84 at the bottom of the screen, `AXWindow`/`AXDialog`, titled "ChatGPT", `AXMain` false
-    /// (measured 2026-09-03). Nothing in that answer says HUD; only where the app put it does (#5565).
+    /// (measured). Nothing in that answer says HUD; only where the app put it does.
     func testChatGptDictationStripIsAuxiliary() {
         let s = semantic(title: "ChatGPT", subrole: kAXDialogSubrole)
         XCTAssertEqual(WindowAdmissionResolver.resolve(physical(width: 720, height: 84, level: 3), s),
@@ -199,7 +197,7 @@ final class WindowAdmissionResolverTests: XCTestCase {
     }
 
     /// QSpace Pro 7.0.4's replacement desktop with an icon selected and no other QSpace window open: 1280x832
-    /// at level -2147483623, `AXWindow`/`AXUnknown`, empty title, `AXMain` true (measured on macOS 27, #6125).
+    /// at level -2147483623, `AXWindow`/`AXUnknown`, empty title, `AXMain` true (measured on macOS 27).
     func testMainWindowBelowTheOrdinaryLevelIsNotADestination() {
         let desktop = physical(width: 1280, height: 832, level: -2147483623)
         let s = semantic(title: "", subrole: kAXUnknownSubrole, isMain: true)
@@ -225,7 +223,7 @@ final class WindowAdmissionResolverTests: XCTestCase {
             .reject(.auxiliarySurface))
     }
 
-    /// Little Arc's window reports `AXSystemDialog` (#6092).
+    /// Little Arc's window reports `AXSystemDialog`.
     func testSystemDialogIsRejected() {
         XCTAssertEqual(WindowAdmissionResolver.resolve(physical(), semantic(subrole: kAXSystemDialogSubrole)),
             .reject(.auxiliarySurface))
@@ -288,13 +286,13 @@ final class WindowAdmissionResolverTests: XCTestCase {
         XCTAssertFalse(WindowAdmissionResolver.shouldAcquireSemantics(physical(parentWid: 2)))
     }
 
-    /// QSpace's replacement desktop (#6125): placement rejects it whatever AX says, so acquiring it is waste.
+    /// QSpace's replacement desktop: placement rejects it whatever AX says, so acquiring it is waste.
     func testASubstantialDesktopLayerSurfaceSkipsAcquisition() {
         XCTAssertFalse(WindowAdmissionResolver.shouldAcquireSemantics(
             physical(width: 1280, height: 832, level: -2147483623)))
     }
 
-    func testMutableEvidenceIsReevaluatedWithoutLatching() {
+    func testSameSurfaceResolvesByCurrentEvidence() {
         let p = physical()
         XCTAssertEqual(WindowAdmissionResolver.resolve(p, semantic()), .destination(.conventionalWindow))
         XCTAssertEqual(WindowAdmissionResolver.resolve(p, semantic(title: nil, subrole: kAXUnknownSubrole)),

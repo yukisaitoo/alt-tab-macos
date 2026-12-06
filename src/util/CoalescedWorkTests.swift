@@ -68,19 +68,15 @@ final class CoalescedWorkTests: XCTestCase {
         XCTAssertEqual(paints, 1)
     }
 
-    func testAttentionReconcilesSelectionBeforeReleaseDuringRepaintQuietPeriod() {
+    func testRequestImmediatelyPaintsSynchronouslyAndSupersedesThePendingRepaint() {
         let queue = Queue()
         let coalescer = RepaintCoalescer(now: { queue.now }, enqueue: queue.enqueue)
-        var order = [1, 2]
         var paints = 0
         coalescer.request { queue.now += 50_000_000 }
         queue.runNext()
         coalescer.request { XCTFail("Attention superseded this structural repaint") }
-        coalescer.requestImmediately {
-            order = [2, 1]
-            paints += 1
-        }
-        XCTAssertEqual(order[1], 1, "Release must leave the newly focused window 2 even before the queued paint")
+        coalescer.requestImmediately { paints += 1 }
+        XCTAssertEqual(paints, 1, "The immediate paint runs before the queued repaint's turn")
         queue.runNext()
         XCTAssertEqual(paints, 1)
     }
@@ -204,6 +200,9 @@ final class CoalescedWorkTests: XCTestCase {
     func testLifecycleSpaceAndAttentionFenceReadsButGeometryDoesNot() {
         XCTAssertEqual(ReducerInput.windowDestroyed(wid: 1).invalidatedWindowStateReads, [1])
         XCTAssertEqual(ReducerInput.livenessConfirmedDead(wid: 1).invalidatedWindowStateReads, [1])
+        XCTAssertEqual(ReducerInput.discoveryLanded(wid: 1, accepted: true, newlyTracked: true,
+            adoptedAsInactiveTab: false, spaceMembership: .known([2]), isOrderedIn: true,
+            tabGroup: .unknown).invalidatedWindowStateReads, [1])
         XCTAssertEqual(ReducerInput.spaceMembershipChanged(wid: 1, spaceId: 2, added: true,
             now: 1, inSpaceTransition: true).invalidatedWindowStateReads, [1])
         XCTAssertEqual(ReducerInput.attentionCommitted(wid: 1, observed: 2, at: 1).invalidatedWindowStateReads, [1, 2])

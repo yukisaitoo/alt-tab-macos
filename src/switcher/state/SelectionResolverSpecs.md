@@ -40,7 +40,7 @@ selection refresh chooses a visible replacement and updates the target even when
 `selectedTarget` means two different things, split by `userPickedSelection`: while the user hasn't moved the
 selection it is merely where the DEFAULT landed, so step 2 re-derives it on every refresh; once the user
 cycles horizontally or vertically, or hovers, it is a commitment and step 3 follows THAT window by id however
-the list reorders (#5665). A successful vertical move records that commitment before updating the selected index.
+the list reorders. A successful vertical move records that commitment before updating the selected index.
 Conflating them is a bug: the switcher opens while the window set is still settling (tabs grouping, Spaces
 settling), so the default would lock onto whatever occupied the slot mid-churn and then trail that window
 across the list as things resolved — the highlight ending up on an unrelated tile.
@@ -52,9 +52,10 @@ first visible window. It counts VISIBLE windows only: hidden windows keep their 
 background tab is fronted when discovered, then hidden once grouped). `findTarget` only matches a target id
 that is currently visible.
 
-## Where the hover highlight goes when the list changes (`reanchorHover`)
+## Where the hover highlight goes when the list changes (`Windows.reanchorHover`)
 
-- a list refresh leaves the hover alone; only the user dismisses it (keyboard selection, pointer leaving the tiles),
+- only the user or the list changing moves the hover: a refresh re-anchors it to its window (below) and never
+  moves it to a different window; only the user dismisses it (keyboard selection, pointer leaving the tiles),
   and a dismissed hover stays dismissed until the pointer moves
 - the hover follows the WINDOW it was on, not the position it occupied
 - a window inserted or removed before it moves its index, and the highlight moves with the window

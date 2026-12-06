@@ -45,4 +45,9 @@ number of unique requested windows.
 
 ## First summon during discovery
 
-The first summon retains the existing bounded launch grace while the initial full inventory is absent or any requested surface description is still pending. One early window does not establish that the inventory is complete: TextEdit can arrive before the frontmost Finder tab group. Successful descriptions and failed acquisitions release their pending entry; removed surfaces and exited processes cannot retain it. Once all requested descriptions have landed, the first summon shows at once, like every other. Subsequent summons do not use this startup gate.
+The first summon retains the existing bounded launch grace while the initial full inventory is absent or any
+requested surface description is still pending. One early window does not establish that the inventory is
+complete: TextEdit can arrive before the frontmost Finder tab group. Successful descriptions and failed
+acquisitions release their pending entry; removed surfaces and exited processes cannot retain it. Once all
+requested descriptions have landed, the first summon shows at once, like every other. Subsequent summons do
+not use this startup gate.

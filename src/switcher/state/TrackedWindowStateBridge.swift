@@ -10,24 +10,16 @@ import Cocoa
 /// `Window` (thumbnail pixels, AX element, screenId…) stays shell-owned and is touched through effects.
 class TrackedWindowStateBridge {
     /// Orchestration state with no live-model home — the activation entries, the handover halves, the
-    /// off-screen set. Parked here between dispatches, as ONE value, so a new reducer field needs no static,
-    /// snapshot line or apply line. See `TrackedWindowState.Carried`.
+    /// off-screen set — parked here between dispatches. See `TrackedWindowState.Carried`.
     static var carried = TrackedWindowState.Carried()
 
     /// Snapshot → reduce → apply → execute, in one call — the shell's one entry point into the reducer.
-    ///
-    /// The reduction's `.log` facts are JOINED into a single line here rather than printed one by one. One
-    /// user action produces one input, and one input routinely decides five things (a Space delta, a hold, a
-    /// representative move, an MRU bump, a geometry group) — five lines that only mean anything read
-    /// together, interleaved in the log with whatever else was happening. One line per event is what a
-    /// capture is actually read as.
     static func dispatch(_ input: ReducerInput) {
         Applications.invalidateWindowStateReads(input.invalidatedWindowStateReads)
         var state = snapshot()
         var effects = WindowEventReducer.reduce(&state, input)
         // **The attention decision lands inside the SAME dispatch.** Deferring it to the next runloop turn
-        // would let the switcher draw one frame with the old order before the new one arrived, which is the
-        // "right, but late" verdict that is scored separately from being right.
+        // would let the switcher draw one frame with the old order.
         let attention = AttentionEngine.dispatched(input)
         if let pid = attention.readPid { effects.append(.readFocusedWindowOnActivation(pid: pid)) }
         if let attention = attention.attention {
@@ -41,6 +33,11 @@ class TrackedWindowStateBridge {
         logDecisions(input, effects)
     }
 
+    /// The reduction's `.log` facts are JOINED into a single line rather than printed one by one. One user
+    /// action produces one input, and one input routinely decides five things (a Space delta, a hold, a
+    /// representative move, an MRU bump, a geometry group) — five lines that only mean anything read
+    /// together, interleaved in the log with whatever else was happening. One line per event is what a
+    /// capture is actually read as.
     private static func logDecisions(_ input: ReducerInput, _ effects: [ReducerEffect]) {
         guard Logger.debugEnabled else { return }
         let facts = effects.compactMap { effect -> String? in
@@ -86,17 +83,16 @@ class TrackedWindowStateBridge {
         return "\(name) #\(full[wid].dropFirst(5))"
     }
 
-    /// Builds a FRESH `TrackedWindowState()` per dispatch, so a state-level field this does not repopulate is
-    /// empty at the start of every input. Reducer memory is parked wholesale as `state.carried` (why it must
-    /// be: `TrackedWindowState.Carried`). The PER-WINDOW fields are one value the live `Window` stores.
-    /// Everything else is a PROJECTION rebuilt from the live model: `Windows.list`, the app list,
-    /// `TabGroups.table`, the `Windows.*` pending sets, the `Spaces` topology, the frontmost pid.
+    /// Builds a FRESH `TrackedWindowState()` per dispatch; reducer memory is parked wholesale as `state.carried` (why
+    /// it must be: `TrackedWindowState.Carried`). Everything else is a PROJECTION rebuilt from the live model:
+    /// `Windows.list`, the app list, `TabGroups.table`, the `Windows.*` pending sets, the `Spaces` topology, the
+    /// frontmost pid.
     static func snapshot() -> TrackedWindowState {
         var state = TrackedWindowState()
         // Focus order, not `Windows.list`'s display order (Space or alphabetical): `matchSiblings` and
         // `applyWindowSpaces`' sibling backfill take the first match in list order and rely on the most
         // recently focused member coming first, as `TestReducerRunner`'s `.sortByMru` models. `apply` writes
-        // back by wid, so this order never reaches the display.
+        // each record back onto its own live `Window` (matched by `id`), so this order never reaches the display.
         state.windows = Windows.list.map(\.tracked).sorted { $0.lastFocusOrder < $1.lastFocusOrder }
         // `isActive` is DERIVED from `frontmostPid`, never read off `NSRunningApplication`. That getter is a
         // full LaunchServices dynamic-property refresh (mach round trip + sysctl + CFString building,
@@ -116,9 +112,7 @@ class TrackedWindowStateBridge {
         state.pendingFocusPromotion = Windows.windowsPendingFocusPromotion
         state.carried = carried
         state.visibleSpaces = Spaces.visibleSpaces
-        for (id, index) in Spaces.idsAndIndexes where state.spaceIndexById[id] == nil {
-            state.spaceIndexById[id] = index
-        }
+        state.spaceIndexById = Dictionary(Spaces.idsAndIndexes, uniquingKeysWith: { first, _ in first })
         state.frontmostPid = frontmostPid
         // The time of the input about to be reduced. Stamped here so no reducer branch reads a clock itself
         // (a pure reducer can't) yet every MRU write can say WHEN it happened — see `TrackedWindowState.now`.
@@ -126,8 +120,7 @@ class TrackedWindowStateBridge {
         return state
     }
 
-    /// Write the reduced state back onto the live model. The per-window half is one assignment
-    /// (`Window.adopt`); what remains here are the state-level fields, which have no single owner to hand to.
+    /// Write the reduced state back onto the live model; the per-window half is `Window.adopt`.
     static func apply(_ state: TrackedWindowState) {
         TabGroups.replace(state.groups)
         Windows.windowsHeldVisibleForTab = state.held
@@ -157,8 +150,7 @@ class TrackedWindowStateBridge {
         }
     }
 
-    /// Execute the reducer's effect list.
-    static func execute(_ effects: [ReducerEffect]) {
+    private static func execute(_ effects: [ReducerEffect]) {
         for effect in effects {
             switch effect {
             case .discoverWindow(let wid):

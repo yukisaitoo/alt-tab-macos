@@ -40,8 +40,7 @@ class PopupButtonLikeSystemSettings: NSPopUpButton {
     }
 
     /// Probe measurement — pixel-identical to what AppKit would compute for a popup whose menu
-    /// has a single item with this title. Heavy (full TextKit layout via `sizeToFit`), hence
-    /// the caller caches the result.
+    /// has a single item with this title.
     private func measureSize(for titleText: String, image: NSImage?) -> NSSize {
         let probe = NSPopUpButton()
         probe.addItem(withTitle: titleText)

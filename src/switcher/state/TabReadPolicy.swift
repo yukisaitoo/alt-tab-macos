@@ -18,8 +18,9 @@ struct TabReadCandidate: Equatable {
     let appWindowsChangedSinceLastRead: Bool
     /// nil = tabs have never been read for this window. Lower = read longer ago.
     let lastReadGeneration: UInt64?
-    /// reads in a row that ended unknown since the last completed one, and the generation of the newest
+    /// reads in a row that ended unknown since the last completed one
     var unknownStreak = 0
+    /// the generation of the newest unknown read
     var lastUnknownGeneration: UInt64? = nil
     /// the owning app gained or lost a window since the newest unknown read
     var appWindowsChangedSinceLastUnknown = false

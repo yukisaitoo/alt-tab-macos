@@ -7,8 +7,7 @@
 after a launch was announced, whether the process is still worth tracking. `NSRunningApplication.isTerminated`
 can't serve there: it stays `false` for 1-3s after the process is gone, while the `runningApplications`
 removal is announced immediately. A dead process admitted through that gap has already had its removal
-processed, so nothing ever removes it, and its AX observer keeps being retried for the rest of the session
-(#6051).
+processed, so nothing ever removes it, and its AX observer keeps being retried for the rest of the session.
 
 ## Behavior & edge cases
 

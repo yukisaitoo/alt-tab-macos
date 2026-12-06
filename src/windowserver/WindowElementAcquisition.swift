@@ -81,9 +81,8 @@ enum WindowElementAcquisition {
     static func outcome(for wid: CGWindowID, pid: pid_t, route: Route) -> Outcome {
         let app = AXUIElementCreateApplication(pid)
         // The app's own answer first: one batched read resolves the wid with no brute-force — the common case,
-        // since most newly-discovered windows are on the active Space. The own-process read and its wid match
-        // are routed to main (see `onCorrectThread`). The read THROWS when the app did not answer, which is what separates `.absent`
-        // from `.busy` and `.noAnswer`.
+        // since most newly-discovered windows are on the active Space. The read THROWS when the app did not
+        // answer, which is what separates `.absent` from `.busy` and `.noAnswer`.
         var unanswered: Outcome?
         let published = AXUIElement.onCorrectThread(pid: pid) { () -> AXUIElement? in
             do {

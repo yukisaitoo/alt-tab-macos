@@ -2,16 +2,13 @@ import Carbon.HIToolbox.Events
 
 /// Minimal data record for one configured shortcut, in the form the native-hotkey classifier needs.
 /// Primitive types so this file compiles in the unit-tests target (same trick as `WindowState`).
-struct ShortcutSnapshot: Equatable {
+struct ShortcutSnapshot {
     let modifiers: UInt32   // shortcut.carbonModifierFlags
     let keyCode: UInt32     // shortcut.carbonKeyCode
 }
 
 /// Decides which native macOS symbolic hotkeys (⌘⇥ / ⌘⇧⇥) AltTab must disable vs (re-)enable to make
-/// room for the configured shortcuts. ⌘` needs no disabling; `CGSSymbolicHotKey` says why. Pure kernel:
-/// takes the configured shortcuts plus the hold shortcut's modifier flags (nil when unset, which adds no modifiers),
-/// returns disjoint disable/enable sets. Rules, including why a shortcut counts toward every predicate it matches
-/// (#5653): `NativeHotkeyResolverSpecs.md`.
+/// room for the configured shortcuts. Rules: `NativeHotkeyResolverSpecs.md`.
 enum NativeHotkeyResolver {
     static func resolve(shortcuts: [ShortcutSnapshot], holdShortcutModifiers: UInt32?)
         -> (disable: Set<CGSSymbolicHotKey>, enable: Set<CGSSymbolicHotKey>) {
@@ -33,14 +30,7 @@ enum NativeHotkeyResolver {
     }
 
     private static func matchesCommandShiftTab(_ s: ShortcutSnapshot, _ holdShortcutModifiers: UInt32?) -> Bool {
-        s.keyCode == UInt32(kVK_Tab) && combinedModifiersMatch(s.modifiers, UInt32(cmdKey | shiftKey), holdShortcutModifiers)
-    }
-
-    /// True iff the hold-shortcut modifiers turn `modifiers1` and `modifiers2` into the same
-    /// effective combo when OR'd in. Takes the hold-shortcut modifiers as an explicit parameter rather
-    /// than reading `ControlsTab.shortcuts` globals, which keeps the kernel pure.
-    private static func combinedModifiersMatch(_ modifiers1: UInt32, _ modifiers2: UInt32, _ holdShortcutModifiers: UInt32?) -> Bool {
         let hold = holdShortcutModifiers ?? 0
-        return (hold | modifiers1) == (hold | modifiers2)
+        return s.keyCode == UInt32(kVK_Tab) && (hold | s.modifiers) == (hold | UInt32(cmdKey | shiftKey))
     }
 }

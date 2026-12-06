@@ -5,7 +5,8 @@ final class AttentionDriverTests: XCTestCase {
     private let pid: pid_t = 10
     private let otherPid: pid_t = 20
 
-    /// Every wid belongs to `pid` and stands for itself, unless a test says otherwise.
+    /// Every wid stands for itself unless `representatives` maps it elsewhere or `untracked` marks it as having
+    /// no representative.
     private func context(representatives: [CGWindowID: CGWindowID] = [:], untracked: Set<CGWindowID> = [],
                          answerPending: Set<pid_t> = []) -> AttentionDriver.Context {
         AttentionDriver.Context(
@@ -49,8 +50,7 @@ final class AttentionDriverTests: XCTestCase {
 
     // MARK: the two levels
 
-    /// An activation of an app nobody has answered for is where the bounded read fires. It is the one
-    /// hole nothing else fills, because a plain activation names no window from any source.
+    /// An activation of an app nobody has answered for is where the bounded read fires.
     func testActivationWithNoFactAsksForARead() {
         var driver = AttentionDriver()
         let outcome = driver.decide(.appActivated(pid: pid, now: 0), context: context())
@@ -81,7 +81,7 @@ final class AttentionDriverTests: XCTestCase {
     func testSemanticAnswerKeepsIngressOrderAcrossSettleDelay() {
         var driver = AttentionDriver()
         activated(&driver, pid)
-        let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())!
+        let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())
         let click = driver.stampDirected()
         XCTAssertEqual(driver.decideDirected(pid: pid, wid: 2, sequence: click,
             context: context()).wid, 2)
@@ -158,7 +158,7 @@ final class AttentionDriverTests: XCTestCase {
         var driver = AttentionDriver()
         activated(&driver, pid)
         let click = driver.stampDirected()
-        let offer = driver.offerSemantic(pid: pid, wid: 2, context: context())!
+        let offer = driver.offerSemantic(pid: pid, wid: 2, context: context())
         XCTAssertTrue(driver.takeSettled(offer))
         XCTAssertEqual(driver.decideSemantic(offer, context: context()).wid, 2)
         XCTAssertNil(driver.decideDirected(pid: pid, wid: 1, sequence: click, context: context()).wid)
@@ -174,7 +174,7 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertEqual(driver.currentUserContext(context(representatives: [5: 7])).wid, 7)
     }
 
-    /// #6055: AltTab's own switch names nothing. When the focus did not take, no activation follows, and the
+    /// AltTab's own switch names nothing. When the focus did not take, no activation follows, and the
     /// read AltTab makes of the target app afterwards is a fact about that app, so the front stays where the
     /// OS left it.
     func testAFocusThatDidNotTakeLeavesTheFrontAlone() {
@@ -225,11 +225,11 @@ final class AttentionDriverTests: XCTestCase {
 
     // MARK: settling an app's answers
 
-    /// #5974: Chrome raises its four windows while already frontmost, answering once per window, and ends on
+    /// Chrome raises its four windows while already frontmost, answering once per window, and ends on
     /// the window it started on. Every timer fires, and only the last answer gets through.
     func testARunOfAnswersCommitsOnceWithTheLastWindow() {
         var driver = AttentionDriver()
-        let offers = [CGWindowID(1), 2, 3, 1].map { driver.offerSemantic(pid: pid, wid: $0, context: context())! }
+        let offers = [CGWindowID(1), 2, 3, 1].map { driver.offerSemantic(pid: pid, wid: $0, context: context()) }
         XCTAssertEqual(offers.filter { driver.takeSettled($0) }.map(\.wid), [1],
                        "the run committed more than its final answer")
     }
@@ -237,7 +237,7 @@ final class AttentionDriverTests: XCTestCase {
     /// One answer with nothing behind it is not a burst: it commits, once.
     func testAQuietAnswerCommitsItself() {
         var driver = AttentionDriver()
-        let offer = driver.offerSemantic(pid: pid, wid: 7, context: context())!
+        let offer = driver.offerSemantic(pid: pid, wid: 7, context: context())
         XCTAssertTrue(driver.takeSettled(offer))
         XCTAssertFalse(driver.takeSettled(offer), "the answer committed twice")
     }
@@ -245,7 +245,7 @@ final class AttentionDriverTests: XCTestCase {
     /// A talkative app must not hold up a quiet one's answer.
     func testTwoAppsSettleIndependently() {
         var driver = AttentionDriver()
-        let quiet = driver.offerSemantic(pid: otherPid, wid: 100, context: context())!
+        let quiet = driver.offerSemantic(pid: otherPid, wid: 100, context: context())
         _ = driver.offerSemantic(pid: pid, wid: 1, context: context())
         _ = driver.offerSemantic(pid: pid, wid: 2, context: context())
         XCTAssertTrue(driver.takeSettled(quiet), "one app's burst swallowed another app's answer")
@@ -254,7 +254,7 @@ final class AttentionDriverTests: XCTestCase {
     /// A pending answer names a window of a process that has gone. A reused pid must not inherit it.
     func testAProcessExitDropsItsPendingAnswer() {
         var driver = AttentionDriver()
-        let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())!
+        let offer = driver.offerSemantic(pid: pid, wid: 1, context: context())
         driver.processExited(ProcessGeneration(pid: pid, generation: 1))
         XCTAssertFalse(driver.takeSettled(offer))
     }
@@ -324,12 +324,11 @@ final class AttentionDriverTests: XCTestCase {
         XCTAssertEqual(next.readPid, pid)
     }
 
-    /// The answer is attributed to the pid the observer reported. This holds by construction (the driver
-    /// takes no wid-to-pid lookup), so a recycled or not-yet-tracked wid cannot re-attribute it.
-    func testSemanticAnswerUsesTheProvidersPid() {
+    /// The answer is attributed to the pid the observer reported.
+    func testAnOfferFromAnotherProcessFrontsThatProcess() {
         var driver = AttentionDriver()
         activated(&driver, otherPid)
-        let offer = driver.offerSemantic(pid: otherPid, wid: 9, context: context())!
+        let offer = driver.offerSemantic(pid: otherPid, wid: 9, context: context())
         let outcome = driver.decideSemantic(offer, context: context())
         XCTAssertEqual(outcome.wid, 9)
         XCTAssertEqual(driver.attention.visibleFront?.process.pid, otherPid)

@@ -14,7 +14,7 @@ class DebugLogsWindow: NSPanel {
     private var entries = [(LogLevel, String)]()
     /// Bumped by each new tap. A line carries the generation of the tap that delivered it, so lines already queued
     /// when the log was cleared are dropped. `Logger.setTap` runs on Logger's serial write queue, after every line
-    /// queued before it, and unlike a timestamp this doesn't depend on the wall clock.
+    /// queued before it.
     private var tapGeneration = 0
     private var isListening = false
     private var windowAdmissionCheckbox: NSButton!
@@ -80,18 +80,14 @@ class DebugLogsWindow: NSPanel {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
         textView = NSTextView()
         textView.isEditable = false
-        textView.isSelectable = true
-        textView.isRichText = true
         textView.font = Self.logFont
         textView.isHorizontallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer!.widthTracksTextView = false
         textView.textContainer!.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         scrollView.documentView = textView
         scrollView.contentView.postsBoundsChangedNotifications = true

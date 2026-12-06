@@ -39,14 +39,9 @@ enum SelectionDecision: Equatable {
     /// No visible window in the list. Wrapper: clear `selectedTarget` and the hover.
     case clearTargetAndHover
 
-    /// "From scratch" initial-pick path with a valid pick. Wrapper: clear hovered + reset
-    /// `selectedTarget` first, then move selection to `index`.
+    /// "From scratch" initial-pick path. Wrapper: the initial-pick reset (`Windows.resetForInitialPick`), then
+    /// move selection to `index`.
     case resetThenSelect(Int)
-
-    /// "From scratch" but list has nothing to land on. `decide` returns `clearTargetAndHover` before it can get
-    /// here, so nothing reaches it today. Wrapper: clear hovered, reset `selectedTarget` and
-    /// `userPickedSelection`, and put `selectedIndex` back to 0.
-    case resetWithoutSelection
 
     /// Move selection to `index`. `selectedTarget` follows to `list[index].id`.
     case selectAt(Int)
@@ -72,14 +67,10 @@ enum SelectionResolver {
         guard !visibleIndexes.isEmpty else {
             return .clearTargetAndHover
         }
-        // 2) Re-pick from scratch while the selection is still just the DEFAULT — no target yet, or the user
-        // hasn't moved it. The window set is still settling as the switcher opens (tabs group, Spaces settle),
-        // so a default computed a moment ago may no longer be the window the user is on; re-deriving keeps it
-        // meaning that. Only a target the USER chose is followed by id below —
-        // that's what must not jump when AX events reorder the list mid-show (#5665). Conflating the two locks
-        // the default onto whatever occupied the slot mid-churn and then trails it across the list.
+        // 2) Re-pick from scratch while the selection is still just the DEFAULT (see
+        // `SwitcherSession.userPickedSelection`).
         if i.selectedTarget == nil || !i.userPickedSelection {
-            return resetInitialPick(i)
+            return .resetThenSelect(initialPickIndex(i) ?? visibleIndexes[0])
         }
         // 3) Try to restore the user's chosen target by id.
         if let targetIndex = findTarget(i.list, i.selectedTarget) {
@@ -122,11 +113,6 @@ enum SelectionResolver {
         return SelectionRemovalFallback(target: target, candidates: hiddenSiblings + after + before)
     }
 
-    private static func removalHeir(_ i: SelectionInputs) -> Int? {
-        guard let fallback = i.removalFallback, fallback.target == i.selectedTarget else { return nil }
-        return fallback.candidates.lazy.compactMap { findTarget(i.list, $0) }.first
-    }
-
     /// The drawn index `step` tiles from `from`, wrapping around. `from` is clamped first: a window can close
     /// under the open switcher, and the selection fix-up runs behind `switcherUiRepaintCoalescer`, so a
     /// trackpad or key-repeat step can arrive with `from` past the end.
@@ -141,31 +127,17 @@ enum SelectionResolver {
         return target
     }
 
-    /// Find the user's chosen window by id, returning its current index if visible.
+    /// Find a window by id, returning its current index if visible.
     static func findTarget(_ list: [SelectionWindow], _ targetId: String?) -> Int? {
         guard let targetId else { return nil }
         return list.firstIndex { $0.id == targetId && $0.visible }
     }
 
-    /// **Where the hover highlight belongs after the list changed under it.**
-    ///
-    /// `hoveredIndex` is a position, and a structural change keeps it a valid position while making it point
-    /// at a different window: insert or remove a tile before the hovered one and the highlight silently slides
-    /// to a neighbour. A bounds check cannot see that, because nothing is out of bounds.
-    ///
-    /// So the hover is re-derived from the window it MEANT. Gone means gone: a window that left the list or is
-    /// no longer drawn takes its highlight with it rather than handing it to whoever inherited the slot.
-    static func reanchorHover(target: String, in list: [SelectionWindow]) -> Int? {
-        list.firstIndex { $0.id == target && $0.visible }
-    }
-
     // MARK: - Internal
 
-    private static func resetInitialPick(_ i: SelectionInputs) -> SelectionDecision {
-        if let idx = initialPickIndex(i) {
-            return .resetThenSelect(idx)
-        }
-        return .resetWithoutSelection
+    private static func removalHeir(_ i: SelectionInputs) -> Int? {
+        guard let fallback = i.removalFallback, fallback.target == i.selectedTarget else { return nil }
+        return fallback.candidates.lazy.compactMap { findTarget(i.list, $0) }.first
     }
 
     /// Keeps `selectedIndex` while it is drawn; otherwise the nearest drawn index before it, or the first one

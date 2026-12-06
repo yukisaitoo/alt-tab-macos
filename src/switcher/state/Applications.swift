@@ -1,5 +1,4 @@
 import Cocoa
-import ApplicationServices
 
 class Applications {
     static var list = [Application]()
@@ -20,9 +19,8 @@ class Applications {
     /// Wids the OS confirmed closed while CGS still lists them: by the liveness probe's second opinion
     /// (`confirmAbsentFromApp`) or by the AX-end reconciliation (`commitAxElementEnd`).
     /// CGS keeps a closed wid in its all-Space list for seconds, and some apps (Slack) keep handing back a
-    /// live `AXWindow` element for it by brute-force, so the inventory sweep re-acquired the corpse it had
-    /// just removed — the window came back for one summon, was flagged phantom on the next, and only then got
-    /// its app's placeholder (#5849). Suppresses the SWEEP only; see `refreshWindowsViaWindowServer`.
+    /// live `AXWindow` element for it by brute-force, so without this the inventory sweep would re-acquire a
+    /// window it just removed. Suppresses the SWEEP only; see `refreshWindowsViaWindowServer`.
     private static var widsConfirmedClosed = Set<CGWindowID>()
     /// Surfaces the inventory sweep could not acquire an AX element for, with the app window-set version it
     /// failed at and how many attempts that situation has spent (`SurfaceAcquisitionPolicy`). Keyed by wid;
@@ -33,6 +31,7 @@ class Applications {
     /// WindowServer stops listing the wid.
     private static var acquisitionRetries = [CGWindowID: Int]()
     private static let acquisitionRetryLimit = 3
+    private static let acquisitionRetryDelay = 0.25
     private struct PendingAxCreation {
         let pid: pid_t
         let element: AXUIElement
@@ -134,8 +133,8 @@ class Applications {
     }
 
     /// Refresh Space topology + per-window Space/screen membership via SkyLight, OFF the main thread, then
-    /// reconcile the open switcher only if something moved. Deliberately NOT inside
-    /// `Windows.updatesBeforeShowing`, where it blocked the show (#5721): it runs ~0.25s after the show,
+    /// reconcile the open switcher only if something moved. Never inside `Windows.updatesBeforeShowing`,
+    /// because its CGS calls block the show: it runs ~0.25s after the show,
     /// throttled, and first in its pass so its correction lands before the best-effort window passes.
     /// Capture on main → query off-main → apply on main, like the other cross-thread refreshes here.
     static func syncSpacesState() {
@@ -144,7 +143,7 @@ class Applications {
         let querySequence = Spaces.beginQuery()
         CGSCallScheduler.run {
             let snapshot = Spaces.query(mainScreenUuid, includeWindowMap: true)
-            // #5791: the inverted per-Space enumeration can miss a window (e.g. Slack), leaving it absent from
+            // The inverted per-Space enumeration can miss a window (e.g. Slack), leaving it absent from
             // the map → empty spaceIds → flagged phantom → hidden ("No windows"). Backfill any tracked wid the
             // map missed with a per-window CGSCopySpacesForWindows (off-main; only the misses pay, usually none).
             var windowToSpacesMap = snapshot.windowToSpacesMap
@@ -163,7 +162,7 @@ class Applications {
             // macOS 26: wid 0, 1, 999999, UINT32_MAX all answer `[]`), so dead-wid, genuinely-unplaced and
             // failed-read are one value here, and hiding on it hides the window in all three cases. A
             // WindowServer row with a Space type is a SECOND read that disagrees, and a window two OS reads
-            // disagree about is not one to hide: the reducer keeps its last known membership (#5954). One
+            // disagree about is not one to hide: the reducer keeps its last known membership. One
             // batched IPC, only for the misses — usually none.
             //
             // Deliberately not read as "this window is definitely alive and definitely on a Space". Measured:
@@ -240,11 +239,11 @@ class Applications {
                 // wids still exist, and destroy events don't erase reliably.
                 WindowServerEvents.pruneSubscriptions(allWids)
                 // **Nothing is asked in the dark, and nothing is concluded from it.** A locked screen makes
-                // every app publish zero windows (#6021), so a sweep that runs then acquires nothing at all
+                // every app publish zero windows, so a sweep that runs then acquires nothing at all
                 // and spends the surface budget on every window on the machine. That budget is keyed to the
                 // app's window set, which a quiescent background app never moves, so verdicts reached in the
-                // dark outlive the lock and the windows stay icon placeholders once the screen is back
-                // (#6031). Measured 2026-09-13 with the screen locked: every app whose window AltTab had to
+                // dark outlive the lock and the windows stay icon placeholders once the screen is back.
+                // Measured 2026-09-13 with the screen locked: every app whose window AltTab had to
                 // acquire was a placeholder, while the two it already held elements for were untouched.
                 // Read once, so the whole pass judges against one verdict rather than a flag that can flip
                 // mid-enumeration.
@@ -316,7 +315,7 @@ class Applications {
     private static func scheduleSurfaceAcquisitions(_ requests: [(raw: WsRawWindow, app: Application, situation: UInt64)]) {
         WindowSurfaceInventory.beginAcquisitions(requests.map { $0.raw.wid })
         for (pid, batch) in Dictionary(grouping: requests, by: { $0.raw.pid }) {
-            guard let app = batch.first?.app, let situation = batch.first?.situation else { continue }
+            let app = batch[0].app, situation = batch[0].situation
             let rows = batch.map { $0.raw }
             // the batch's most-tried surface picks the attempt (`SurfaceAcquisitionPolicy.traversalStart`)
             let attemptsSpent = batch.map { request in
@@ -394,7 +393,7 @@ class Applications {
             // ordered-out bit, which is also cleared for closing, app-hidden and other-Space windows.
             let isMinimized = WsWindowState.isMinimized(raw)
             // Resolve the window's REAL Space(s) now, off-main. Window.init defaults spaceIds to the current
-            // Space (it runs on main and must avoid this blocking CGS call, #5721); for an other-Space window
+            // Space (it runs on main and must avoid this blocking CGS call); for an other-Space window
             // that default is wrong, and the first post-show syncSpacesState would then correct it → a visible
             // reflow on the first summon (misaligned space numbers / shifted title). Setting it right here makes
             // that later correction a no-op. Skipped for an adopted inactive tab: a background tab's membership is
@@ -436,8 +435,8 @@ class Applications {
     /// **The surface is judged as it is when accessibility describes it, not as it was when the sweep listed
     /// it.** Chrome keeps its find bar alive while it is closed: ordered out, parentless, and absent from
     /// accessibility, so the sweep keeps asking for it. Reopened, it is a child of its browser window and
-    /// accessibility answers for it (`AXWindow` titled "Find in page …"), and the row from the sweep still
-    /// read parentless, so it was admitted as a second Chrome window and put in front (#6096).
+    /// accessibility answers for it (`AXWindow` titled "Find in page …") while the row from the sweep still
+    /// reads parentless, so judging that row would admit it as a second Chrome window.
     private static func currentRaw(_ raw: WsRawWindow) -> WsRawWindow {
         WindowServerQuery.query([raw.wid]).first ?? raw
     }
@@ -488,25 +487,25 @@ class Applications {
     /// scheduler retries with backoff instead of wrongly concluding the window closed.
     ///
     /// A dead element (`.invalidUIElement`) is NOT proof of a close on its own: some apps silently rebuild a
-    /// window's a11y node, which kills our cached ref while the window lives on (#5586, and the same rebind is
-    /// why `Window.focus` retries a raise). So take a second opinion before condemning — ask the app for the
+    /// window's a11y node, which kills our cached ref while the window lives on (the same rebind is why
+    /// `Window.focus` retries a raise). So take a second opinion before condemning — ask the app for the
     /// wid again, exactly as discovery would. Measured on macOS 26 (TextEdit): closing a window drops its wid
     /// from `kAXWindows` at once (CGS keeps listing it for seconds), while minimize and app-hide both keep it
     /// there with a still-valid ref. Not found ⇒ really closed ⇒ remove now (prompt, OS-confirmed, NOT
     /// optimistic); found ⇒ our ref was merely stale ⇒ heal it and keep the window.
     ///
-    /// Condemning on the weaker test than the one that re-adds the window is what made a live QQ window
-    /// disappear and come back seconds later as a "new" window with no MRU history (#5785).
+    /// The condemn test must be as strong as the one that re-adds the window: condemning on a weaker one
+    /// makes a live window (e.g. QQ) disappear and come back seconds later as a "new" window with no MRU history.
     ///
     /// The ordered-out edge is not the only way in, because it is not the only way a window dies. A window
     /// CLOSED while it was already ordered out — parked on another Space, or behind an app-hide — emits no
-    /// second order-out, so nothing here was ever armed for it, and Finder's retained surface then kept the
-    /// corpse alive in every list we ask: the WindowServer ordered the dead surface back IN when the app
-    /// came back, so it was not even phantom, and the switcher drew a tile for a window that no longer
-    /// existed for the rest of the session (measured on macOS 26: hide Finder, close its window, unhide).
-    /// It cost more than one bad tile — the corpse's stale frame stood in as "another window of this app"
-    /// in `BruteForceWindowMatch.isPlausibleInactiveTab`, so every tab the app opened over it was rejected
-    /// as that window's tab and tab groups stopped being adopted at all (measured live, four separate scenarios). So
+    /// second order-out, so nothing here is armed for it, and Finder's retained surface keeps the corpse
+    /// alive in every list we ask: the WindowServer orders the dead surface back IN when the app comes back,
+    /// so it is not even phantom, and the switcher would draw a tile for a window that no longer exists for
+    /// the rest of the session (measured on macOS 26: hide Finder, close its window, unhide).
+    /// It costs more than one bad tile — the corpse's stale frame stands in as "another window of this app"
+    /// in `BruteForceWindowMatch.isPlausibleInactiveTab`, so every tab the app opens over it is rejected
+    /// as that window's tab and tab groups stop being adopted at all (measured live, four separate scenarios). So
     /// `refreshWindowTitleAndTabs` probes the same way (`confirmClosedAfterNoAnswer`), on the one symptom a
     /// corpse cheaply has: the app not answering for its element in the per-show review. That review messages
     /// every window of an app that does not push titles, but of a title-pushing app only the windows
@@ -594,7 +593,8 @@ class Applications {
     }
 
     /// Whether a window the app publishes (`kAXWindows` on the current Space, plus its key and main window on
-    /// any Space) still names one of these `AXTabGroup` elements. Silence from the app counts as "still hosted": only a positive answer may condemn.
+    /// any Space) still names one of these `AXTabGroup` elements. Silence from the app counts as "still hosted":
+    /// only a positive answer may condemn.
     private static func appHostsTabGroup(pid: pid_t, tokens: Set<TabGroupToken>) -> Bool {
         let app = AXUIElementCreateApplication(pid)
         guard let published = AXUIElement.onCorrectThread(pid: pid, { try? app.windowsIncludingKeyAndMain() }) else {
@@ -685,7 +685,7 @@ class Applications {
                 Logger.debug { "liveness #\(wid) result=\(result.rawValue) verdict=alive" }
                 return
             }
-            try confirmAbsentFromApp(wid: wid, pid: pid, reason: "liveness")
+            try confirmAbsentFromApp(wid: wid, pid: pid)
         }
     }
 
@@ -694,10 +694,10 @@ class Applications {
     /// Only the cheap published-windows route: the brute-force one is time-budgeted, so on an app with high
     /// AXUIElementIDs it can time out on a window that IS there and hand back the same false "closed" this
     /// guard exists to prevent.
-    private static func confirmAbsentFromApp(wid: CGWindowID, pid: pid_t, reason: String) throws {
+    private static func confirmAbsentFromApp(wid: CGWindowID, pid: pid_t) throws {
         // A locked screen makes every app publish zero windows, so `.absent` here says "the screen is
         // locked", not "the window is gone" (measured on macOS 26: locking condemned every tracked window
-        // 0.7s later, and they stayed gone until the next WindowServer rescan — #6021, which reads as the
+        // 0.7s later, and they stayed gone until the next WindowServer rescan, which reads as the
         // switcher listing only the frontmost window after a wake). Nothing can be learned in the dark, so
         // throw and let the scheduler re-ask once the screen is back. Only this app-side route is void; the
         // WindowServer half of `reconcileAxElementEnd` keeps answering while locked.
@@ -708,7 +708,7 @@ class Applications {
         Logger.debug {
             let verdict = outcome == .absent ? "DEAD" : outcome == .busy ? "busy"
                 : outcome == .noAnswer ? "noAnswer" : "staleRef"
-            return "\(reason) #\(wid) verdict=\(verdict)"
+            return "liveness #\(wid) verdict=\(verdict)"
         }
         // The app never answered, so nothing was learned. Throw rather than condemn: reading silence as "the
         // app says this window is gone" is what the second opinion exists to prevent. A refusal is retried
@@ -729,7 +729,7 @@ class Applications {
                     return ids.isEmpty || ids.contains { Spaces.visibleSpaces.contains($0) }
                 } ?? false
                 if !axQueryCoversWindow {
-                    Logger.debug { "\(reason) #\(wid) verdict=absentButOutOfScope — kept" }
+                    Logger.debug { "liveness #\(wid) verdict=absentButOutOfScope — kept" }
                     return
                 }
                 // Remember the verdict, or the inventory sweep re-acquires this very wid a beat later:
@@ -783,7 +783,7 @@ class Applications {
     /// **The role read is not optional.** `_AXUIElementGetWindow` answers with the CONTAINING window's id for
     /// a descendant too, and apps do name descendants: Chrome posts `AXTitleChanged` with an `AXStaticText`
     /// whose wid is its window's. Binding that as the window's element would send every later read and AX
-    /// action to a text node. `BruteForceWindowMatch.isTargetWindowRoot` is the same #5849 root check the
+    /// action to a text node. `BruteForceWindowMatch.isTargetWindowRoot` is the same root check the
     /// sweep applies to its candidates; the wid half is already proven by the caller, the role half is what
     /// this pays one round trip for, and only for windows that have no element at all.
     static func applyObservedElement(wid: CGWindowID, pid: pid_t, element: AXUIElement, source: String) {
@@ -809,11 +809,11 @@ class Applications {
     }
 
     /// A tab group an app named through its own AX notification rather than through the per-show read
-    /// (`AxObserverRegistry.readTabGroup`). This is the group's own identity — every window of a native group
-    /// hands out the same `AXTabGroup` element while it is the selected tab — arriving at the instant the OS
-    /// announces the switch, which is what the reducer otherwise reconstructs from arrival-time pairing.
-    /// `source` names the notification that carried the group, because both channels log this same line and a
-    /// capture otherwise cannot say whether the create path contributed anything at all.
+    /// (`AxObserverRegistry.windowCreated` and `resolveWid`). This is the group's own identity — every window of a
+    /// native group hands out the same `AXTabGroup` element while it is the selected tab — arriving at the instant
+    /// the OS announces the switch, which is what the reducer otherwise reconstructs from arrival-time pairing.
+    /// `source` names the notification that carried the group, because both channels log this same line and a capture
+    /// otherwise cannot say whether the create path contributed anything at all.
     static func applyObservedTabGroup(wid: CGWindowID, pid: pid_t, observation: TabGroupObservation,
                                       source: String) {
         guard let window = Windows.byWindowId[wid], window.application.pid == pid else { return }
@@ -873,18 +873,21 @@ class Applications {
         // It is also survivable by construction: everything discovery needs is read fresh here, and
         // exact attention arriving inside the gap waits for this wid to have a model object before it
         // commits. The per-app discovery seed covers an already-front app at cold start.
-        // Deliberately before the guards below — a window AX rejects must stay subscribed (#5785).
+        // Deliberately before the guards below — a window AX rejects must stay subscribed.
         WindowServerEvents.subscribe(raw.wid)
         // A window kept on WindowServer evidence alone must NOT block its own re-acquisition: it is
         // tracked, so an "already tracked, nothing to do" guard would leave it unverified and
         // unshown for good. Proceed until AX has described it, not merely until it has an element: an
         // element adopted from a notification (`applyObservedElement`) only had its role read, and skipping
-        // here then kept a surface admission rejects on its subrole, e.g. Little Arc's `AXSystemDialog` (#6092).
+        // here then kept a surface admission rejects on its subrole, e.g. Little Arc's `AXSystemDialog`.
         guard Windows.byWindowId[raw.wid]?.semanticSurface == nil,
               let app = findOrCreate(raw.pid) else { return }
         AXCallScheduler.shared.schedule(key: "wid-\(raw.wid)-acquire", context: app.debugId, pid: raw.pid, scan: true) {
             guard let element = WindowElementAcquisition.element(for: raw.wid, pid: raw.pid,
-                route: .currentSpaceViaApplicationWindows) else { return DispatchQueue.main.async { retryAcquisition(raw.wid) } }
+                route: .currentSpaceViaApplicationWindows) else {
+                DispatchQueue.main.async { retryAcquisition(raw.wid) }
+                return
+            }
             DispatchQueue.main.async { acquisitionRetries[raw.wid] = nil }
             addDiscoveredWindow(element, raw, app)
         }
@@ -901,7 +904,7 @@ class Applications {
             return
         }
         acquisitionRetries[wid] = attempt
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25 * Double(attempt)) { discoverWindow(wid) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + acquisitionRetryDelay * Double(attempt)) { discoverWindow(wid) }
     }
 
     // ≤1 inactive-tab brute-force scan per app per 3s, a frequency cap on top of the per-situation budget below.
@@ -945,9 +948,9 @@ class Applications {
             // Mid Space switch, windows go briefly ordered out and Space-less, so shape is no evidence of a tab yet.
             guard windowIdTabCount == nil || !WindowServerEvents.inSpaceTransition else { return }
             let trackedWids = Set(Windows.list.compactMap { $0.cgWindowId })
-            // ANCHOR the sweep near the app's OWN known elements instead of at id 0 — the decision that
-            // actually made this scan work (`AxTraversalPolicy.scanStart`). `AXUIElement.id()` reads an
-            // element's own id, so a window we already track names the band this app's windows live in.
+            // ANCHOR the sweep near the app's OWN known elements instead of at id 0 (`AxTraversalPolicy.scanStart`).
+            // `AXUIElement.id()` reads an element's own id, so a window we already track names the band this
+            // app's windows live in.
             let knownIds = Windows.list.filter { $0.application.pid == pid }.compactMap { $0.axUiElement?.id() }
             let startId = AxTraversalPolicy.scanStart(cursor: inactiveTabScanCursor[pid],
                                                           lowestKnownId: knownIds.min())
@@ -957,10 +960,8 @@ class Applications {
             // **Asked of the WINDOW SERVER, not of `Windows.list`.** The gate can only reject a candidate
             // parked on another of this app's windows if it KNOWS that window, and at launch this scan
             // routinely runs before the app's second window has been tracked: `others=[]` then waves
-            // everything through, and the tabs of a window we had not seen yet were adopted as the
-            // requester's. Two real windows ended up in ONE tab group, the second hidden inside it as a
-            // non-representative member and no longer offered at all (live 2026-08-25 — the scan logged
-            // `requester=#52149@(80,600) others=[]` and then adopted two tabs sitting at (80,80)).
+            // everything through, and the tabs of a window not yet seen would be adopted as the requester's:
+            // two real windows in ONE tab group, the second hidden inside it as a non-representative member.
             //
             // Read from the sweep's own inventory rather than re-asking the OS. The rows are the same
             // decoder's output, so the frames stay in one coordinate space, and after a full sweep the
@@ -1016,12 +1017,10 @@ class Applications {
                         // screen. A candidate it does have on screen is a window in its own right that merely
                         // shares a title with one of this app's tabs — which is not rare at all, because the
                         // titles we match on are tab titles, and two Finder windows browsing the same folder
-                        // both have a tab called "lwouis". Adopting one swallowed a real, visible, FOCUSED
-                        // window into another window's group: it stopped being drawn (a non-representative
-                        // member is hidden), so the switcher silently lost a window and the default pick
-                        // landed one tile past where the user was aiming.
+                        // both have a tab named after it. Adopting one would swallow a real, visible window into
+                        // another window's group, where it is no longer drawn (a non-representative member is hidden).
                         //
-                        // Title matching cannot tell the two apart (#5785: tab titles are not window titles,
+                        // Title matching cannot tell the two apart (tab titles are not window titles,
                         // and no reliable tab->window mapping exists), so the on-screen bit is what separates
                         // them. A missed adoption is cheap — the next scan retries — while a wrong one hides a
                         // window the user is looking at.
@@ -1042,8 +1041,8 @@ class Applications {
                     }
                 }
                 // Record the OUTCOME, not the intent: a fruitless attempt spends one of the situation's budget,
-                // a productive one spends none. Recording before the scan is what gave up forever on a single
-                // transient miss (the app's AX tree not ready yet at launch).
+                // a productive one spends none. Recording after the scan keeps a transient miss (the app's AX
+                // tree not ready yet at launch) from exhausting the budget.
                 let attempts = InactiveTabScanPolicy.attemptsAfterScan(previousAttempts: previous?.attempts ?? 0,
                     sameSituation: previous?.situation == situation, adopted: adopted)
                 let cursor = nextId.map { InactiveTabScanPolicy.nextCursor(adopted: adopted, deferredId: deferredId, sweptTo: $0) }
@@ -1081,7 +1080,7 @@ class Applications {
             guard let raw = rows.first(where: { $0.wid == wid }) else { continue }
             // The sweep checks only the AXWindow role. A candidate admission would reject would count as an
             // adoption here, reset the scan's budget, and stay untracked, so every later scan would find it again.
-            guard (try? element.attributes([kAXSubroleAttribute]))?.subrole == kAXStandardWindowSubrole else {
+            guard (try? element.attributes([kAXSubroleAttribute], pid: pid))?.subrole == kAXStandardWindowSubrole else {
                 Logger.debug { "inactive tab candidate wid:\(wid) is no standard window; skipping" }
                 continue
             }
@@ -1267,7 +1266,7 @@ class Applications {
             }
             // com.apple.universalcontrol always fails subscribeToNotification. We blacklist it to save resources on everyone's machines
             guard bundleIdentifier != "com.apple.universalcontrol" else { return }
-            // classify off-main (process & sysctl IPC), then create on main if it's a real app (#5721).
+            // classify off-main (process & sysctl IPC), then create on main if it's a real app.
             // findOrCreate stays synchronous for the rarer AX-event new-pid path (it re-checks the list).
             // `thenMain`, so the verdict is recorded on the thread that owns the table.
             ProcessCallScheduler.isActualApplication(processIdentifier, bundleIdentifier) { isActual in

@@ -16,8 +16,8 @@ class ATShortcut {
         self.triggerPhase = triggerPhase
     }
 
-    func matches(_ id: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?, _ modifiers: NSEvent.ModifierFlags?) -> Bool {
-        if let id, let shortcutState, let shortcutId = KeyboardEventsTestable.globalShortcutsIds.first(where: { $0.value == id })?.key {
+    func matches(_ globalId: Int?, _ shortcutState: ShortcutState?, _ keyCode: UInt32?, _ modifiers: NSEvent.ModifierFlags?) -> Bool {
+        if let globalId, let shortcutState, let shortcutId = KeyboardEventsTestable.globalShortcutsIds.first(where: { $0.value == globalId })?.key {
             if shortcutId == self.id {
                 state = shortcutState
                 if (triggerPhase == .down && state == .down) || (triggerPhase == .up && state == .up) {
@@ -26,8 +26,8 @@ class ATShortcut {
             }
         }
         if let modifiers {
-            let modifiersMatch_ = modifiersMatch(cocoaToCarbonFlags(modifiers))
-            let newState: ShortcutState = ((shortcut.keyCode == .none || keyCode == shortcut.carbonKeyCode) && modifiersMatch_) ? .down : .up
+            let modifiersOk = modifiersMatch(cocoaToCarbonFlags(modifiers))
+            let newState: ShortcutState = ((shortcut.keyCode == .none || keyCode == shortcut.carbonKeyCode) && modifiersOk) ? .down : .up
             let flipped = state != newState
             state = newState
             // state == down is unambiguous; state == up is hard to match with a particular shortcut, unless it's been flipped
@@ -39,17 +39,15 @@ class ATShortcut {
     }
 
     private func modifiersMatch(_ modifiers: CarbonModifierFlags) -> Bool {
-        let session = SwitcherSession.current
         let holdModifiersCleaned = ControlsTab.shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         let shortcutModifiersCleaned = shortcut.carbonModifierFlags.cleaned()
-        // the decision is `ShortcutModifierResolver`'s
         return ShortcutModifierResolver.matches(
             eventModifiers: modifiers.cleaned(),
             shortcutModifiers: shortcutModifiersCleaned,
             holdModifiers: holdModifiersCleaned,
             isHoldShortcut: id == "holdShortcut",
             isNextWindowShortcut: id == "nextWindowShortcut",
-            sessionActive: session != nil)
+            sessionActive: SwitcherSession.isActive)
     }
 
     func shouldTrigger() -> Bool {
@@ -67,20 +65,12 @@ class ATShortcut {
         ShortcutActions.execute(id)
     }
 
-    /// keyboard events can be unreliable. They can arrive in the wrong order, or may never arrive
-    /// this function acts as a safety net to improve the chances that some keyUp behaviors are enforced
+    /// Keyboard events come from different sources: they can be reordered between sources, though not within one
+    /// (e.g. alt DOWN > alt UP > alt+tab DOWN > alt+tab UP), and macOS can drop some. So this double-checks whether
+    /// holdShortcut is up, and if it is, triggers the holdShortcut action.
     ///
-    /// Keyboard shortcuts come from different sources. As a result, they can arrive in the wrong order (e.g. alt DOWN > alt UP > alt+tab DOWN > alt+tab UP)
-    /// The events can be disordered between sources, but not within each source
-    /// Another issue is events being dropped by macOS, which we never receive
-    /// Knowing this, we handle these edge-cases by double checking if holdShortcut is UP, and if it is, we trigger
-    /// the holdShortcut action
-    ///
-    /// Call it only on the session's own holdShortcut, through `settleLostHoldRelease()`, which runs before and
-    /// again after the per-shortcut matching loop on every event while a session is active. Never call it per
-    /// shortcut inside that loop, where the dictionary's iteration order decides the outcome: fired after
-    /// `nextWindowShortcut` has cycled, the release commits one tile PAST what the user asked for.
-    func settleLostRelease(_ recordedHoldRelease: Bool = false) {
+    /// Call only through `settleLostHoldRelease()` (KeyboardEventsTestable.swift), which owns the ordering rule.
+    func settleLostRelease(_ recordedHoldRelease: Bool) {
         guard let session = SwitcherSession.current, !session.forceDoNothingOnRelease,
               Preferences.shortcutStyle == .focusOnRelease, id == "holdShortcut" else { return }
         let currentModifiers = cocoaToCarbonFlags(ModifierFlags.current)

@@ -14,8 +14,8 @@ a scan that stops at the first wid match returns a descendant (role `AXOutline` 
 `AXTabGroup` / `AXMenuButton`, subrole nil). `WindowAdmissionResolver` then rejects it for lacking a window
 subrole, and the window disappears from the switcher entirely.
 
-That is #5849: reporters saw a visible, normal Finder window (owning element `AXWindow`, but preceded in the
-scan by an `AXOutline` sharing its wid) vanish, and Telegram's "Main menu" (`AXMenuButton`) stand in for the
+That is how a visible, normal Finder window (owning element `AXWindow`, but preceded in the scan by an
+`AXOutline` sharing its wid) vanishes, and how Telegram's "Main menu" (`AXMenuButton`) stands in for the
 real Telegram window. Slack transiently presents an `AXGroup` child owning its window's wid.
 
 ## The rule (tested)
@@ -40,23 +40,21 @@ that wid from the set, and the traversal stops only when every requested root is
 The same file also gates the OTHER brute-force scan — `Applications.discoverInactiveTabs`, which hunts an
 app's inactive tabs, since no per-Space CGS list holds them. That scan is run for ONE window's missing tab titles and
 matches candidates on TITLE alone, which cannot tell two windows apart at all: two Finder windows browsing
-the same folders each have a tab called "lwouis" (#5785: tab titles are not window titles, and no reliable
+the same folders each have a tab called "lwouis" (tab titles are not window titles, and no reliable
 tab→window mapping exists).
 
-Captured live (2026-08-01): the scan run for window A adopted a tab of window B. Nothing broke
-immediately — a non-representative member is simply hidden — but when the user later switched to that tab it
-became the REPRESENTATIVE of A's group, so every real member of A stopped being drawn and A vanished from the
-switcher, with the default pick landing past where it had been.
+When the scan run for window A adopts a tab of window B, nothing breaks immediately — a non-representative
+member is simply hidden — but when the user later switches to that tab it becomes the REPRESENTATIVE of A's
+group, so every real member of A stops being drawn and A vanishes from the switcher.
 
-The on-screen gate added for the same collision does not reach this one: an inactive tab of another window is
+The on-screen gate in `discoverInactiveTabs` does not reach this one: an inactive tab of another window is
 not on screen either, so it looks exactly like one of ours.
 
 **The caller must source those frames from the WindowServer, not from the tracked window list.** The rule can
 only reject what it knows about, and at launch this scan routinely runs before the app's second window has
 been tracked: the list is then empty, every candidate sits on top of nothing, and the tabs of a window we had
 not seen yet are adopted as the requester's. Two real windows end up in one tab group, the second hidden
-inside it and no longer offered (live 2026-08-25: `requester=#52149@(80,600) others=[]`, then two tabs at
-(80,80) adopted). The WindowServer's on-screen list is complete from the first scan. Read `requester=`/
+inside it and no longer offered. The WindowServer's on-screen list is complete from the first scan. Read `requester=`/
 `others=` in the scan log before believing this gate did anything.
 
 **A candidate is never its own blocker**, which is why each frame travels with its wid. The inventory can be
@@ -67,7 +65,7 @@ candidate's own stale row then sits at the candidate's own frozen frame. Without
 is never adopted and its row never refreshed — a deadlock (live 2026-09-17: two tabs of a 6-tab merge were
 lost from the group for good, while a cold rescan of the same merge found all six).
 
-`isPlausibleInactiveTab` rejects a candidate that sits **exactly on another of this app's tracked windows**
+`isPlausibleInactiveTab` rejects a candidate that sits **exactly on another of this app's windows** (as the WindowServer lists them, tracked or not)
 while not sitting on the requester — a tab is positioned by its parent, so that frame names its parent. The
 test is one-sided on purpose. Merge All Windows never converges the absorbed windows' frames (they keep their
 own cascade positions, frozen), so demanding a match with the requester would make a merged group's tabs

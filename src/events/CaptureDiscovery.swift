@@ -82,10 +82,11 @@ struct UnlistedWindows {
     }
 }
 
-/// **The capture requests the quit drain waits for** (`ActiveWindowCaptures.outstandingCount`, #5106): every request sent
+/// **The capture requests the quit drain waits for** (`ActiveWindowCaptures.outstandingCount`): every request sent
 /// and not answered, and one the watchdog gave up on only until `abandonedCountsForNs` after it did. A late
-/// answer to an abandoned request can still come, and a quit then is what #5106 is about; one that never comes
-/// would otherwise make every later quit wait out the whole drain. Caller holds the gate's lock.
+/// answer to an abandoned request can still come, and a quit before it lands makes macOS show a permission dialog
+/// (see `ActiveWindowCaptures`); one that never comes would otherwise make every later quit wait out the whole
+/// drain. Caller holds the gate's lock.
 struct OutstandingCaptures {
     let abandonedCountsForNs: UInt64
     private var lastId: UInt64 = 0
