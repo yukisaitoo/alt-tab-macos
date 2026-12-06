@@ -677,6 +677,7 @@ class Windows {
                 windowsHeldVisibleForTab.remove(wid)
                 TrackedWindowStateBridge.carried.pendingHandoverEdge.removeValue(forKey: wid)
                 TrackedWindowStateBridge.carried.pendingGroupInheritance.removeValue(forKey: wid)
+                TrackedWindowStateBridge.carried.dropGroupMembership(of: wid)
                 // deliberately no `WindowServerEvents.unsubscribe`: leaving the model doesn't mean the wid is
                 // gone from the WindowServer, and a wid that comes back only announces itself through the
                 // per-window events that opt-in carries.

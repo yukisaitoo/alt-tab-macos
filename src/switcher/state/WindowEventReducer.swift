@@ -70,6 +70,7 @@ enum WindowEventReducer {
             // `spaceMembershipChanged`), so a wid created and destroyed without ever being discovered would
             // strand its entry forever. Nothing else drains it.
             state.carried.pendingGroupInheritance.removeValue(forKey: wid)
+            state.carried.dropGroupMembership(of: wid)
             if state.window(wid) != nil {
                 if let i = state.windowIndex(wid) { state.windows[i].lifecycle = .surfaceEnded }
                 return [.log(state.removalLog(wid, reason: "wsDestroyed")),
@@ -683,8 +684,11 @@ enum WindowEventReducer {
                 // it on is what SPLITS the generation in the first place.
                 // The successor is whichever replacement signal just fired — a minted wid announcing itself on
                 // the same Space (a switch), or a WS create (a new tab) — most recent first. `wid` rides along
-                // so it is folded in once discovered. The pairing is by TIME, so it can cross wires between
-                // apps; that is caught at consumption, where the pid is finally known.
+                // in the handed-on set, which folds it in if it is discovered before the successor; otherwise it
+                // waits in `pendingGroupMembership` with the members it had, to join their group at its own
+                // discovery. The pairing is by TIME, so it can cross wires between apps, or name a separate
+                // window of the same app; both are caught at consumption, where the pid and the landing are
+                // finally known.
                 // With NO successor the wid was not superseded at all and the membership simply STAYS with it:
                 // the commonest way to arrive here is a Space TRANSITION, where the active tab drops its Space
                 // for the length of the animation and rejoins when it settles (the app cannot know a transition
@@ -704,6 +708,7 @@ enum WindowEventReducer {
                     if let successor = [joiner, created].compactMap({ $0 }).max(by: { $0.1 < $1.1 })?.0 {
                         state.carried.pendingGroupInheritance.removeValue(forKey: wid)
                         state.carried.pendingGroupInheritance[successor] = carried + [wid]
+                        state.carried.pendingGroupMembership[wid] = carried
                         effects.append(.log("inheritance #\(wid) → #\(successor) members=\(carried)"))
                     }
                 }
@@ -971,7 +976,7 @@ enum WindowEventReducer {
             guard let queriedSpaceIds else { return false }
             return queriedSpaceIds.isEmpty || queriedSpaceIds == [left]
         } ?? false
-        // ...and the same self-draining logic for the two maps the HANDOVER fills. A wid admission currently
+        // ...and the same self-draining logic for the maps the HANDOVER fills. A wid admission currently
         // rejects is not becoming a destination, and `accepted: false` is the only moment we learn that for
         // certain: the other drains all hang off events that may never come. Finder's 804 "lags a real close
         // by seconds — or never fires" for apps that retain the CGWindow, and a wid that joined a NON-visible
@@ -985,6 +990,7 @@ enum WindowEventReducer {
         if !accepted {
             state.carried.pendingHandoverEdge.removeValue(forKey: wid)
             state.carried.pendingGroupInheritance.removeValue(forKey: wid)
+            state.carried.dropGroupMembership(of: wid)
             state.carried.orderedInUntracked.remove(wid)
         }
         guard accepted, let window = state.window(wid) else { return [] }
@@ -1178,6 +1184,33 @@ enum WindowEventReducer {
                     showAsGroupRepresentative(&state, repWid: wid, memberWids: all, into: &effects)
                 }
             }
+        }
+        // **A superseded mint is a tab of the window it was superseded in**, so it joins that window's group when
+        // it is finally discovered, usually adopted as a background tab. Nothing else would link it: it arrives
+        // with no token, and the AX title read finds its title already accounted for by the retired wid it
+        // replaced, which carries the same title and stays a member
+        // (`testSupersededMintJoinsItsGroupWhenAdoptedAfterANewTab`,
+        // `testSupersededMintJoinsItsGroupWhenAdoptedAfterAnotherMintedSwitch`).
+        // The group is found through the members the window had at the supersede, not through the successor,
+        // which may since have closed (`testSupersededMintStillJoinsItsWindowAfterItsSuccessorCloses`) or left
+        // for another window (`testSupersededMintDoesNotFollowItsSuccessorIntoAnotherWindow`). The entry is
+        // spent on the mint's first landing, and joins only while every fact still agrees:
+        // - the mint lands as a background tab (adopted as one, or Space-less, ordered out and not fullscreen),
+        //   not on screen in its own right: the supersede is paired by time, so its successor can be a separate
+        //   window of the same app (`testSupersededMintThatLandsOnScreenDoesNotJoinItsSuccessorsGroup`). A
+        //   fullscreen mint that is not adopted is left to geometry, which groups same-size Space-less tabs;
+        // - its own landing put it in no group: `formGroup` is exact-set, so joining would move it out of one;
+        // - a peer of the same app is still in a group;
+        // - the landing consumes untracked state, so the `reconcile` and re-render below run.
+        if let peers = state.carried.pendingGroupMembership.removeValue(forKey: wid), consumesUntrackedState,
+           let landed = state.window(wid),
+           adoptedAsInactiveTab || (landed.spaceIds.isEmpty && !landed.isOrderedIn && !landed.isFullscreen),
+           state.groups.groupId(of: wid) == nil,
+           let peer = peers.first(where: { state.window($0)?.pid == window.pid && state.groups.groupId(of: $0) != nil }),
+           let gid = state.groups.groupId(of: peer),
+           let members = state.groups.membersByGroup[gid], let rep = state.groups.representativeByGroup[gid] {
+            let formed = state.formGroup(members + [wid], representative: rep, reason: "supersededMint")
+            effects.append(contentsOf: formed.logs.map { .log($0) })
         }
         // **A tab that was just CREATED takes over its group.** Which member a group draws is decided by
         // focus recency, and a brand-new tab has none, so without this the group keeps drawing the tab the

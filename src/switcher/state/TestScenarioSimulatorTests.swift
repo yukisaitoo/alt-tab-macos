@@ -276,6 +276,25 @@ final class TestScenarioSimulatorTests: XCTestCase {
                       reusesTabWindows: false)
     }
 
+    /// A minted tab superseded by a NEW TAB before its discovery, then adopted as a background tab, joins its
+    /// window's group. It cannot be claimed by title: its predecessor's retired wid carries the same title and
+    /// is already a member, so the AX read finds every title accounted for. `requireCompleteGroups` sees the
+    /// miss directly; the minimize also makes it a second tile, because a minimized window is exempt from the
+    /// phantom rule that otherwise hides an ungrouped background tab.
+    func testSupersededMintJoinsItsGroupWhenAdoptedAfterANewTab() {
+        assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .switchTab(window: 0, tab: 0), .openTab(window: 0),
+                       .minimize(window: 0), .show],
+                      reusesTabWindows: false, tabBarResizesWindow: true, requireCompleteGroups: true)
+    }
+
+    /// The same, superseded by a second minted SWITCH, with composed titles so no title names any tab.
+    func testSupersededMintJoinsItsGroupWhenAdoptedAfterAnotherMintedSwitch() {
+        assertCorrect([.newWindow(pid: 1), .openTab(window: 0), .openTab(window: 0), .switchTab(window: 0, tab: 1),
+                       .switchTab(window: 0, tab: 0), .minimize(window: 0), .show, .show],
+                      reusesTabWindows: false, tabBarResizesWindow: true, composedWindowTitles: true,
+                      requireCompleteGroups: true)
+    }
+
     // MARK: - cold start (AltTab launched into a desktop that already existed)
 
     /// Every other scenario in this file starts from nothing and watches every window from birth. That is the

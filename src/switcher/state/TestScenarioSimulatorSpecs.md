@@ -170,7 +170,7 @@ OS-behaviour flags are part of the generated input, because they decide which ra
 Only VALID actions are generated, and `shrink` rejects any candidate failing `isReachable`: a repro is only
 evidence if a user could have performed it.
 
-- **`TestScenarioGenerator.knownFailingSeeds`** is a backlog meant to SHRINK; each entry says what it is.
+- **`TestScenarioGenerator.knownFailingSeeds`** is a backlog meant to stay EMPTY; each entry says what it is.
   Recompute it after ANY edit to `scenario(seed:)`: it names scenarios, not bugs, and changing generation
   reshuffles which seed produces what. Seed numbers quoted anywhere go stale the same way.
 - **A fix whose scenario still fails for other reasons needs its own pin** — the sweep skips a known-failing
@@ -199,6 +199,16 @@ evidence if a user could have performed it.
   and the orphan's held representative stands as a second tile until the 20s hold cap. Releasing the hold
   instead does not work: while the generation is split off, nothing tells a redundant orphan from the
   window's only group. Keeping one group makes the stale wids derive `isTabbed` and hide by themselves.
+- **A superseded mint joins its window's group at its OWN discovery.** It rides along in the handed-on
+  membership, but when the successor is discovered first the superseded wid is still untracked, so it waits in
+  `pendingGroupMembership` with the members its window had, and joins their group as a member (never the representative) once discovered, usually adopted
+  as a background tab. Nothing else links it: it arrives with no token, and the AX title read finds its title
+  already accounted for by the retired wid it replaced, which keeps the same title and stays a member. Pinned
+  by `testSupersededMintJoinsItsGroupWhenAdoptedAfterANewTab` and
+  `testSupersededMintJoinsItsGroupWhenAdoptedAfterAnotherMintedSwitch`.
+  The group is found through those members, so the successor closing or leaving for another window does not
+  matter. The supersede is paired by time, so the join is dropped when the mint lands on screen in its own
+  right, or when its own landing already grouped it. The entry ends when its window's last member does.
 
 ## Holes in coverage
 

@@ -199,10 +199,7 @@ struct TestScenarioGenerator {
     ///
     /// When a seed does land here and the cause is in `matchSiblings`, resist bolting on another guard: it is
     /// pinned by several tests and deserves a considered change.
-    ///
-    /// Current entry, untriaged; it fails under `.prompt`, so it is not a late-read race:
-    /// - `94` — `[newWindow, openTab, switchTab, openTab, minimize, show]`: a 3-tab window shows TWO tiles.
-    static let knownFailingSeeds: Set<UInt64> = [94]
+    static let knownFailingSeeds: Set<UInt64> = []
 
     private struct SweptFailure {
         let seed: UInt64

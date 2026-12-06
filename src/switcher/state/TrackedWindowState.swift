@@ -550,6 +550,12 @@ struct TrackedWindowState: Equatable {
         /// wid's discovery. Pure causality from the event stream; the drag-out verdict still rules
         /// asynchronously if the frames say the tab was actually torn out. Key lifetime: see `pendingHandoverEdge`.
         var pendingGroupInheritance = [CGWindowID: [CGWindowID]]()
+        /// Superseded mint → the members its window had when it was superseded (its peers), written at the
+        /// hand-on in `WindowEventReducer.spaceMembershipChanged`; at its own discovery the mint joins the group
+        /// of a surviving peer. The key is ALREADY superseded, so a supersede never drains it: a tab
+        /// backgrounded again is still a tab of the same window. Its first accepted landing consumes it;
+        /// destroy, rejection by admission and `Windows.removeWindows` go through `dropGroupMembership`.
+        var pendingGroupMembership = [CGWindowID: [CGWindowID]]()
         /// Untracked wid → the Space it last JOINED. An untracked wid leaving a Space means two different
         /// things: superseded before discovery ever reached it (drop what it had pending), or simply MOVED — it
         /// joined another Space first, which is what a fullscreen transition looks like. Only the Space it is
@@ -566,10 +572,19 @@ struct TrackedWindowState: Equatable {
         /// one, or for a window exact attention admitted from its WindowServer row, the first landing after that
         /// (`WindowEventReducer.holdsUntrackedState`). The same holds for `pendingGroupInheritance` (keyed on an
         /// untracked joiner or successor). Between an attention admission and its landing the key IS tracked, so
-        /// `Windows.removeWindows` drains both maps. A key that
-        /// never becomes tracked at all is drained on the three paths where that is decided: superseded,
-        /// destroyed, and rejected by admission.
+        /// `Windows.removeWindows` drains both maps. A key of either that never becomes tracked at all is
+        /// drained on the three paths where that is decided: superseded, destroyed, and rejected by admission.
         var pendingHandoverEdge = [CGWindowID: PendingHandoverEdge]()
+
+        /// Drops the wid's own pending membership and strikes it from every entry's peers: an entry whose last
+        /// peer is gone has no window left to join.
+        mutating func dropGroupMembership(of wid: CGWindowID) {
+            pendingGroupMembership.removeValue(forKey: wid)
+            for (rider, peers) in pendingGroupMembership where peers.contains(wid) {
+                let left = peers.filter { $0 != wid }
+                pendingGroupMembership[rider] = left.isEmpty ? nil : left
+            }
+        }
     }
     var carried = Carried()
 

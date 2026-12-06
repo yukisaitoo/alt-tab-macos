@@ -189,6 +189,7 @@ final class TestReducerRunner {
         state.held.remove(wid)
         state.carried.pendingHandoverEdge.removeValue(forKey: wid)
         state.carried.pendingGroupInheritance.removeValue(forKey: wid)
+        state.carried.dropGroupMembership(of: wid)
         for line in state.removeFromGroup(wid, reason: "windowRemoved") { trace.append("[\(stepIndex)] \(line)") }
     }
 

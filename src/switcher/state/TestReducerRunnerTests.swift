@@ -1022,6 +1022,125 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertNil(harness.state.carried.pendingGroupInheritance[900])
     }
 
+    /// A superseded mint is paired with its successor by time alone, so the successor can be a separate window
+    /// of the same app created a moment earlier on another Space. A mint that then lands on screen, ordered in
+    /// on its own fullscreen Space, is not anybody's background tab and keeps its own tile.
+    func testSupersededMintThatLandsOnScreenDoesNotJoinItsSuccessorsGroup() {
+        var rep = window(100, spaceIds: [2], lastFocusOrder: 0)
+        var tab = window(101, spaceIds: [], lastFocusOrder: 1)
+        var mint = window(200, spaceIds: [2])
+        rep.isFullscreen = true
+        rep.isOrderedIn = true
+        tab.isFullscreen = true
+        mint.isFullscreen = true
+        var s = state(windows: [rep, tab])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        s.visibleSpaces = [2]
+        s.spaceIndexById = [1: 1, 2: 2]
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.spaceMembershipChanged(wid: 200, spaceId: 2, added: true, now: 10.0, inSpaceTransition: false)),
+            .input(.windowOrderedOut(wid: 100, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 2, added: false, now: 10.01, inSpaceTransition: false)),
+            .setSpaces(visible: [1], index: (1, 1)),
+            .input(.windowCreated(wid: 300, now: 10.1, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 200, spaceId: 2, added: false, now: 10.2, inSpaceTransition: false)),
+            .track(window(300, size: CGSize(width: 600, height: 400), position: CGPoint(x: 40, y: 40), spaceIds: [1])),
+            .input(.discoveryLanded(wid: 300, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [1], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+            .input(.spaceMembershipChanged(wid: 200, spaceId: 2, added: true, now: 10.3, inSpaceTransition: false)),
+            .track(mint),
+            .input(.discoveryLanded(wid: 200, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [2], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertFalse(harness.state.groups.siblingWids(of: 300)?.contains(200) ?? false, "\(harness.trace)")
+        XCTAssertTrue(harness.state.carried.pendingGroupMembership.isEmpty)
+    }
+
+    /// A superseded mint joins the window it was superseded in, not wherever its successor is when the mint is
+    /// finally discovered: a successor torn out into a window of its own (which then gains a tab) no longer
+    /// stands for the mint's window.
+    func testSupersededMintDoesNotFollowItsSuccessorIntoAnotherWindow() {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        let first = TestReducerRunner(initial: s)
+        first.run([
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: true, now: 10.0, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10.01, inSpaceTransition: false)),
+            .input(.windowCreated(wid: 901, now: 10.1, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 901, spaceId: 3, added: true, now: 10.11, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: false, now: 10.12, inSpaceTransition: false)),
+            .track(window(901, spaceIds: [3])),
+            .input(.discoveryLanded(wid: 901, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [3], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertEqual(first.state.groups.siblingWids(of: 901)?.sorted(), [100, 101, 901])
+        var torn = first.state
+        let elsewhere = CGPoint(x: 80, y: 600)
+        torn.windows.append(window(1100, position: elsewhere, spaceIds: [3], lastFocusOrder: torn.windows.count))
+        if let i = torn.windowIndex(901) {
+            torn.windows[i].position = elsewhere
+            torn.windows[i].spaceIds = []
+        }
+        _ = torn.removeFromGroup(901, reason: "test")
+        torn.formGroup([1100, 901], representative: 1100, reason: "test")
+        let second = TestReducerRunner(initial: torn)
+        second.run([
+            .track(window(900, spaceIds: [])),
+            .input(.discoveryLanded(wid: 900, accepted: true, newlyTracked: true, adoptedAsInactiveTab: true,
+                                    queriedSpaceIds: [], isOrderedIn: false, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertEqual(second.state.groups.siblingWids(of: 1100)?.sorted(), [901, 1100], "\(second.trace)")
+        XCTAssertEqual(second.state.groups.siblingWids(of: 100)?.sorted(), [100, 101, 900], "\(second.trace)")
+        XCTAssertTrue(second.state.carried.pendingGroupMembership.isEmpty)
+    }
+
+    /// The successor closing first does not strand the mint: its window's other members still name the group.
+    func testSupersededMintStillJoinsItsWindowAfterItsSuccessorCloses() {
+        let harness = TestReducerRunner(initial: supersededMintFixture())
+        harness.run(supersededMintSteps + [
+            .input(.windowDestroyed(wid: 901)),
+            .track(window(900, spaceIds: [])),
+            .input(.discoveryLanded(wid: 900, accepted: true, newlyTracked: true, adoptedAsInactiveTab: true,
+                                    queriedSpaceIds: [], isOrderedIn: false, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 100)?.sorted(), [100, 101, 900], "\(harness.trace)")
+        XCTAssertTrue(harness.state.carried.pendingGroupMembership.isEmpty)
+    }
+
+    /// A waiting mint's entry ends with its window: each member that goes is struck from it, and the last one
+    /// takes the entry with it.
+    func testAWaitingMintIsForgottenWhenItsWindowsMembersAreGone() {
+        let harness = TestReducerRunner(initial: supersededMintFixture())
+        harness.run(supersededMintSteps + [.input(.windowDestroyed(wid: 100))])
+        XCTAssertEqual(harness.state.carried.pendingGroupMembership[900], [101], "\(harness.trace)")
+        harness.run([.input(.windowDestroyed(wid: 101))])
+        XCTAssertNil(harness.state.carried.pendingGroupMembership[900], "\(harness.trace)")
+    }
+
+    /// Window 100 with background tab 101; a switch mints 900, then a new tab 901 supersedes it before discovery
+    /// and is discovered itself, so 900 waits to join with peers [100, 101].
+    private func supersededMintFixture() -> TrackedWindowState {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        return s
+    }
+
+    private var supersededMintSteps: [TestReducerRunner.Step] {
+        [
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: true, now: 10.0, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10.01, inSpaceTransition: false)),
+            .input(.windowCreated(wid: 901, now: 10.1, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 901, spaceId: 3, added: true, now: 10.11, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: false, now: 10.12, inSpaceTransition: false)),
+            .track(window(901, spaceIds: [3])),
+            .input(.discoveryLanded(wid: 901, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [3], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+        ]
+    }
+
     /// A minted tab arrives wearing the frame it had as a BACKGROUND tab, and nothing will correct it: the
     /// order-in that moved it onto its parent's frame fires before we ever subscribe to that wid, and a
     /// background tab gets no geometry events. So the group formation has to ask the WindowServer, exactly as
