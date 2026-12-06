@@ -20,6 +20,7 @@ enum ShortcutRegistry {
         "minDeminWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "m")!, "minDeminWindowShortcut", .local, .down),
         "toggleFullscreenWindowShortcut": ShortcutBinding(Shortcut(keyEquivalent: "f")!, "toggleFullscreenWindowShortcut", .local, .down),
         "hideShowAppShortcut": ShortcutBinding(Shortcut(keyEquivalent: "h")!, "hideShowAppShortcut", .local, .down),
+        "forceQuitAppShortcut": ShortcutBinding(Shortcut(keyEquivalent: "q")!, "forceQuitAppShortcut", .local, .down),
     ]
     static var shortcuts = defaultShortcuts
 }

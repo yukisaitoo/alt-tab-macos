@@ -10,6 +10,7 @@ class Preferences {
         "minDeminWindowShortcut": defaultShortcut("M"),
         "toggleFullscreenWindowShortcut": defaultShortcut("F"),
         "hideShowAppShortcut": defaultShortcut("H"),
+        "forceQuitAppShortcut": defaultShortcut("Q"),
         "appWindowsPanelSpaces": AppWindowsPanelSpaces.allSpaces.indexAsString,
         "dockPreviews": "true",
         "appearanceSize": AppearanceSizePreference.medium.indexAsString,

@@ -10,6 +10,7 @@ enum ShortcutActions {
         ("minDeminWindowShortcut", NSLocalizedString("Minimize or restore window", comment: "")),
         ("toggleFullscreenWindowShortcut", NSLocalizedString("Enter or exit fullscreen", comment: "")),
         ("hideShowAppShortcut", NSLocalizedString("Hide or show app", comment: "")),
+        ("forceQuitAppShortcut", NSLocalizedString("Force quit app", comment: "")),
     ]
 
     static func execute(_ id: String) {
@@ -25,7 +26,19 @@ enum ShortcutActions {
             case "minDeminWindowShortcut": onSelectedWindow { $0.minDemin() }
             case "toggleFullscreenWindowShortcut": onSelectedWindow { $0.toggleFullscreen() }
             case "hideShowAppShortcut": onSelectedWindow { $0.application.hideOrShow() }
+            case "forceQuitAppShortcut": forceQuitSelectedApp()
             default: break
+        }
+    }
+
+    /// `forceTerminate` kills the process: the app gets no chance to save or to refuse. It returns false when the
+    /// process isn't ours to kill.
+    private static func forceQuitSelectedApp() {
+        guard let app = SwitcherSelection.selectedWindow()?.application else { return }
+        switch ForceQuitPolicy.action(isARepeat: ShortcutBinding.lastEventIsARepeat, isOwnProcess: app.pid == getpid()) {
+            case .nothing: break
+            case .quitNormally: App.shared.terminate(nil)
+            case .kill: onSelectedWindow { if !$0.application.runningApplication.forceTerminate() { NSSound.beep() } }
         }
     }
 

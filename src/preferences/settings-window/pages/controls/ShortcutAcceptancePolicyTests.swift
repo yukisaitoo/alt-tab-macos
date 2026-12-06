@@ -62,7 +62,7 @@ final class ShortcutAcceptancePolicyTests: XCTestCase {
     }
 
     func testIsShortcutAcceptable_conflictWithExistingShortcut() {
-        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "q")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "x")!), .accepted)
         XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "m")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "minDeminWindowShortcut"))
         XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "w")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "closeWindowShortcut"))
     }
