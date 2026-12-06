@@ -6,13 +6,9 @@ class GeneralTab {
             rightViews: [LabelAndControl.makeSwitch("startAtLogin")])
         let menubarIcon = TableGroupView.Row(leftTitle: NSLocalizedString("Menu bar icon", comment: ""),
             rightViews: [LabelAndControl.makeSwitch("menubarIconShown")])
-        let captureWindowsInBackground = TableGroupView.Row(leftTitle: NSLocalizedString("Capture windows in the background", comment: ""),
-            subTitle: NSLocalizedString("When disabled, avoids the macOS purple screen-recording indicator, and avoids flickers when playing DRM video. Thumbnails will be less up-to-date.", comment: ""),
-            rightViews: [LabelAndControl.makeSwitch("captureWindowsInBackground")])
         let table = TableGroupView(width: SettingsWindow.contentWidth)
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
-        table.addRow(captureWindowsInBackground)
         return TableGroupSetView(originalViews: [table, makeDockPreviewsTable(), makeTroubleshootingTable()], padding: 0, bottomPadding: 0)
     }
 

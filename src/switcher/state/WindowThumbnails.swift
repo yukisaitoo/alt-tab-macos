@@ -11,17 +11,14 @@ enum WindowThumbnails {
     /// captured — so without this it renders as the app icon through the ~640ms new-tab discovery gap. Grabbing
     /// its thumbnail while it's still frontmost lets that tile show a real screenshot instead. No-op while the
     /// switcher is open (the normal refresh captures then); throttled per wid; obeys the screenshot guards below.
-    /// Off when "Capture windows in the background" is off: on macOS 26+ every capture lights the purple
-    /// screen-recording indicator, which that setting promises to avoid, so the tile shows the app icon instead.
     static func captureFocusedInBackground(_ window: Window) {
-        guard Preferences.captureWindowsInBackground, !SwitcherSession.isActive,
-              let wid = window.cgWindowId, wid != CGWindowID(bitPattern: -1) else { return }
+        guard !SwitcherSession.isActive, let wid = window.cgWindowId, wid != CGWindowID(bitPattern: -1) else { return }
         focusedCaptureThrottler.throttleOrProceed(key: "\(wid)") {
             refreshAsync([window], .refreshUiAfterExternalEvent)
         }
     }
 
-    /// The window left the model: drop its throttle slot, which also cancels a pending forced capture of it,
+    /// The window left the model: drop its throttle slot, which also cancels a pending focused capture of it,
     /// and its partial-frame count.
     static func forgetWindow(_ wid: CGWindowID) {
         focusedCaptureThrottler.removeEntry(withKey: "\(wid)")
@@ -72,9 +69,6 @@ enum WindowThumbnails {
         DispatchQueue.main.asyncAfter(deadline: .now() + restoreAnimationDuration) { [weak window] in
             restoringWids.remove(wid)
             guard let window else { return }
-            // no `force`: this capture obeys the same conditions as the ones it replaces, so with the
-            // switcher closed and background captures off it is simply dropped — the next show captures
-            // every window anyway
             refreshAsync([window], .refreshUiAfterExternalEvent)
         }
     }
@@ -127,8 +121,6 @@ enum WindowThumbnails {
             return true
         }
         partialFrameRetries[wid] = retries + 1
-        // no `force`: this re-capture obeys the same conditions the original one did, so a switcher that
-        // closed in the meantime (with background captures off) simply drops it
         DispatchQueue.main.asyncAfter(deadline: .now() + partialFrameRetryDelay) { [weak window] in
             guard let window, !refreshAsync([window], .refreshUiAfterExternalEvent).isEmpty else {
                 partialFrameRetries[wid] = nil
@@ -142,17 +134,11 @@ enum WindowThumbnails {
     /// RAM stays small and a show doesn't burst full-size captures at the system capture path (#5861).
     /// Returns the wids sent for capture.
     @discardableResult
-    static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil, force: Bool = false) -> Set<CGWindowID> {
-        guard !windows.isEmpty && ScreenRecordingPermission.status == .granted
-               && !ScreenLockEvents.isScreenLocked
-               // `force` = the app windows panel capturing the windows it shows: it is on screen like the switcher,
-               // so it captures even with background capture off.
-               && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force || AppWindowsPanel.visiblePid != nil) else { return [] }
-        // Allowed only because the per-app window panel is open: capture that app alone, not every window.
-        let onlyPid = Preferences.captureWindowsInBackground || SwitcherSession.isActive || force ? nil : AppWindowsPanel.visiblePid
+    static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil) -> Set<CGWindowID> {
+        guard !windows.isEmpty && ScreenRecordingPermission.status == .granted && !ScreenLockEvents.isScreenLocked else { return [] }
         var eligibleWindows = [Window]()
         for window in windows {
-            if !window.isWindowlessApp, onlyPid == nil || window.application.pid == onlyPid, let cgWindowId = window.cgWindowId, cgWindowId != CGWindowID(bitPattern: -1),
+            if !window.isWindowlessApp, let cgWindowId = window.cgWindowId, cgWindowId != CGWindowID(bitPattern: -1),
                // mid-restore-animation the OS draws the window scaled down; `deferCaptureUntilRestoreEnds`
                // takes the one capture that matters once it is over
                !restoringWids.contains(cgWindowId) {

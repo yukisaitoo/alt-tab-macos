@@ -19,7 +19,6 @@ class Preferences {
         "startAtLogin": "true",
         "menubarIconShown": "true",
         "exceptions": defaultExceptions(),
-        "captureWindowsInBackground": "true",
         "screenRecordingPermissionSkipped": "false",
         "settingsWindowShownOnFirstLaunch": "false",
         // the one switcher shortcut: hold ⌘, press ⇥
@@ -48,7 +47,6 @@ class Preferences {
     static var dockPreviews: Bool { CachedUserDefaults.bool("dockPreviews") }
     static var startAtLogin: Bool { CachedUserDefaults.bool("startAtLogin") }
     static var exceptions: [ExceptionEntry] { CachedUserDefaults.jsonArray("exceptions", ExceptionEntry.self) }
-    static var captureWindowsInBackground: Bool { CachedUserDefaults.bool("captureWindowsInBackground") }
     static var screenRecordingPermissionSkipped: Bool { CachedUserDefaults.bool("screenRecordingPermissionSkipped") }
     static var settingsWindowShownOnFirstLaunch: Bool { CachedUserDefaults.bool("settingsWindowShownOnFirstLaunch") }
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }

@@ -36,7 +36,6 @@ Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes
 - **Refresh.** Window-list changes (`App.refreshOpenUiAfterExternalEvent`) and window events the switcher
   skips while closed, when they name a listed window or name none, repaint the panel through one
   coalescer. The panel resizes and moves only when its frame changes. It hides once its app is gone.
-- **Background capture off.** While the panel is open, captures still run for the panel's app only.
 - **Dismissal.** Hiding when the pointer leaves belongs to the trigger (`DockPreviews`), which the panel tells
   whenever it hides. Any click outside AltTab hides it. Summoning the switcher hides it first, and it doesn't show
   while a switcher session is open. Screen, system appearance and appearance-preference changes hide it.

@@ -82,7 +82,7 @@ final class AppWindowsPanel: NSPanel {
         let comingOnScreen = !isVisible || fadeInWork != nil
         if !isVisible { orderFrontInvisible() }
         installClickMonitor()
-        let capturedIds = WindowThumbnails.refreshAsync(windows, .refreshUiAfterExternalEvent, force: true)
+        let capturedIds = WindowThumbnails.refreshAsync(windows, .refreshUiAfterExternalEvent)
         guard comingOnScreen else { return }
         fadeInAfterCaptures(capturedIds)
     }
@@ -147,7 +147,7 @@ final class AppWindowsPanel: NSPanel {
             let wasShown = self.shownWindowIds
             let newlyShown = self.refresh().filter { !wasShown.contains($0.cgWindowId ?? 0) }
             guard !newlyShown.isEmpty else { return }
-            WindowThumbnails.refreshAsync(newlyShown, .refreshUiAfterExternalEvent, force: true)
+            WindowThumbnails.refreshAsync(newlyShown, .refreshUiAfterExternalEvent)
         }
     }
 
