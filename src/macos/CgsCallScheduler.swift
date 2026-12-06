@@ -1,7 +1,7 @@
 import Cocoa
 
 /// Off-main scheduler for blocking WindowServer / SkyLight reads (`CGS*`, `CGWindowList*`). Sibling of
-/// `AXCallScheduler` (Accessibility) and `ProcessCallScheduler` (process & sysctl).
+/// `AxCallScheduler` (Accessibility) and `ProcessCallScheduler` (process & sysctl).
 ///
 /// The helpers wrapping the reads below are `fileprivate`, so those reads go through a use-case method that
 /// runs the work OFF the main thread on a bounded, QoS'd queue (no thread explosion; OS threads reused via
@@ -10,7 +10,7 @@ import Cocoa
 /// - `useCase(args, thenMain:)` — caller is ON main: dispatch off-main, deliver the result on main.
 /// - `useCase(args) -> T` — caller is ALREADY off-main: run inline; `dispatchPrecondition(.notOnQueue(.main))`
 ///   turns a misuse from main into a loud crash (in release too: it survives `-Osize`).
-class CGSCallScheduler {
+class CgsCallScheduler {
     // isolated from the AX event-read pools so a slow WindowServer query can't starve focused-window reads.
     // Carries the bulk WindowServer/SkyLight reads, including the SLSWindowQueryWindows discovery
     // snapshot + per-window state queries. 4-wide so a show's Space + discovery

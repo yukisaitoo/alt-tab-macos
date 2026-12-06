@@ -1,7 +1,7 @@
 import Cocoa
 import ShortcutRecorder
 
-class CustomRecorderControlTestable {
+class ShortcutAcceptancePolicy {
     /// The arrows always move the selection, so a dialog never offers to unassign them.
     static let arrowKeyIds = ["←", "→", "↑", "↓"]
     /// The Force-Quit chords, ⌘⌥⎋, ⌘⌥⇧⎋ and ⌘⌥⇧⌃⎋. macOS reserves them and they cannot be unbound, so AltTab refuses
@@ -60,7 +60,7 @@ class CustomRecorderControlTestable {
 
     /// The registered value as its recorder holds it. nextWindowShortcut is registered (`ShortcutRegistry.shortcuts`)
     /// combined with the hold, while its recorder and its saved preference hold the press alone (the recorder doesn't
-    /// allow the hold's modifiers, see `ControlsTab.shortcutChangedCallback`), so the hold is stripped.
+    /// allow the hold's modifiers, see `ControlsPage.shortcutChangedCallback`), so the hold is stripped.
     private static func recordedValue(_ id: String) -> Shortcut? {
         guard let saved = ShortcutRegistry.shortcuts[id]?.shortcut else { return nil }
         guard id == "nextWindowShortcut" else { return saved }

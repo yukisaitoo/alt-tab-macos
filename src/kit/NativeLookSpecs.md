@@ -17,7 +17,7 @@ they read as one family and close to macOS's own Cmd+Tab and Mission Control:
 - **Tile layout:** one row at the top, like a window's title bar — close, minimize and fullscreen
   (`TrafficLightButton`, flat discs in the titlebar colours, symbols shown on hover), then the app icon, then the
   title, which truncates to fit — and the thumbnail under it. Like the buttons of a window that isn't in front,
-  they are gray, and in colour only on the selected tile (`TilesView.highlight`) or under the pointer (the hovered
+  they are gray, and in colour only on the selected tile (`TileGrid.highlight`) or under the pointer (the hovered
   switcher tile's live buttons, a hovered Dock-panel tile). The buttons keep fixed slots, so a missing one
   leaves a gap. In the switcher every tile draws them at rest from cached images, and the hovered tile gets the
   live buttons on top in the same places (`TileOverView.buttonOrigins`).

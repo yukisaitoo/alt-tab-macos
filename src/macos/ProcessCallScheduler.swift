@@ -1,7 +1,7 @@
 import Cocoa
 
-/// Off-main scheduler for blocking process & sysctl queries. Sibling of `AXCallScheduler` (Accessibility)
-/// and `CGSCallScheduler` (WindowServer). Runs the work off the main thread and delivers results on main.
+/// Off-main scheduler for blocking process & sysctl queries. Sibling of `AxCallScheduler` (Accessibility)
+/// and `CgsCallScheduler` (WindowServer). Runs the work off the main thread and delivers results on main.
 class ProcessCallScheduler {
     // 2 keeps the thread budget lean (see BackgroundWork); the startup burst of classifications still
     // drains in well under a second, and it runs async so it never blocks launch.

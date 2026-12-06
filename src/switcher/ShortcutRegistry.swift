@@ -102,9 +102,9 @@ enum ShortcutRegistry {
     private static func registerArrowKeys() {
         let hold = shortcuts["holdShortcut"]?.shortcut.carbonModifierFlags.cleaned() ?? 0
         shortcuts.values.filter {
-            arrowKeyCodes.contains($0.shortcut.keyCode) && !CustomRecorderControlTestable.arrowKeyIds.contains($0.id)
+            arrowKeyCodes.contains($0.shortcut.keyCode) && !ShortcutAcceptancePolicy.arrowKeyIds.contains($0.id)
                 && ShortcutModifierResolver.firesWithBareArrow(shortcutModifiers: $0.shortcut.carbonModifierFlags.cleaned(), holdModifiers: hold)
         }.forEach { unassign($0.id) }
-        CustomRecorderControlTestable.arrowKeyIds.forEach { add(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
+        ShortcutAcceptancePolicy.arrowKeyIds.forEach { add(.down, .local, Shortcut(keyEquivalent: $0)!, $0) }
     }
 }

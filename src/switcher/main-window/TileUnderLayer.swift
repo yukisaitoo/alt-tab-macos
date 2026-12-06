@@ -1,13 +1,13 @@
 import Cocoa
 
 class TileUnderLayer: CALayer {
-    let focusedLayer = noAnimation { CALayer() }
+    let selectedLayer = noAnimation { CALayer() }
     let hoveredLayer = noAnimation { CALayer() }
 
     override init() {
         super.init()
         delegate = NoAnimationDelegate.shared
-        for highlightLayer in [focusedLayer, hoveredLayer] {
+        for highlightLayer in [selectedLayer, hoveredLayer] {
             highlightLayer.isHidden = true
             addSublayer(highlightLayer)
         }
@@ -19,13 +19,13 @@ class TileUnderLayer: CALayer {
         super.init(layer: layer)
     }
 
-    func updateHighlight(focusedView: TileView?, hoveredView: TileView?) {
-        updateLayer(focusedLayer, for: focusedView, isFocused: true)
-        updateLayer(hoveredLayer, for: hoveredView, isFocused: false)
+    func updateHighlight(selectedView: TileView?, hoveredView: TileView?) {
+        updateLayer(selectedLayer, for: selectedView, isSelected: true)
+        updateLayer(hoveredLayer, for: hoveredView, isSelected: false)
     }
 
-    /// A tile with a zero frame is filtered out of this render (`TilesView.fillTiles`), so it gets no highlight.
-    private func updateLayer(_ highlightLayer: CALayer, for view: TileView?, isFocused: Bool) {
+    /// A tile with a zero frame is filtered out of this render (`TileGrid.fillTiles`), so it gets no highlight.
+    private func updateLayer(_ highlightLayer: CALayer, for view: TileView?, isSelected: Bool) {
         guard let view, view.frame != .zero else {
             highlightLayer.isHidden = true
             return
@@ -33,7 +33,7 @@ class TileUnderLayer: CALayer {
         highlightLayer.frame = view.highlightFrame.offsetBy(dx: view.frame.minX, dy: view.frame.minY)
         highlightLayer.cornerRadius = Appearance.cellCornerRadius
         highlightLayer.cornerCurve = NativeLook.cornerCurve
-        highlightLayer.backgroundColor = isFocused ? NativeLook.selectionFill(isDark: Appearance.isDark) : NativeLook.hoverFill(isDark: Appearance.isDark)
+        highlightLayer.backgroundColor = isSelected ? NativeLook.selectionFill(isDark: Appearance.isDark) : NativeLook.hoverFill(isDark: Appearance.isDark)
         highlightLayer.isHidden = false
     }
 }

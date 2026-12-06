@@ -47,8 +47,8 @@ class TileTitleView: NSTextField {
         fixHeight()
     }
 
-    /// One line, always: `TilesView.labelLineHeight()` says why the label's own content must not decide.
+    /// One line, always: `TileGrid.labelLineHeight()` says why the label's own content must not decide.
     func fixHeight() {
-        frame.size.height = TilesView.labelLineHeight()
+        frame.size.height = TileGrid.labelLineHeight()
     }
 }

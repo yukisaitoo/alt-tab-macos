@@ -29,7 +29,7 @@ attention plane is documented in [`../attention/AttentionOrderSpecs.md`](../atte
 | file | kind | role |
 |---|---|---|
 | `../events/WindowServerEvents.swift` | impure | installs the SLS notify-proc tap; the physical-state source; `route` turns each notification into a reducer input |
-| `WsEventRouting` (triad) | pure | decode a raw notification id → `Notification`; `WsEventIngress` coalesces move/resize bursts per wid between semantic events |
+| `WsNotification` (triad) | pure | the notification ids AltTab acts on; `WsEventIngress` coalesces move/resize bursts per wid between semantic events |
 | `WsWindowState` (triad) | pure | decode raw SLS fields (attrs/tags/spaceMask) → on-screen/minimized/fullscreen |
 | `WindowServerQuery.swift` | impure | the "one big SLS call": batch-query the WindowServer → `[WsRawWindow]` |
 | `WindowSurfaceInventory` (triad) | stateful, main thread | every WindowServer surface from the latest snapshot, including non-switchable ones, and which surface represents a window; its helpers (`WindowQueryGuard`, `WindowParentChain`, `CaptureArea`) are pure |

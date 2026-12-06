@@ -2,7 +2,7 @@
 
 A floating panel that lists one app's windows as live thumbnails, one tile per window, laid out like a switcher
 tile: a row with close / minimize / fullscreen, the app icon and the window's title, then the thumbnail. There is
-no header. Its trigger is Dock hover previews (`DockPreviewsRulesSpecs.md`). It shares the switcher's
+no header. Its trigger is Dock hover previews (`DockPreviewsPolicySpecs.md`). It shares the switcher's
 look (`NativeLookSpecs.md`).
 
 Which windows are listed and in what order: `AppWindowsSelectionSpecs.md`. Sizes and placement:

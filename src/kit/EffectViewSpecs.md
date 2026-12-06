@@ -6,7 +6,7 @@ No unit tests: the glass branch needs `NSGlassEffectView`, which exists only on 
   (`NSGlassEffectView`) on macOS 26+, frosted (`NSVisualEffectView`, `.hudWindow` material) before. Both follow
   the system's light or dark mode. The per-app window panel uses the same factory, with the `.popover` material
   below macOS 26.
-- **Made once, reused.** `TilesView` keeps one instance and calls `updateAppearance()` on reuse, so anything that
+- **Made once, reused.** `TileGrid` keeps one instance and calls `updateAppearance()` on reuse, so anything that
   varies with size is applied there, not at construction.
 - **Glass corners clip to the glass shape.** The backing layer clips to the same continuous corner radius as
   `NSGlassEffectView`, which bounds the rectangular corner artifacts. This works around a rendering bug without

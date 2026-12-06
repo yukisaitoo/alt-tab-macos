@@ -125,7 +125,7 @@ struct FocusIntentPolicy {
     /// `.appUnresponsive`. Read as "no window", the answer would be lost: attention is waiting on an
     /// activation read, the activation a focus provoked has deferred to the read after that focus, and a busy
     /// app that recovers posts no focus change. It propagates,
-    /// so `AXCallScheduler` asks again within its 60-second retry budget
+    /// so `AxCallScheduler` asks again within its 60-second retry budget
     /// (`testFocusedWindowReadPropagatesOnlyBusyErrors`). Any other failure is the app's answer: no window.
     static func focusedWindowAnswer<T>(_ read: () throws -> T?) throws -> T? {
         do { return try read() } catch AxError.appUnresponsive { throw AxError.appUnresponsive } catch { return nil }

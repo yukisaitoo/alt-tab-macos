@@ -3,7 +3,7 @@
 ## Summary
 
 A durable corpus of **real data captured from a live machine** (macOS 26),
-fed to the pure decision kernels (`TabGroupResolver`, `PhantomWindowDetector`, `WsEventRouting`). The messy
+fed to the pure decision kernels (`TabGroupResolver`, `PhantomWindowDetector`, `WsNotification`). The messy
 facts that break tab detection — duplicate `~` titles, identical tab geometry, Space-less background tabs,
 the removed-from-Space event storm — are captured ONCE as `CapturedWindow` / raw-event fixtures, so heuristics
 can keep changing while the ground truth stays fixed.

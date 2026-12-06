@@ -25,7 +25,7 @@ struct WsWindowSnapshot: Equatable {
 /// carries exactly the OS-reported payload plus the ambient facts the live handler read at that instant
 /// (uptime, app-active, in-Space-transition) — so a recorded debug log can be transcribed input by input.
 enum ReducerInput: Equatable {
-    // WindowServer events (raw ids in `WsEventRouting.Notification`)
+    // WindowServer events (raw ids in `WsNotification`)
     case windowCreated(wid: CGWindowID, now: TimeInterval, inSpaceTransition: Bool)          // 811
     case windowDestroyed(wid: CGWindowID)                                                    // 804
     // 806/807

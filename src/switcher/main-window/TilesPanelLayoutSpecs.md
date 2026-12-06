@@ -1,7 +1,7 @@
-# Appearance (window sizing) — Specs
+# TilesPanelLayout — Specs
 
-Pure functions in `AppearanceTestable` size the switcher on a given display, so it feels right from an 11"
-laptop to a 60" TV. `AppearanceTests` pins them against a table of real device models (laptops, monitors,
+Pure functions in `TilesPanelLayout` size the switcher on a given display, so it feels right from an 11"
+laptop to a 60" TV. `TilesPanelLayoutTests` pins them against a table of real device models (laptops, monitors,
 ultrawides, TVs) with known pixel and physical dimensions, within `0.01`, naming the failing model.
 
 - **`comfortableWidth`** is the fraction of the screen the switcher may occupy: about 60cm of physical width,

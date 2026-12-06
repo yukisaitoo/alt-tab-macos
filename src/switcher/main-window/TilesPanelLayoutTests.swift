@@ -1,12 +1,12 @@
 import XCTest
 
-final class AppearanceTests: XCTestCase {
+final class TilesPanelLayoutTests: XCTestCase {
     func testGoodValuesForThumbnailsWidthMinMax() throws {
         var actual: (CGFloat, CGFloat)
         for (model, (pixelWidth, pixelHeight), _, (expectedHorizontal, _), expectedArray) in screens {
             for (rowCount, expectedMin, expectedMax) in expectedArray {
-                let panelRatio = AppearanceTestable.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: expectedHorizontal)
-                actual = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rowCount))
+                let panelRatio = TilesPanelLayout.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: expectedHorizontal)
+                actual = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rowCount))
                 XCTAssertEqual(actual.0, expectedMin, accuracy: 0.01, model)
                 XCTAssertEqual(actual.1, expectedMax, accuracy: 0.01, model)
             }
@@ -17,10 +17,10 @@ final class AppearanceTests: XCTestCase {
         var actual: Double
         for (model, _, (physicalWidth, physicalHeight), (expectedHorizontal, expectedVertical), _) in screens {
             // screen used horizontally
-            actual = AppearanceTestable.comfortableWidth(physicalWidth)
+            actual = TilesPanelLayout.comfortableWidth(physicalWidth)
             XCTAssertEqual(actual, expectedHorizontal, accuracy: 0.01, model)
             // screen used vertically
-            actual = AppearanceTestable.comfortableWidth(physicalHeight)
+            actual = TilesPanelLayout.comfortableWidth(physicalHeight)
             XCTAssertEqual(actual, expectedVertical, accuracy: 0.01, model)
         }
     }
@@ -29,7 +29,7 @@ final class AppearanceTests: XCTestCase {
     /// default — the same clamp Windows 11 uses. Without this, ultrawides would fall to 0.45 just
     /// because we lack the data, which is worse than picking a sane default.
     func testComfortableWidthFallsBackToDefaultWhenPhysicalWidthIsNil() throws {
-        XCTAssertEqual(AppearanceTestable.comfortableWidth(nil), 0.9)
+        XCTAssertEqual(TilesPanelLayout.comfortableWidth(nil), 0.9)
     }
 
     /// Portrait-oriented usage (aspectRatio < 1) takes the second formula branch with different constants. The
@@ -37,12 +37,12 @@ final class AppearanceTests: XCTestCase {
     /// vertical screen gets.
     func testGoodValuesForThumbnailsWidthMinMaxPortrait() throws {
         for (rows, expectedMin) in [(5, 0.26), (6, 0.217), (7, 0.186)] as [(CGFloat, CGFloat)] {
-            let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(0.5, rows)
+            let (lo, hi) = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(0.5, rows)
             XCTAssertEqual(lo, expectedMin, accuracy: 0.001, "rows=\(rows)")
             XCTAssertEqual(hi, 0.30, accuracy: 0.001, "rows=\(rows)")
         }
         // 16 rows, more than the Size preference picks, exercises the lower clamp
-        let (lo2, hi2) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(0.5, 16)
+        let (lo2, hi2) = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(0.5, 16)
         XCTAssertEqual(lo2, 0.09, accuracy: 0.001)
         XCTAssertEqual(hi2, 0.131, accuracy: 0.001)
     }
@@ -50,9 +50,9 @@ final class AppearanceTests: XCTestCase {
     /// A 16:9 TV over ~1.2m wide driven at a 16:10 resolution gets comfortableWidth 0.45 and a panel ratio below 1,
     /// so the portrait formula runs with landscape row counts and its min lands far above 0.30.
     func testGoodValuesForThumbnailsWidthMinMaxLargeTvAt16By10() throws {
-        let panelRatio = AppearanceTestable.panelAspectRatio(screenWidth: 2560, screenHeight: 1600, widthOnScreen: 0.45)
+        let panelRatio = TilesPanelLayout.panelAspectRatio(screenWidth: 2560, screenHeight: 1600, widthOnScreen: 0.45)
         for rows: CGFloat in [2, 3] {
-            let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, rows)
+            let (lo, hi) = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(panelRatio, rows)
             XCTAssertEqual(lo, 0.30, accuracy: 0.001)
             XCTAssertEqual(hi, 0.30, accuracy: 0.001)
         }
@@ -61,11 +61,11 @@ final class AppearanceTests: XCTestCase {
     /// Every fixture screen, used either way round, at every row count the Size preference can pick.
     func testGoodValuesForThumbnailsWidthMinMaxNeverInverts() throws {
         for (model, (pixelWidth, pixelHeight), _, (horizontal, vertical), _) in screens {
-            let cases = [(AppearanceTestable.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: horizontal), [2, 3, 4]),
-                         (AppearanceTestable.panelAspectRatio(screenWidth: pixelHeight, screenHeight: pixelWidth, widthOnScreen: vertical), [5, 6, 7])]
+            let cases = [(TilesPanelLayout.panelAspectRatio(screenWidth: pixelWidth, screenHeight: pixelHeight, widthOnScreen: horizontal), [2, 3, 4]),
+                         (TilesPanelLayout.panelAspectRatio(screenWidth: pixelHeight, screenHeight: pixelWidth, widthOnScreen: vertical), [5, 6, 7])]
             for (panelRatio, rowCounts) in cases {
                 for rows in rowCounts {
-                    let (lo, hi) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rows))
+                    let (lo, hi) = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(panelRatio, CGFloat(rows))
                     XCTAssertGreaterThanOrEqual(lo, 0.09, model)
                     XCTAssertLessThanOrEqual(lo, hi, "\(model) rows=\(rows)")
                     XCTAssertLessThanOrEqual(hi, 0.30, model)

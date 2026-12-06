@@ -31,7 +31,7 @@ enum FocusedWindowReads {
             if viaActivationRead { unanswered() }
             return
         }
-        AXCallScheduler.shared.schedule(key: key, pid: pid, onGiveUp: viaActivationRead ? unanswered : nil) {
+        AxCallScheduler.shared.schedule(key: key, pid: pid, onGiveUp: viaActivationRead ? unanswered : nil) {
             // Our own windows (e.g. Preferences) are tracked like any app's; both reads use the pid-aware
             // wrappers so an own-process query runs AppKit on main.
             let focused = try FocusIntentPolicy.focusedWindowAnswer { try AXUIElement.focusedWindow(pid: pid) }

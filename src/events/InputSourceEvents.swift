@@ -12,7 +12,7 @@ class InputSourceEvents: NSObject {
     // periphery:ignore:parameters notification - NotificationCenter selector signature
     @objc private func handleEvent(_ notification: Notification) {
         Logger.debug { InputSourceEvents.currentInputSource() }
-        ControlsTab.inputSourceChanged()
+        ControlsPage.inputSourceChanged()
     }
 
     private static func currentInputSource() -> String {

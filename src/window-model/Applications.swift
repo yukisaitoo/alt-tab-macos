@@ -6,7 +6,7 @@ class Applications {
     // Discovery, attribute reads and WindowServer state deliberately have no clock throttle. Measured over
     // 12 lifecycle/Space/tab/volume scenarios, a shared 200ms gate suppressed only 3 of 50 requests,
     // delayed 12 by 203-210ms, and guarded model writes costing 0.21ms mean / 0.84ms max. They are coalesced
-    // instead (`AXCallScheduler`, `BatchCoalescer`).
+    // instead (`AxCallScheduler`, `BatchCoalescer`).
     // ≤1 model update per window per 200ms for titles an app pushes (`applyObservedTitle`)
     static let titleThrottler = ThrottlerWithKey(delayInMs: 200)
     // ≤1 full window-inventory scan per second (on switcher show)
@@ -88,7 +88,7 @@ class Applications {
         let phantomWids = Windows.list.compactMap { $0.isPhantom ? $0.cgWindowId : nil }
         guard !phantomWids.isEmpty else { return }
         let queriedWids = Set(phantomWids)
-        CGSCallScheduler.existingWindowIds(among: phantomWids) { alive in
+        CgsCallScheduler.existingWindowIds(among: phantomWids) { alive in
             guard let alive else { return }
             let dead = Windows.list.filter { $0.isPhantom && ($0.cgWindowId.map { queriedWids.contains($0) && !alive.contains($0) } ?? false) }
             guard !dead.isEmpty else { return }
@@ -109,7 +109,7 @@ class Applications {
         let mainScreenUuid = Spaces.mainScreenUuid()
         let trackedWids = Windows.list.compactMap { $0.cgWindowId }
         let querySequence = Spaces.beginQuery()
-        CGSCallScheduler.run {
+        CgsCallScheduler.run {
             let snapshot = Spaces.query(mainScreenUuid, includeWindowMap: true)
             // The inverted per-Space enumeration can miss a window (e.g. Slack), leaving it absent from
             // the map → empty spaceIds → flagged phantom → hidden ("No windows"). Backfill any tracked wid the
@@ -117,7 +117,7 @@ class Applications {
             var windowToSpacesMap = snapshot.windowToSpacesMap
             var backfillProbe = [String]()
             for wid in trackedWids where windowToSpacesMap[wid] == nil {
-                let spaces = CGSCallScheduler.windowSpaces(wid)
+                let spaces = CgsCallScheduler.windowSpaces(wid)
                 // What this per-window query answers for a BACKGROUNDED TAB decides whether the re-query can
                 // ever strip a group of its claim (`testMintedTabSwitchDoesNotDropTheTileWhileDiscoveryIsInFlight`). `sp[]` means the enumeration and the
                 // per-window query agree the tab is nowhere; a non-empty answer means the tab keeps a stale
@@ -177,11 +177,11 @@ class Applications {
         let scanSequence = latestWindowServerScan
         let inventorySequence = WindowSurfaceInventory.beginSnapshot()
         let queriedWids = Set(Windows.list.compactMap { $0.cgWindowId })
-        CGSCallScheduler.run {
-            let allSpaceWids = CGSCallScheduler.windowsInSpaces(allSpaceIds, true)
+        CgsCallScheduler.run {
+            let allSpaceWids = CgsCallScheduler.windowsInSpaces(allSpaceIds, true)
             // phantom detection reuses this same all-Space fetch: a wid CGS omits from "visible" but keeps in
             // "all" is alive-but-hidden.
-            let visibleWids = Set(CGSCallScheduler.windowsInSpaces(allSpaceIds, false))
+            let visibleWids = Set(CgsCallScheduler.windowsInSpaces(allSpaceIds, false))
             let allWids = Set(allSpaceWids)
             let rawWindows = WindowServerQuery.query(allSpaceWids)
             DispatchQueue.main.async {
@@ -289,7 +289,7 @@ class Applications {
                 failedAcquisitions[request.raw.wid].flatMap { $0.situation == situation ? $0.attempts : nil } ?? 0
             }.max() ?? 0
             let knownIds = Windows.list.filter { $0.application.pid == pid }.compactMap { $0.axUiElement?.id() }
-            AXCallScheduler.shared.schedule(key: "pid-\(pid)-surface-acquire", context: app.debugId, pid: pid, scan: true) {
+            AxCallScheduler.shared.schedule(key: "pid-\(pid)-surface-acquire", context: app.debugId, pid: pid, scan: true) {
                 let elements = WindowElementAcquisition.elements(for: rows, pid: pid,
                     route: .otherSpaceViaBruteForce, knownIds: knownIds, attemptsSpent: attemptsSpent)
                 DispatchQueue.main.async {
@@ -341,7 +341,7 @@ class Applications {
     static func addDiscoveredWindow(_ element: AXUIElement, _ discoveredRaw: WsRawWindow, _ app: Application,
                                     adoptedAsInactiveTab: Bool = false) {
         let wid = discoveredRaw.wid
-        AXCallScheduler.shared.schedule(key: "wid-\(wid)-discover", context: app.debugId, pid: app.pid, scan: true) { [weak app] in
+        AxCallScheduler.shared.schedule(key: "wid-\(wid)-discover", context: app.debugId, pid: app.pid, scan: true) { [weak app] in
             // Enqueued after the successful model write below, or immediately when this attempt fails.
             // A retrying app must not retain the startup gate until its full retry budget expires.
             defer { DispatchQueue.main.async { WindowSurfaceInventory.finishAcquisition(wid) } }
@@ -368,7 +368,7 @@ class Applications {
             // A nil answer says nothing. Keep it distinct from a completed empty answer: discovery can use
             // the latter as Space-less evidence, while a later sync is responsible for filling an unknown.
             let spaceMembership: SpaceMembershipObservation = (isSelf || adoptedAsInactiveTab) ? .known([])
-                : CGSCallScheduler.windowSpaces(wid).map { .known($0) } ?? .unavailable
+                : CgsCallScheduler.windowSpaces(wid).map { .known($0) } ?? .unavailable
             DispatchQueue.main.async { [weak app] in
                 guard let app else { return }
                 // discovery always reads tabs (`isSelf` aside), so it teaches `TabReadPolicy` as much as the
@@ -406,7 +406,7 @@ class Applications {
 
     /// A window that is itself fullscreen keeps all three: a dialog or panel can't be, and what a hidden title
     /// bar reports has not been measured.
-    private static func titleBarButtons(_ a: AXAttributes, _ element: AXUIElement, _ pid: pid_t) -> TitleBarButtons {
+    private static func titleBarButtons(_ a: AxAttributes, _ element: AXUIElement, _ pid: pid_t) -> TitleBarButtons {
         guard a.isFullscreen != true else { return .all }
         return .offered(closeButton: a.closeButton != nil, minimizeButton: a.minimizeButton != nil,
             fullScreenButton: a.fullScreenButton != nil,
@@ -442,7 +442,7 @@ class Applications {
     }
 
     private static func readWindowStatesViaWindowServer(_ wids: [CGWindowID], _ finish: @escaping () -> Void) {
-        CGSCallScheduler.run {
+        CgsCallScheduler.run {
             let raws = WindowServerQuery.query(wids)
             // decode off-main; the apply (geometry writes, regroup, re-render/re-capture decisions) is the
             // reducer's `.windowServerStateRead` branch
@@ -507,7 +507,7 @@ class Applications {
     static func applyObservedElement(wid: CGWindowID, pid: pid_t, element: AXUIElement, source: String) {
         guard let window = Windows.byWindowId[wid], window.application.pid == pid,
               window.axUiElement == nil else { return }
-        AXCallScheduler.shared.schedule(key: "wid-\(wid)-adopt", context: window.application.debugId, pid: pid) {
+        AxCallScheduler.shared.schedule(key: "wid-\(wid)-adopt", context: window.application.debugId, pid: pid) {
             let role = try element.attributes([kAXRoleAttribute], pid: pid).role
             guard BruteForceWindowMatch.isTargetWindowRoot(candidateWid: wid, candidateRole: role,
                 targetWid: wid) else { return }
@@ -551,7 +551,7 @@ class Applications {
     /// Physical events and attention signals name specific windows for discovery. Batch their initial query
     /// without a full inventory; `Window.init` seeds the app's per-process focus fact after append.
     private static let discoveryReads = BatchCoalescer<CGWindowID> { wids, finish in
-        CGSCallScheduler.run {
+        CgsCallScheduler.run {
             let roots = Dictionary(uniqueKeysWithValues: WindowServerQuery.query(Array(wids)).map { ($0.wid, $0) })
             let chains = wids.map { wid in
                 (wid, WindowParentChain.resolve(wid) { wids.contains($0) ? roots[$0] : WindowServerQuery.query([$0]).first })
@@ -600,7 +600,7 @@ class Applications {
         // here then kept a surface admission rejects on its subrole, e.g. Little Arc's `AXSystemDialog`.
         guard Windows.byWindowId[raw.wid]?.semanticSurface == nil,
               let app = findOrCreate(raw.pid) else { return }
-        AXCallScheduler.shared.schedule(key: "wid-\(raw.wid)-acquire", context: app.debugId, pid: raw.pid, scan: true) {
+        AxCallScheduler.shared.schedule(key: "wid-\(raw.wid)-acquire", context: app.debugId, pid: raw.pid, scan: true) {
             guard let element = WindowElementAcquisition.element(for: raw.wid, pid: raw.pid,
                 route: .currentSpaceViaApplicationWindows) else {
                 DispatchQueue.main.async { retryAcquisition(raw.wid) }
@@ -650,7 +650,7 @@ class Applications {
         guard reconcileTabs || !AxTitleNotificationPolicy.pushCoversTitle(
             appDeliversTitles: AxObserverRegistry.deliversTitles(app.pid),
             axTitleIsEmpty: Windows.byWindowId[wid]?.axTitleIsEmpty ?? false) else { return }
-        AXCallScheduler.shared.schedule(key: "wid-\(wid)-generic", context: app.debugId, pid: app.pid, scan: true) { [weak app] in
+        AxCallScheduler.shared.schedule(key: "wid-\(wid)-generic", context: app.debugId, pid: app.pid, scan: true) { [weak app] in
             guard let app else { return }
             guard wid != TilesPanel.windowIdSnapshot else { return }
             let isSelf = app.pid == AXUIElement.currentProcessPid
@@ -659,7 +659,7 @@ class Applications {
             // changes tab membership anyway. Saves the kAXChildren IPC too.
             let readTabs = !isSelf && reconcileTabs
             let keys = [kAXTitleAttribute, kAXSubroleAttribute, kAXRoleAttribute, kAXMainAttribute] + titleBarButtonKeys
-            let a: AXAttributes
+            let a: AxAttributes
             do {
                 a = try axWindow.attributes(keys, pid: app.pid)
             } catch AxError.noAnswer {
@@ -844,8 +844,8 @@ class Applications {
             WindowSurfaceInventory.remove(pid: pid)
             AxObserverRegistry.shared.processExited(pid, generation: AttentionEngine.generation(of: pid))
             AttentionEngine.processExited(pid)
-            AXCallScheduler.shared.removeEntries(withPrefix: "pid-\(pid)-")
-            AXCallScheduler.shared.processExited(pid)
+            AxCallScheduler.shared.removeEntries(withPrefix: "pid-\(pid)-")
+            AxCallScheduler.shared.processExited(pid)
             appSawTabGroup[pid] = nil
             InactiveTabDiscovery.forget(pid: pid)
             Windows.forgetAppWindowSetVersion(pid)
@@ -863,7 +863,7 @@ class Applications {
         guard SwitcherSession.isActive else { return }
         dockBadgeThrottler.throttleOrProceed {
             let dockPid = DockEvents.dockPid
-            AXCallScheduler.shared.schedule(key: "badges", context: "badges", pid: dockPid) {
+            AxCallScheduler.shared.schedule(key: "badges", context: "badges", pid: dockPid) {
                 guard let dockPid, let axListChildren = try DockEvents.currentList(dockPid)?.attributes([kAXChildrenAttribute]).children else { return }
                 // `try?` per item, deliberately: one Dock tile that fails to answer skips itself rather than
                 // aborting the whole badge refresh.
@@ -888,8 +888,8 @@ class Applications {
             app.dockLabel = app.activationPolicy == .regular
                 ? items.first(where: { $0.0 == app.bundleURL }).flatMap { $0.1 } : nil
         }
-        for view in TilesView.recycledViews {
-            guard let window = view.window_ else { continue }
+        for view in TileGrid.recycledViews {
+            guard let window = view.representedWindow else { continue }
             view.updateDockLabelIcon(window.dockLabel)
         }
     }

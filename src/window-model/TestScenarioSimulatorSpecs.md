@@ -148,7 +148,7 @@ purpose: a fixed, named set, so failures reproduce.
   order of a new tab is never permuted; a MINTED switch is not reordered at all (see holes in coverage).
 - **`LateRead`** — holds an action's TITLES read back and lands it at the END of the next action, against a
   model the user has moved on from (live, a queued titles read landed ~800ms after the click that superseded
-  it). Bounded to the titles read, the one genuinely queued behind `AXCallScheduler`.
+  it). Bounded to the titles read, the one genuinely queued behind `AxCallScheduler`.
 
 ## Cold start
 
@@ -238,7 +238,7 @@ evidence if a user could have performed it.
   of the visible Space, hold the tracked, non-tabbed wid that left the same Space within
   `recentPairingWindow`. Repro: `[newWindow, openTab(0), switchTab(0, tab: 0), show]` with duplicate titles
   and no reused tab windows, under `.swapped` with the minted exclusion removed.
-- **Storms are routing-only.** `removedFromSpaceStorm` is asserted against `WsEventRouting.notification` and
+- **Storms are routing-only.** `removedFromSpaceStorm` is asserted against `WsNotification(rawValue:)` and
   never driven through the reducer, so a Space switch or Mission Control burst — many adds and leaves on one
   Space, where handover pairing is ambiguous — is untested end to end.
 - Gestures not modeled: drag-tab-out, window close + 804-lag timing, Space moves via Mission Control,

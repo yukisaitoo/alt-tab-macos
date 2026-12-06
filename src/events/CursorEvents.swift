@@ -117,7 +117,7 @@ class CursorEvents {
         if isPointerInsideUi(),
            cgEvent.getIntegerValueField(.mouseEventButtonNumber) == 2,
            let target = findTileViewUnderPointer(),
-           let window = target.window_, !window.isWindowlessApp {
+           let window = target.representedWindow, !window.isWindowlessApp {
             window.close()
         }
         return nil
@@ -125,7 +125,7 @@ class CursorEvents {
 
     private static func handleMouseMoved(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
         if isAllowedToReactToPointerMovement(cgEvent.location) {
-            TilesView.thumbnailOverView.updateHover()
+            TileGrid.thumbnailOverView.updateHover()
         }
         return Unmanaged.passUnretained(cgEvent)
     }
@@ -149,7 +149,7 @@ class CursorEvents {
     }
 
     private static func pointerInOverlay() -> (TileOverView, NSPoint) {
-        let overlay = TilesView.thumbnailOverView
+        let overlay = TileGrid.thumbnailOverView
         return (overlay, overlay.convert(pointerLocationInWindow(), from: nil))
     }
 

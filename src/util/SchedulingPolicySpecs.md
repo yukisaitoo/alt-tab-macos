@@ -14,11 +14,11 @@ brute-force scans, testable without real clocks or queues:
   actually cost. Used by `RepaintCoalescer`, held in `App.switcherUiRepaintCoalescer` (driven by
   `Switcher.refreshOpenUiAfterExternalEvent`) and in `AppWindowsPanel`. The numbers were measured on the switcher.
 - **`RetryPolicy`** — backoff schedule, give-up, and what each AX call outcome does next and to its app.
-  Used by `AXCallScheduler`.
-- **`AxCallBook`** — `AXCallScheduler`'s per-key bookkeeping: one call per key, the latest request behind it,
+  Used by `AxCallScheduler`.
+- **`AxCallBook`** — `AxCallScheduler`'s per-key bookkeeping: one call per key, the latest request behind it,
   and generations that make a superseded attempt stale.
 - **`InFlightCap`** — at most N items per owner at once, the rest parked in arrival order. Used per pid by
-  `AXCallScheduler` (3) and by the window-command lane (`BackgroundWork.addCommand`, 2).
+  `AxCallScheduler` (3) and by the window-command lane (`BackgroundWork.addCommand`, 2).
 - **`SurfaceAcquisitionPolicy`** — may the inventory sweep spend another brute-force acquisition on a
   WindowServer surface it has repeatedly failed to find an AX element for?
 - **`InactiveTabScanPolicy`** — may we brute-force an app's AX tree for the inactive tabs its AXTabGroup named

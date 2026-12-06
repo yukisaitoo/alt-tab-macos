@@ -1,7 +1,7 @@
 import XCTest
 import ShortcutRecorder
 
-final class CustomRecorderControlTests: XCTestCase {
+final class ShortcutAcceptancePolicyTests: XCTestCase {
     // the registry is shared with other test classes (ShortcutDispatchTests)
     override func setUp() {
         ShortcutRegistry.shortcuts = ShortcutRegistry.defaultShortcuts
@@ -31,7 +31,7 @@ final class CustomRecorderControlTests: XCTestCase {
         var dialogs = [String]()
         var canUnassign = [Bool]()
         var unassigned = [String]()
-        let accepted = CustomRecorderControlTestable.acceptAfterUnassigning(id, Shortcut(keyEquivalent: keyEquivalent)!, ask: {
+        let accepted = ShortcutAcceptancePolicy.acceptAfterUnassigning(id, Shortcut(keyEquivalent: keyEquivalent)!, ask: {
             dialogs.append(self.reportedId($0) ?? "?")
             canUnassign.append($1)
             // a runaway loop then fails the test instead of hanging it
@@ -46,25 +46,25 @@ final class CustomRecorderControlTests: XCTestCase {
     }
 
     func testIsShortcutAcceptable_accepted() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⇧⇥")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⇧⇥")!), .accepted)
         ShortcutRegistry.shortcuts["holdShortcut"] = ShortcutBinding(Shortcut(keyEquivalent: "⌘⌥")!, "holdShortcut", .global, .up)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
         ShortcutRegistry.shortcuts = ShortcutRegistry.defaultShortcuts
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌥")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
         ShortcutRegistry.shortcuts["closeWindowShortcut"] = nil
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "w")!), .accepted)
     }
 
     func testIsShortcutAcceptable_modifiersOnlyButContainsKeycode() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⇧")!), .accepted)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘e")!), .modifiersOnlyButContainsKeycode)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⇧")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘e")!), .modifiersOnlyButContainsKeycode)
     }
 
     func testIsShortcutAcceptable_conflictWithExistingShortcut() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "q")!), .accepted)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "m")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "minDeminWindowShortcut"))
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "w")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "closeWindowShortcut"))
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "q")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "m")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "minDeminWindowShortcut"))
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "w")!), .conflictWithExistingShortcut(shortcutAlreadyAssigned: "closeWindowShortcut"))
     }
 
     /// Regression: with the trigger's press unassigned and its ⌃ hold kept, record → as the press.
@@ -74,64 +74,64 @@ final class CustomRecorderControlTests: XCTestCase {
         // the press is gone from the registry, the hold remains
         ShortcutRegistry.shortcuts["nextWindowShortcut"] = nil
         // ⌥ hold
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "→"))
         // ⌃ hold
         ShortcutRegistry.shortcuts["holdShortcut"] = ShortcutBinding(Shortcut(keyEquivalent: "⌃")!, "holdShortcut", .global, .up)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "→")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "→"))
         // same mechanism covers the static locals (Space = focus selected window)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: " ")!),
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: " ")!),
             .conflictWithExistingShortcut(shortcutAlreadyAssigned: "focusWindowShortcut"))
         // a press that collides with nothing stays accepted
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "t")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "t")!), .accepted)
     }
 
     func testIsShortcutAcceptable_reservedByMacos() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⌘⇧")!), .accepted)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⌘⌃⇧")!), .accepted)
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥⇧")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⎋
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥⌃⇧")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⌃⇧⎋
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⇧⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⎋
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⇧⌃⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⌃⎋
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⌘⇧")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("closeWindowShortcut", Shortcut(keyEquivalent: "⌘⌃⇧")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥⇧")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘⌥⌃⇧")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⌃⇧⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⇧⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⇧⌃⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⇧⌃⎋
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("cancelShortcut", Shortcut(keyEquivalent: "⌘⎋")!), .reservedByMacos(shortcutUsingEscape: "cancelShortcut")) // ⌘⌥⎋
     }
 
     // A ⌘ hold is accepted on macOS 26+ although ⌘+cancelShortcut(=⎋) is Game Overlay's: the
     // cghid event tap in KeyboardEvents absorbs Esc at HID level, before Game Overlay's hook.
     func testIsShortcutAcceptable_cmdHoldShortcutIsAcceptedDespiteGameOverlay() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌘")!), .accepted)
     }
 
     func testHoldChangeReportsChordsItMakesCollide() {
         // ⌥w and ⌃⌥w are distinct, but under a ⌃ hold both are ⌃w
         set("minDeminWindowShortcut", "⌃w")
-        XCTAssertEqual(reportedId(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "closeWindowShortcut")
+        XCTAssertEqual(reportedId(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "closeWindowShortcut")
     }
 
     func testHoldChangeIgnoresChordsThatAlreadyCollided() {
         set("minDeminWindowShortcut", "w")
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!), .accepted)
     }
 
     func testHoldChangeCollisionBetweenThePressAndALocalReportsTheLocal() {
         set("nextWindowShortcut", "⌥q")
         set("closeWindowShortcut", "⌃q")
-        XCTAssertEqual(reportedId(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "closeWindowShortcut")
+        XCTAssertEqual(reportedId(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "closeWindowShortcut")
     }
 
     func testHoldChangeCollisionBetweenThePressAndAnArrowReportsThePress() {
         set("nextWindowShortcut", "⌥⌃→")
-        XCTAssertEqual(reportedId(CustomRecorderControlTestable.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "nextWindowShortcut")
+        XCTAssertEqual(reportedId(ShortcutAcceptancePolicy.isShortcutAcceptable("holdShortcut", Shortcut(keyEquivalent: "⌃")!)), "nextWindowShortcut")
     }
 
     func testReRecordingThePressUnderItsHoldIsAccepted() {
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "⇥")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "⇥")!), .accepted)
         // a saved trigger on a Force-Quit chord (⌘⌥ + ⎋, colliding with Cancel too) can still be re-recorded
         set("holdShortcut", "⌘⌥")
         set("nextWindowShortcut", "⌘⌥⎋")
-        XCTAssertEqual(CustomRecorderControlTestable.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "⎋")!), .accepted)
+        XCTAssertEqual(ShortcutAcceptancePolicy.isShortcutAcceptable("nextWindowShortcut", Shortcut(keyEquivalent: "⎋")!), .accepted)
     }
 
     /// Hold ⌥→⌘⌥ puts Cancel on ⌘⌥⎋ and Close window on ⌘⌥⇧⎋, both Force-Quit chords: one dialog each.

@@ -81,7 +81,7 @@ class CustomRecorderControl: RecorderControl {
     }
 
     /// One dialog for one problem of a recording; `true` means the user chose to unassign. The loop around it is
-    /// `CustomRecorderControlTestable.acceptAfterUnassigning`.
+    /// `ShortcutAcceptancePolicy.acceptAfterUnassigning`.
     private func askToUnassign(_ acceptance: ShortcutAcceptance, _ canUnassign: Bool) -> Bool {
         switch acceptance {
         case .conflictWithExistingShortcut(let s): return canUnassign ? confirmUnassigningConflict(s) : alertArrowKeysAreReserved()
@@ -93,12 +93,12 @@ class CustomRecorderControl: RecorderControl {
     private func confirmUnassigningConflict(_ shortcutAlreadyAssigned: String) -> Bool {
         // `conflictLabel` returns nil only for an id with no known action, which can't happen for a
         // real detected conflict.
-        let label = ControlsTab.conflictLabel(shortcutAlreadyAssigned) ?? shortcutAlreadyAssigned
+        let label = ControlsPage.conflictLabel(shortcutAlreadyAssigned) ?? shortcutAlreadyAssigned
         // Always offer to resolve it, including when editing a Hold: unassigning a conflicting Trigger
         // clears its "and press" part (the hold itself is never the thing unassigned).
         let informativeText = String(format: NSLocalizedString("Shortcut already assigned to: %@", comment: ""),
-                                     ControlsTab.nonBreaking(label))
-        return ControlsTab.confirmUnassigningConflict(informativeText, in: window)
+                                     ControlsPage.nonBreaking(label))
+        return ControlsPage.confirmUnassigningConflict(informativeText, in: window)
     }
 
     private func alertArrowKeysAreReserved() -> Bool {
@@ -113,14 +113,14 @@ class CustomRecorderControl: RecorderControl {
 
     private func updateShortcut(_ shortcut: Shortcut) {
         objectValue = shortcut
-        LabelAndControl.controlWasChanged(self)
-        ControlsTab.shortcutChangedCallback(self)
+        PreferenceControls.controlWasChanged(self)
+        ControlsPage.shortcutChangedCallback(self)
     }
 
     /// Offers to unassign only another shortcut: when the reserved chord is the one being recorded, there is nothing
     /// to unassign, so the alert has OK alone.
     private func alertReservedShortcut(_ shortcutReservedByMacos: String, _ canUnassign: Bool) -> Bool {
-        let label = ControlsTab.conflictLabel(shortcutReservedByMacos) ?? shortcutReservedByMacos
+        let label = ControlsPage.conflictLabel(shortcutReservedByMacos) ?? shortcutReservedByMacos
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = NSLocalizedString("Conflicting shortcut", comment: "")
@@ -141,10 +141,10 @@ class CustomRecorderControl: RecorderControl {
 extension CustomRecorderControl: RecorderControlDelegate {
     func recorderControl(_ control: RecorderControl, canRecord shortcut: Shortcut) -> Bool {
         var asked = false
-        let accepted = CustomRecorderControlTestable.acceptAfterUnassigning(id, shortcut, ask: { asked = true; return askToUnassign($0, $1) },
-                                                                            unassign: ControlsTab.unassignShortcut)
+        let accepted = ShortcutAcceptancePolicy.acceptAfterUnassigning(id, shortcut, ask: { asked = true; return askToUnassign($0, $1) },
+                                                                            unassign: ControlsPage.unassignShortcut)
         guard accepted else { return false }
-        if asked { updateShortcut(shortcut) } else { LabelAndControl.controlWasChanged(self) }
+        if asked { updateShortcut(shortcut) } else { PreferenceControls.controlWasChanged(self) }
         return true
     }
 }

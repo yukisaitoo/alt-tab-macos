@@ -31,11 +31,11 @@ class App: ExceptionGuardApplication {
 
     /// Rebuilds what depends on Preferences, the screens or the system appearance.
     /// The switcher UI only exists once permissions are granted, so this bails until it is built
-    /// (`TilesView.reset` traps on `TilesPanel.shared`).
+    /// (`TileGrid.reset` traps on `TilesPanel.shared`).
     static func resetPreferencesDependentComponents() {
         AppWindowsPanel.hide()
         guard TilesPanel.shared != nil else { return }
-        TilesView.reset()
+        TileGrid.reset()
     }
 
     private static var relaunchOnTerminate = false

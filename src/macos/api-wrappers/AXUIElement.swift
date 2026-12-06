@@ -11,11 +11,11 @@ extension AXUIElement {
 
     /// **A failed call is not an answer.** Anything but `.success` means the OS told us nothing about this
     /// element, and the two failure shapes need different handling, so they get different errors:
-    /// `.cannotComplete` is the messaging timeout of a busy app and may succeed later (`AXCallScheduler`
+    /// `.cannotComplete` is the messaging timeout of a busy app and may succeed later (`AxCallScheduler`
     /// retries it); every other error is permanent for this call (a dead element, an attribute the app does
     /// not implement, an app refusing the API for its own reasons) and retrying only spends the app's budget.
     ///
-    /// Neither may be read as a fact. A zero-filled `AXAttributes` for a failed read would come back with a nil
+    /// Neither may be read as a fact. A zero-filled `AxAttributes` for a failed read would come back with a nil
     /// `role`, and `WindowAdmissionResolver` rightly rejects a surface with no window role, so one unanswered
     /// call would remove a live window from the switcher.
     private func throwIfNotSuccess(_ result: AXError) throws -> Void {
@@ -113,11 +113,11 @@ extension AXUIElement {
         }
     }
 
-    func attributes(_ keys: [String]) throws -> AXAttributes {
+    func attributes(_ keys: [String]) throws -> AxAttributes {
         var values: CFArray?
         try throwIfNotSuccess(AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, [], &values))
         let array = values as? [CFTypeRef] ?? []
-        var result = AXAttributes()
+        var result = AxAttributes()
         for (index, key) in keys.enumerated() {
             guard index < array.count else { continue }
             let value = array[index]
@@ -147,7 +147,7 @@ extension AXUIElement {
     }
 
     /// pid-aware variant of `attributes(_:)` — routes the own-process read to main. See `onCorrectThread(pid:_:)`.
-    func attributes(_ keys: [String], pid: pid_t) throws -> AXAttributes {
+    func attributes(_ keys: [String], pid: pid_t) throws -> AxAttributes {
         try Self.onCorrectThread(pid: pid) { try attributes(keys) }
     }
 
@@ -414,7 +414,7 @@ extension AXUIElement {
 /// we don't know how high it can go, and if it wraps around
 typealias AXUIElementID = UInt64
 
-struct AXAttributes {
+struct AxAttributes {
     var title: String?
     var role: String?
     var subrole: String?

@@ -165,7 +165,7 @@ class AttentionEngine {
             return
         }
         representationWaiters[wid] = [waiter]
-        CGSCallScheduler.run {
+        CgsCallScheduler.run {
             guard let observed = WindowServerQuery.query([wid]).first else {
                 return DispatchQueue.main.async {
                     representationWaiters.removeValue(forKey: wid)?.forEach { $0.failure() }

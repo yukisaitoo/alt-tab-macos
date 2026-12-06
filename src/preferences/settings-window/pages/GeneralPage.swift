@@ -1,12 +1,12 @@
 import Cocoa
 import Carbon.HIToolbox.Events
 
-class GeneralTab {
-    static func initTab() -> NSView {
+class GeneralPage {
+    static func makePage() -> NSView {
         let startAtLogin = TableGroupView.Row(leftTitle: NSLocalizedString("Start at login", comment: ""),
-            rightViews: [LabelAndControl.makeSwitch("startAtLogin")])
+            rightViews: [PreferenceControls.makeSwitch("startAtLogin")])
         let menubarIcon = TableGroupView.Row(leftTitle: NSLocalizedString("Menu bar icon", comment: ""),
-            rightViews: [LabelAndControl.makeSwitch("menubarIconShown")])
+            rightViews: [PreferenceControls.makeSwitch("menubarIconShown")])
         let table = TableGroupView(width: SettingsWindow.contentWidth)
         table.addRow(startAtLogin)
         table.addRow(menubarIcon)
@@ -16,9 +16,9 @@ class GeneralTab {
     private static func makeDockPreviewsTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Dock previews", comment: ""), width: SettingsWindow.contentWidth)
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Show previews when hovering Dock icons", comment: ""),
-            rightViews: [LabelAndControl.makeSwitch("dockPreviews")]))
+            rightViews: [PreferenceControls.makeSwitch("dockPreviews")]))
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Windows from", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases)]))
+            rightViews: [PreferenceControls.makeDropdown("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases)]))
         return table
     }
 

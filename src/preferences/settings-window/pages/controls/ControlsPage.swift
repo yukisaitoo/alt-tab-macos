@@ -4,8 +4,8 @@ import ShortcutRecorder
 /// The Controls page of Settings: the switcher shortcut's trigger, filtering and ordering settings as three
 /// tables, and the shortcut recorders with their conflict dialog. The shortcuts themselves live in
 /// `ShortcutRegistry`.
-class ControlsTab {
-    /// The recorders built in Settings, by their shortcut id. Populated by `LabelAndControl.makeRecorder`.
+class ControlsPage {
+    /// The recorders built in Settings, by their shortcut id. Populated by `PreferenceControls.makeRecorder`.
     static var shortcutControls = [String: CustomRecorderControl]()
 
     static var shortcutsWhenActiveSheet: ShortcutsWhenActiveSheet!
@@ -16,7 +16,7 @@ class ControlsTab {
 
     // MARK: - Initialization / teardown
 
-    static func initTab() -> NSView {
+    static func makePage() -> NSView {
         let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts in switcher", comment: ""), target: self, action: #selector(showShortcutsSettings))
         let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [shortcutsButton],
             othersAlignment: .leading)
@@ -33,9 +33,9 @@ class ControlsTab {
 
     /// "Hold [⌘] and press [⇥]". The press recorder only accepts the hold's modifiers on top.
     private static func makeTriggerTable() -> TableGroupView {
-        let hold = LabelAndControl.makeRecorder("holdShortcut", Preferences.holdShortcut, false)
-        let next = LabelAndControl.makeRecorder("nextWindowShortcut", Preferences.nextWindowShortcut)
-        let stack = NSStackView(views: [LabelAndControl.makeLabel(holdLabel), hold, LabelAndControl.makeLabel(andPressLabel), next])
+        let hold = PreferenceControls.makeRecorder("holdShortcut", Preferences.holdShortcut, false)
+        let next = PreferenceControls.makeRecorder("nextWindowShortcut", Preferences.nextWindowShortcut)
+        let stack = NSStackView(views: [PreferenceControls.makeLabel(holdLabel), hold, PreferenceControls.makeLabel(andPressLabel), next])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = TableGroupView.spacing
@@ -46,7 +46,7 @@ class ControlsTab {
 
     private static func makeFilteringTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Filtering", comment: ""), width: SettingsWindow.contentWidth)
-        let rows: [(String, String, [MacroPreference])] = [
+        let rows: [(String, String, [ChoicePreference])] = [
             (NSLocalizedString("Show windows from apps", comment: ""), "appsToShow", AppsToShowPreference.allCases),
             (NSLocalizedString("Show windows from Spaces", comment: ""), "spacesToShow", SpacesToShowPreference.allCases),
             (NSLocalizedString("Show windows from screens", comment: ""), "screensToShow", ScreensToShowPreference.allCases),
@@ -55,14 +55,14 @@ class ControlsTab {
             (NSLocalizedString("Show fullscreen windows", comment: ""), "showFullscreenWindows", Preferences.showFullscreenWindowsChoices),
             (NSLocalizedString("Show apps with no open window", comment: ""), "showWindowlessApps", ShowHowPreference.allCases),
         ]
-        rows.forEach { table.addRow(TableGroupView.Row(leftTitle: $0.0, rightViews: [LabelAndControl.makeDropdown($0.1, $0.2)])) }
+        rows.forEach { table.addRow(TableGroupView.Row(leftTitle: $0.0, rightViews: [PreferenceControls.makeDropdown($0.1, $0.2)])) }
         return table
     }
 
     private static func makeOrderingTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Ordering", comment: ""), width: SettingsWindow.contentWidth)
         table.addRow(TableGroupView.Row(leftTitle: NSLocalizedString("Order windows by", comment: ""),
-            rightViews: [LabelAndControl.makeDropdown("switcherOrder", WindowOrderPreference.allCases)]))
+            rightViews: [PreferenceControls.makeDropdown("switcherOrder", WindowOrderPreference.allCases)]))
         return table
     }
 

@@ -1,6 +1,6 @@
-# CustomRecorderControl (shortcut acceptance) — Specs
+# ShortcutAcceptancePolicy — Specs
 
-When the user records a shortcut in Settings, `CustomRecorderControlTestable.isShortcutAcceptable` decides whether
+When the user records a shortcut in Settings, `ShortcutAcceptancePolicy.isShortcutAcceptable` decides whether
 it can be saved, so nothing is bound that won't work or that collides with another AltTab shortcut or a
 macOS-reserved one.
 

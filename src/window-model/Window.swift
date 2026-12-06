@@ -199,7 +199,7 @@ class Window {
         guard SwitcherSession.isActive, shouldShowTheUser else { return }
         let isAwaited = SwitcherSession.current?.awaitedThumbnail?.wid == cgWindowId
         if let shownArea = thumbnailArea,
-           let view = (TilesView.recycledViews.first { $0.window_?.cgWindowId == cgWindowId }) {
+           let view = (TileGrid.recycledViews.first { $0.representedWindow?.cgWindowId == cgWindowId }) {
             if !view.thumbnail.isHidden {
                 let thumbnailSize = TileView.thumbnailSize(shownArea.size, false)
                 let newSize = thumbnailSize.width != view.thumbnail.frame.width || thumbnailSize.height != view.thumbnail.frame.height
@@ -412,7 +412,7 @@ class Window {
     private func verifyNotCovered(_ target: FocusTarget, _ generation: FocusGeneration) {
         let deadline = ProcessInfo.processInfo.systemUptime + FocusIntentPolicy.repairHorizon
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(150)) { [weak self] in
-            CGSCallScheduler.run { [weak self] in
+            CgsCallScheduler.run { [weak self] in
                 guard let self, FocusIntents.shared.mayProceed(generation) else { return }
                 let surfaces = Self.onScreenSurfaces()
                 let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -608,7 +608,7 @@ class Window {
     private func checkIfFocused() {
         let app = application
         guard let appAxUiElement = app.axUiElement else { return }
-        AXCallScheduler.shared.schedule(key: "pid-\(app.pid)-discovery-focus", context: debugId, pid: app.pid) { [weak app] in
+        AxCallScheduler.shared.schedule(key: "pid-\(app.pid)-discovery-focus", context: debugId, pid: app.pid) { [weak app] in
             guard let app, let focusedWindow = try appAxUiElement.attributes([kAXFocusedWindowAttribute], pid: app.pid).focusedWindow else { return }
             let focusedWid = try focusedWindow.cgWindowId(pid: app.pid)
             DispatchQueue.main.async {

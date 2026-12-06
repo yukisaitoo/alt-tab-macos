@@ -84,7 +84,7 @@ final class WindowTitleTests: XCTestCase {
 
     /// Pins the AppKit behaviour the flattening reasons from: `NSCell.cellSize.height` grows by a line height
     /// per line break, and a flattened title measures as one line. Any label sized from its own content would
-    /// grow with a multi-line title, which is why `TilesView.labelLineHeight()` measures a fixed probe instead.
+    /// grow with a multi-line title, which is why `TileGrid.labelLineHeight()` measures a fixed probe instead.
     func testFlattenedTitleMeasuresOneLineHigh() {
         let multiLine = "Channel\nFirst line of the post\nSecond line"
         XCTAssertGreaterThan(measuredHeight(multiLine), measuredHeight("Channel") * 2)

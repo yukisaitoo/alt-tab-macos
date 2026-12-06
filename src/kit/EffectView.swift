@@ -1,6 +1,6 @@
 protocol EffectView: NSView {
     func updateAppearance(cornerRadius: CGFloat)
-    /// Where `TilesView` places its content (scroll view, empty-state label).
+    /// Where `TileGrid` places its content (scroll view, empty-state label).
     /// For `NSVisualEffectView` that's the view itself; for `NSGlassEffectView` it's `contentView`,
     /// the only place Apple guarantees rendering for embedded views.
     var hostView: NSView { get }

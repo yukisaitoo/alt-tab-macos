@@ -1,6 +1,6 @@
 import AppKit
 
-/// An SF Symbol beside a segment's label in native segments (`LabelAndControl.makeSegmentedControl`).
+/// An SF Symbol beside a segment's label in native segments (`PreferenceControls.makeSegmentedControl`).
 enum SegmentSymbol {
     static let pointSize: CGFloat = 13
     /// Transparent room around the glyph, so its anti-aliased edges aren't clipped.

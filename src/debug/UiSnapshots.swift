@@ -47,7 +47,7 @@ enum UiSnapshots {
             steps.append(("settings-\(id)", { SettingsWindow.shared.navigateToSection(id); return SettingsWindow.shared.contentView }))
         }
         addSettingsPageCheckSteps()
-        addSheet("shortcuts-when-active", { ControlsTab.showShortcutsSettings() }, { ControlsTab.shortcutsWhenActiveSheet })
+        addSheet("shortcuts-when-active", { ControlsPage.showShortcutsSettings() }, { ControlsPage.shortcutsWhenActiveSheet })
         steps.append(("", { clickSettingsButton(NSLocalizedString("Check", comment: "")); return nil }))
         steps.append(("permissions-window", { PermissionsWindow.shared?.contentView }))
         steps.append(("", { checkFakedScreenRecordingStatus(); return nil }))
@@ -200,7 +200,7 @@ enum UiSnapshots {
         steps.append(("", { nil }))
         steps.append(("", { checkAutoHidingDock(); return nil }))
         steps.append(("", { checkOpenThenLeave(); return nil }))
-        // one more settle: the panel closes only after a `DockPreviewsRules.checkInterval` tick plus its `leaveGrace`
+        // one more settle: the panel closes only after a `DockPreviewsPolicy.checkInterval` tick plus its `leaveGrace`
         steps.append(("", { nil }))
         steps.append(("", { checkClosedAfterLeaving(); return nil }))
         addHiddenAppSteps()
@@ -264,10 +264,10 @@ enum UiSnapshots {
             Logger.error { "snapshot: no Dock preview for \(target.name)" }
             return nil
         }
-        let icon = DockPreviewsRules.cocoaRect(axFrame: axIcon, primaryScreenHeight: NSScreen.screens[0].frame.height)
+        let icon = DockPreviewsPolicy.cocoaRect(axFrame: axIcon, primaryScreenHeight: NSScreen.screens[0].frame.height)
         let screen = NSScreen.withMouse() ?? NSScreen.screens[0]
         let expected = AppWindowsPanelLayout.panelOrigin(panelSize: panel.frame.size,
-            anchor: .dockItem(item: icon, edge: expectedDockEdge, gap: DockPreviewsRules.gap, screen: screen.visibleFrame))
+            anchor: .dockItem(item: icon, edge: expectedDockEdge, gap: DockPreviewsPolicy.gap, screen: screen.visibleFrame))
         if abs(panel.frame.minX - expected.x) > 1 || abs(panel.frame.minY - expected.y) > 1 {
             Logger.error { "snapshot: Dock preview at \(panel.frame.origin), expected \(expected) beside icon \(icon)" }
         }
@@ -391,7 +391,7 @@ enum UiSnapshots {
 
     /// The tiles this render placed; a filtered-out window's tile has a zero frame.
     private static var shownTiles: [(index: Int, view: TileView)] {
-        TilesView.recycledViews.prefix(Windows.list.count).enumerated().compactMap { $0.element.frame == .zero ? nil : ($0.offset, $0.element) }
+        TileGrid.recycledViews.prefix(Windows.list.count).enumerated().compactMap { $0.element.frame == .zero ? nil : ($0.offset, $0.element) }
     }
 
     private static func checkButtonsActive() {
@@ -403,14 +403,14 @@ enum UiSnapshots {
     /// From the middle tile of a row that has one below it. Down lands on the tile under the start's centre, or
     /// the one whose centre is nearest it.
     private static func checkUpDownCentre() {
-        let rows = TilesView.rows
+        let rows = TileGrid.rows
         guard rows.count >= 2 else { return check("up-down-centre", .skipped("the switcher has one row")) }
         let startRow = (rows.count - 1) / 2
         let start = rows[startRow][rows[startRow].count / 2]
-        guard let startIndex = TilesView.recycledViews.firstIndex(of: start) else { return check("up-down-centre", .failed("the start tile isn't pooled")) }
+        guard let startIndex = TileGrid.recycledViews.firstIndex(of: start) else { return check("up-down-centre", .failed("the start tile isn't pooled")) }
         SwitcherSelection.updateSelectedAndHoveredWindowIndex(startIndex)
         Switcher.cycleSelection(.down, allowWrap: false)
-        let landed = TilesView.recycledViews[SwitcherSession.current?.selectedIndex ?? startIndex]
+        let landed = TileGrid.recycledViews[SwitcherSession.current?.selectedIndex ?? startIndex]
         let x = start.frame.midX
         let nextRow = rows[startRow + 1]
         let nearest = nextRow.min { abs($0.frame.midX - x) < abs($1.frame.midX - x) }
@@ -425,7 +425,7 @@ enum UiSnapshots {
     /// (`ScrollView.scrollWheel`). It starts mid-range, so either direction moves the content.
     private static func startShiftWheel() {
         shiftWheelStart = nil
-        let scrollView: ScrollView = TilesView.scrollView
+        let scrollView: ScrollView = TileGrid.scrollView
         let clip = scrollView.contentView
         let range = (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height
         guard range >= 2 else { return check("shift-wheel", .skipped("no overflow")) }
@@ -443,15 +443,15 @@ enum UiSnapshots {
 
     private static func checkShiftWheel() {
         guard let start = shiftWheelStart else { return }
-        let clip = TilesView.scrollView.contentView
+        let clip = TileGrid.scrollView.contentView
         check("shift-wheel", clip.bounds.origin.y != start.y ? .ok() : .failed("the content stayed at y=\(start.y)"))
         clip.scroll(to: start.restore)
-        TilesView.scrollView.reflectScrolledClipView(clip)
+        TileGrid.scrollView.reflectScrolledClipView(clip)
     }
 
     private static func glideOntoUnselectedTile() {
         let selected = SwitcherSession.current?.selectedIndex
-        let visible = TilesView.scrollView.documentVisibleRect
+        let visible = TileGrid.scrollView.documentVisibleRect
         hoverTarget = shownTiles.first { $0.index != selected && visible.contains(CGPoint(x: $0.view.frame.midX, y: $0.view.frame.midY)) }?.view
         guard let tile = hoverTarget else { return check("hover-highlight", .skipped("no unselected tile in view")) }
         glide(toCG: cgPoint(inTiles: CGPoint(x: tile.frame.midX, y: tile.frame.midY)))
@@ -459,7 +459,7 @@ enum UiSnapshots {
 
     private static func checkHover() -> NSView? {
         if let tile = hoverTarget {
-            let layer = TilesView.thumbnailUnderLayer.hoveredLayer
+            let layer = TileGrid.thumbnailUnderLayer.hoveredLayer
             let expected = tile.highlightFrame.offsetBy(dx: tile.frame.minX, dy: tile.frame.minY)
             check("hover-highlight", !layer.isHidden && layer.frame == expected ? .ok() : .failed("hover layer hidden: \(layer.isHidden), at \(layer.frame), tile at \(expected)"))
         }
@@ -471,8 +471,8 @@ enum UiSnapshots {
     /// app's panel don't reliably drive, so the check reads the button's tooltip text instead.
     private static func checkCloseButtonTooltip() {
         guard let tile = SwitcherSession.current.flatMap({ session in shownTiles.first { $0.index == session.selectedIndex } })?.view,
-              tile.window_?.offers(.close) == true else { return check("tooltip", .skipped("the selected tile has no close button")) }
-        let overlay = TilesView.thumbnailOverView
+              tile.representedWindow?.offers(.close) == true else { return check("tooltip", .skipped("the selected tile has no close button")) }
+        let overlay = TileGrid.thumbnailOverView
         let hovered = overlay.isShowingWindowControls ? overlay.previousTarget : nil
         overlay.showWindowControls(for: tile)
         let button = overlay.windowControlButtons[0]
@@ -486,7 +486,7 @@ enum UiSnapshots {
 
     /// A point of the tiles' document view, as `CGEvent` places the pointer.
     private static func cgPoint(inTiles point: CGPoint) -> CGPoint {
-        let inWindow = TilesView.scrollView.documentView!.convert(point, to: nil)
+        let inWindow = TileGrid.scrollView.documentView!.convert(point, to: nil)
         return cgPoint(TilesPanel.shared.convertPoint(toScreen: inWindow))
     }
 
@@ -536,10 +536,10 @@ enum UiSnapshots {
     /// With App Name titles a windowless app's tile has a title row, so its highlight covers the whole tile.
     private static func checkAppNameFullTile() {
         guard let index = Windows.list.indices.first(where: { Windows.list[$0].isWindowlessApp && Windows.list[$0].shouldShowTheUser }),
-              index < TilesView.recycledViews.count else { return check("app-name-full-tile", .skipped("no windowless app in the switcher")) }
+              index < TileGrid.recycledViews.count else { return check("app-name-full-tile", .skipped("no windowless app in the switcher")) }
         SwitcherSelection.updateSelectedAndHoveredWindowIndex(index)
-        let tile = TilesView.recycledViews[index]
-        let highlight = TilesView.thumbnailUnderLayer.focusedLayer
+        let tile = TileGrid.recycledViews[index]
+        let highlight = TileGrid.thumbnailUnderLayer.selectedLayer
         check("app-name-full-tile", !highlight.isHidden && highlight.frame == tile.frame ? .ok() : .failed("highlight \(highlight.frame), tile \(tile.frame)"))
     }
 
@@ -568,7 +568,7 @@ enum UiSnapshots {
         let window = pending.window
         // a capture that never lands would leave the later app windows panel pictures without this window's
         defer { if window.thumbnail == nil { window.thumbnail = pending.previous } }
-        guard let tile = TilesView.recycledViews.first(where: { $0.window_ === window }) else {
+        guard let tile = TileGrid.recycledViews.first(where: { $0.representedWindow === window }) else {
             return check("shadow-after-first-capture", .failed("the window's tile is gone"))
         }
         guard window.thumbnail != nil else { return check("shadow-after-first-capture", .failed("no capture landed within 1.6s")) }
@@ -719,9 +719,9 @@ enum UiSnapshots {
         steps.append(("", { checkPageGaps(); SettingsWindow.shared.navigateToSection("exceptions"); return nil }))
     }
 
-    /// Found by structure, the middle of the card's [list | divider | editor] row (`makeSidebarEditorContainer`).
+    /// Found by structure, the middle of the card's [list | divider | editor] row (`ExceptionsPage.makeListEditorCard`).
     private static func checkExceptionsDivider() {
-        let row = SettingsWindow.shared.contentView.map { findAll($0, SidebarListContainer.self) }?.lazy
+        let row = SettingsWindow.shared.contentView.map { findAll($0, ClippedCard.self) }?.lazy
             .compactMap { card in card.subviews.lazy.compactMap { $0 as? NSStackView }.first { $0.arrangedSubviews.count == 3 }.map { (card, $0) } }.first
         guard let card = row?.0, let divider = row?.1.arrangedSubviews[1] else {
             return check("divider-height", .failed("the Exceptions card with its list, divider and editor isn't on the page"))

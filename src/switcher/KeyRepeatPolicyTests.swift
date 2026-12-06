@@ -1,13 +1,13 @@
 import XCTest
 
-final class KeyRepeatTimerTests: XCTestCase {
+final class KeyRepeatPolicyTests: XCTestCase {
     private let initialDelay: TimeInterval = 0.4
     private let repeatRate: TimeInterval = 0.1
 
     private func shouldApply(now: TimeInterval, firedAt: TimeInterval? = nil, armedAt: TimeInterval,
                              panelShownAt: TimeInterval? = nil,
                              repeatRate: TimeInterval? = nil) -> Bool {
-        KeyRepeatTimerTestable.shouldApplyArtificialRepeat(
+        KeyRepeatPolicy.shouldApplyArtificialRepeat(
             now: now, firedAt: firedAt ?? now, armedAt: armedAt,
             panelShownAt: panelShownAt, initialDelay: initialDelay, repeatRate: repeatRate ?? self.repeatRate)
     }
@@ -75,18 +75,18 @@ final class KeyRepeatTimerTests: XCTestCase {
     /// Carbon's hotkey-released event went missing, so the shortcut still reads `.down`. The key read as physically
     /// up stops the repeat anyway.
     func testStopsWhenTheKeyIsUpThoughItsReleaseWasLost() {
-        XCTAssertTrue(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: false, holdModifierIsReleased: false))
+        XCTAssertTrue(KeyRepeatPolicy.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: false, holdModifierIsReleased: false))
     }
 
     /// Holding the key and the hold modifier keeps cycling.
     func testKeepsRepeatingWhileTheKeyIsHeld() {
-        XCTAssertFalse(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: true, holdModifierIsReleased: false))
+        XCTAssertFalse(KeyRepeatPolicy.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: true, holdModifierIsReleased: false))
     }
 
     /// A modifier-only shortcut has no key to read, so only its own state and the hold modifier count.
     func testAModifierOnlyShortcutIgnoresTheKeyRead() {
-        XCTAssertFalse(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: nil, holdModifierIsReleased: false))
-        XCTAssertTrue(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: true, keyIsPhysicallyDown: nil, holdModifierIsReleased: false))
-        XCTAssertTrue(KeyRepeatTimerTestable.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: nil, holdModifierIsReleased: true))
+        XCTAssertFalse(KeyRepeatPolicy.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: nil, holdModifierIsReleased: false))
+        XCTAssertTrue(KeyRepeatPolicy.shouldStop(shortcutIsUp: true, keyIsPhysicallyDown: nil, holdModifierIsReleased: false))
+        XCTAssertTrue(KeyRepeatPolicy.shouldStop(shortcutIsUp: false, keyIsPhysicallyDown: nil, holdModifierIsReleased: true))
     }
 }

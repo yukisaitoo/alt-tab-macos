@@ -78,7 +78,7 @@ class MissionControl {
             lock.lock()
             lookScheduled = false
             lock.unlock()
-            CGSCallScheduler.run { look() }
+            CgsCallScheduler.run { look() }
         }
     }
 

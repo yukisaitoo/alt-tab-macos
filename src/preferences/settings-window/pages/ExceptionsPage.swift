@@ -3,12 +3,13 @@ import UniformTypeIdentifiers
 
 /// The Exceptions page: a standard table of apps beside the editor for the selected one. The table keeps one row
 /// selected while there are rows; arrow keys and clicks move the selection natively.
-class ExceptionsTab {
-    private static let sidebarWidth = CGFloat(220)
+class ExceptionsPage {
+    private static let listWidth = CGFloat(220)
+    private static let listSeparatorWidth = CGFloat(1)
     private static let rowHeight = CGFloat(38)
     fileprivate static let iconSize = CGFloat(24)
     private static let minContainerHeight = CGFloat(470)
-    private static var editorWidth: CGFloat { SettingsWindow.contentWidth - sidebarWidth - sidebarSeparatorWidth }
+    private static var editorWidth: CGFloat { SettingsWindow.contentWidth - listWidth - listSeparatorWidth }
 
     private static var items: [ExceptionEntry] = []
     private static var selectedIndex = -1
@@ -21,12 +22,12 @@ class ExceptionsTab {
     private static var editorView: ExceptionEditorView!
     private static var addRemoveButtons: NSSegmentedControl?
 
-    static func initTab() -> NSView {
+    static func makePage() -> NSView {
         items = Preferences.exceptions
         selectedIndex = items.isEmpty ? -1 : 0
         editorView = ExceptionEditorView()
         let view = makeContainer()
-        refreshSidebarRows()
+        refreshListRows()
         refreshSelection()
         refreshRemoveEnabled()
         return view
@@ -44,33 +45,61 @@ class ExceptionsTab {
     }
 
     private static func makeContainer() -> NSView {
-        let container = makeSidebarEditorContainer(sidebar: makeSidebar(), editor: makeEditorPane(), minHeight: minContainerHeight)
+        let container = makeListEditorCard(list: makeList(), editor: makeEditorPane(), minHeight: minContainerHeight)
         return TableGroupSetView(originalViews: [container])
     }
 
-    private static func makeSidebar() -> NSView {
-        let sidebar = NSView()
-        sidebar.translatesAutoresizingMaskIntoConstraints = false
-        sidebar.widthAnchor.constraint(equalToConstant: sidebarWidth).isActive = true
-        let section = SidebarListContainer()
-        let scrollView = makeTable()
-        section.addSubview(scrollView)
-        let buttons = makeAddRemoveButtons()
-        sidebar.addSubviews([section, buttons])
+    /// The [list | 1pt separator | editor] row of the page, on one card. The list and the editor pin their own widths;
+    /// the three share a height.
+    private static func makeListEditorCard(list: NSView, editor: NSView, minHeight: CGFloat) -> ClippedCard {
+        let separator = NSBox()
+        separator.boxType = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        separator.widthAnchor.constraint(equalToConstant: listSeparatorWidth).isActive = true
+        let content = NSStackView(views: [list, separator, editor])
+        content.orientation = .horizontal
+        content.alignment = .top
+        content.spacing = 0
+        content.translatesAutoresizingMaskIntoConstraints = false
+        list.heightAnchor.constraint(equalTo: editor.heightAnchor).isActive = true
+        // a vertical separator box is otherwise only a few points tall under `.top` alignment
+        separator.heightAnchor.constraint(equalTo: list.heightAnchor).isActive = true
+        let container = ClippedCard()
+        container.widthAnchor.constraint(equalToConstant: SettingsWindow.contentWidth).isActive = true
+        container.heightAnchor.constraint(greaterThanOrEqualToConstant: minHeight).isActive = true
+        container.addSubview(content)
         NSLayoutConstraint.activate([
-            section.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: TableGroupView.padding),
-            section.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: TableGroupView.padding),
-            section.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -TableGroupView.padding),
-            section.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -TableGroupView.padding),
-            scrollView.topAnchor.constraint(equalTo: section.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: section.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: section.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: section.bottomAnchor),
-            buttons.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: TableGroupView.padding),
-            buttons.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -TableGroupView.padding),
-            buttons.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -TableGroupView.padding),
+            content.topAnchor.constraint(equalTo: container.topAnchor),
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
-        return sidebar
+        return container
+    }
+
+    private static func makeList() -> NSView {
+        let list = NSView()
+        list.translatesAutoresizingMaskIntoConstraints = false
+        list.widthAnchor.constraint(equalToConstant: listWidth).isActive = true
+        let card = ClippedCard()
+        let scrollView = makeTable()
+        card.addSubview(scrollView)
+        let buttons = makeAddRemoveButtons()
+        list.addSubviews([card, buttons])
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: list.topAnchor, constant: TableGroupView.padding),
+            card.leadingAnchor.constraint(equalTo: list.leadingAnchor, constant: TableGroupView.padding),
+            card.trailingAnchor.constraint(equalTo: list.trailingAnchor, constant: -TableGroupView.padding),
+            card.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -TableGroupView.padding),
+            scrollView.topAnchor.constraint(equalTo: card.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            buttons.leadingAnchor.constraint(equalTo: list.leadingAnchor, constant: TableGroupView.padding),
+            buttons.trailingAnchor.constraint(lessThanOrEqualTo: list.trailingAnchor, constant: -TableGroupView.padding),
+            buttons.bottomAnchor.constraint(equalTo: list.bottomAnchor, constant: -TableGroupView.padding),
+        ])
+        return list
     }
 
     private static func makeTable() -> NSScrollView {
@@ -103,7 +132,7 @@ class ExceptionsTab {
         NSLayoutConstraint.activate([
             editorView.topAnchor.constraint(equalTo: pane.topAnchor, constant: TableGroupView.padding),
             // No leading padding: the card sits right after the separator. Visual gap from the
-            // sidebar section comes from the sidebar's own trailing margin (TableGroupView.padding).
+            // list card comes from the list's own trailing margin (TableGroupView.padding).
             editorView.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
             editorView.trailingAnchor.constraint(equalTo: pane.trailingAnchor, constant: -TableGroupView.padding),
             editorView.bottomAnchor.constraint(lessThanOrEqualTo: pane.bottomAnchor, constant: -TableGroupView.padding),
@@ -214,7 +243,7 @@ class ExceptionsTab {
         }
         items.append(ExceptionEntry(bundleIdentifier: bundleId, hide: .always, ignore: .none))
         savePreferences()
-        refreshSidebarRows()
+        refreshListRows()
         selectIndex(items.count - 1)
     }
 
@@ -223,7 +252,7 @@ class ExceptionsTab {
         items.remove(at: selectedIndex)
         savePreferences()
         selectedIndex = items.isEmpty ? -1 : min(selectedIndex, items.count - 1)
-        refreshSidebarRows()
+        refreshListRows()
         refreshSelection()
         refreshRemoveEnabled()
     }
@@ -232,7 +261,7 @@ class ExceptionsTab {
         Preferences.setExceptions(items)
     }
 
-    private static func refreshSidebarRows() {
+    private static func refreshListRows() {
         tableView?.reloadData()
         syncTableSelection()
     }
@@ -348,7 +377,7 @@ private final class PageScrollingListView: NSScrollView {
 private final class ExceptionsTableController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private static let cellId = NSUserInterfaceItemIdentifier("ExceptionCell")
 
-    func numberOfRows(in tableView: NSTableView) -> Int { ExceptionsTab.rowCount }
+    func numberOfRows(in tableView: NSTableView) -> Int { ExceptionsPage.rowCount }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: Self.cellId, owner: nil) as? ExceptionCellView ?? {
@@ -356,13 +385,13 @@ private final class ExceptionsTableController: NSObject, NSTableViewDataSource, 
             cell.identifier = Self.cellId
             return cell
         }()
-        ExceptionsTab.configure(cell, row: row)
+        ExceptionsPage.configure(cell, row: row)
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard let tableView = notification.object as? NSTableView else { return }
-        ExceptionsTab.tableSelectionDidChange(tableView.selectedRow)
+        ExceptionsPage.tableSelectionDidChange(tableView.selectedRow)
     }
 }
 
@@ -386,7 +415,7 @@ private final class ExceptionCellView: NSTableCellView {
         }
         imageView = icon
         textField = title
-        let size = ExceptionsTab.iconSize
+        let size = ExceptionsPage.iconSize
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),

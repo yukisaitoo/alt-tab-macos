@@ -179,7 +179,7 @@ class ExceptionEditorView: NSView {
         dockPreviewDropdown.selectItem(at: entry.hideDockPreview ? 1 : 0)
     }
 
-    /// The app's name and icon from `ExceptionsTab`'s cache, or the bundle ID and the generic icon until it resolves
+    /// The app's name and icon from `ExceptionsPage`'s cache, or the bundle ID and the generic icon until it resolves
     /// them. A late answer for another entry is ignored.
     func showHeader(_ bundleId: String, _ info: AppDisplayInfo?) {
         guard bundleId == entry.bundleIdentifier else { return }

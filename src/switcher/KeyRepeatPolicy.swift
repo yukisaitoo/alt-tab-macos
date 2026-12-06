@@ -1,8 +1,8 @@
 import Foundation
 
 /// Pure decision for the artificial key-repeat, given `systemUptime` timestamps: should this tick advance the
-/// selection? See `KeyRepeatTimerSpecs.md`.
-enum KeyRepeatTimerTestable {
+/// selection? See `KeyRepeatPolicySpecs.md`.
+enum KeyRepeatPolicy {
     /// If `panelShownAt` is unknown, fall back to arm-relative timing after this extra budget so hold-to-cycle
     /// can't get permanently wedged.
     static let missedVisibleSignalBudget: TimeInterval = 1

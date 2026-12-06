@@ -1,9 +1,9 @@
-# WsEventRouting — Specs
+# WsNotification — Specs
 
 ## Summary
 
-`WsEventRouting` decodes a raw WindowServer notification id into a known `Notification`. It holds no state
-and does no IPC — `WindowServerEvents.route` turns each into a reducer input. Any id outside the
+`WsNotification(rawValue:)` decodes a raw WindowServer notification id into a known notification. It holds no
+state and does no IPC — `WindowServerEvents.route` turns each into a reducer input. Any id outside the
 confirmed map (the heartbeats 1502/1503, and 1322, whose meaning is unconfirmed) decodes to nil.
 
 ## Reverse-engineered id map (the evidence)

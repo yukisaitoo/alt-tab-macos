@@ -5,7 +5,7 @@ import Cocoa
 /// height and shows only the buttons and the icon. A windowless app's tile shows its enlarged icon instead, with
 /// no title row unless titles show app names.
 class TileView: FlippedView {
-    var window_: Window?
+    var representedWindow: Window?
     let thumbnail = LightImageLayer()
     private let thumbnailShadow = noAnimation { CALayer() }
     #if DEBUG
@@ -52,7 +52,7 @@ class TileView: FlippedView {
     }
 
     func updateRecycledCellWithNewContent(_ element: Window, _ index: Int, _ newHeight: CGFloat) {
-        window_ = element
+        representedWindow = element
         label.toolTip = nil
         updateValues(element, index)
         updateSizes(newHeight)
@@ -121,7 +121,7 @@ class TileView: FlippedView {
         addSubview(dockLabelIcon)
         TileView.disableImplicitLayerAnimations(on: dockLabelIcon)
         dockLabelIcon.shadow = TileView.makeShadow(Appearance.imagesShadowColor)
-        updateDockLabelIcon(window_?.dockLabel)
+        updateDockLabelIcon(representedWindow?.dockLabel)
     }
 
     private static let nullActions: [String: any CAAction] = [
@@ -153,9 +153,9 @@ class TileView: FlippedView {
         isWindowless ? thumbnail.frame.width : TileView.iconSize().width
     }
 
-    private var isWindowless: Bool { window_?.isWindowlessApp == true }
+    private var isWindowless: Bool { representedWindow?.isWindowlessApp == true }
 
-    /// The selected tile's buttons are in colour, the others gray (`TilesView.highlight`). A hovered tile gets the
+    /// The selected tile's buttons are in colour, the others gray (`TileGrid.highlight`). A hovered tile gets the
     /// live buttons on top, which are always in colour.
     private(set) var buttonsActive = false
 
@@ -209,10 +209,10 @@ class TileView: FlippedView {
         rebuildDockLabelIconIfIconSizeChanged()
         updateDockLabelIcon(element.dockLabel)
         setAccessibilityHelp(getAccessibilityHelp(element.application.localizedName, element.dockLabel))
-        // Reads window_ at click time: capturing `element` would pin a removed Window and its screenshot after the
-        // release paths (TilesView.fillTiles, Windows.removeWindows) clear window_.
+        // Reads representedWindow at click time: capturing `element` would pin a removed Window and its screenshot after the
+        // release paths (TileGrid.fillTiles, Windows.removeWindows) clear representedWindow.
         mouseUpCallback = { [weak self] in
-            guard let window = self?.window_ else { return }
+            guard let window = self?.representedWindow else { return }
             Switcher.focusSelectedWindow(window)
         }
         mouseMovedCallback = { () -> Void in SwitcherSelection.updateSelectedAndHoveredWindowIndex(index, true) }
@@ -244,7 +244,7 @@ class TileView: FlippedView {
         return edge + buttonsWidth + appIcon.frame.width + Appearance.appIconLabelSpacing
     }
 
-    private var buttonsWidth: CGFloat { window_.map { TileOverView.buttonsWidth($0) } ?? 0 }
+    private var buttonsWidth: CGFloat { representedWindow.map { TileOverView.buttonsWidth($0) } ?? 0 }
 
     /// Where a thumbnail goes: under the title row, across the tile.
     private var previewArea: CGRect {
@@ -253,7 +253,7 @@ class TileView: FlippedView {
         return CGRect(x: edge, y: top, width: frame.width - 2 * edge, height: frame.height - edge - top)
     }
 
-    private static var titleRowHeight: CGFloat { max(TileView.iconSize().height, TilesView.labelHeight) }
+    private static var titleRowHeight: CGFloat { max(TileView.iconSize().height, TileGrid.labelHeight) }
 
     /// The first window button's place: the start of the title row, centred on it.
     var buttonsOrigin: CGPoint {
@@ -266,7 +266,7 @@ class TileView: FlippedView {
     /// which has no buttons and usually no title, in the whole tile.
     private func updatePositions() {
         let edgeInsets = Appearance.edgeInsetsSize
-        let labelHeight = TilesView.labelHeight
+        let labelHeight = TileGrid.labelHeight
         let rowHeight = Self.titleRowHeight
         let iconX = edgeInsets + buttonsWidth
         assignIfDifferent(appIcon, \.frame.origin, NSPoint(x: iconX, y: edgeInsets + ((rowHeight - appIcon.frame.height) / 2).rounded()))
@@ -292,7 +292,7 @@ class TileView: FlippedView {
     /// A slot is empty when the window doesn't offer that button (`Window.offers`): a windowless app, or a
     /// dialog that can't be minimized.
     private func updateRestingButtons() {
-        let origins = window_.map { TileOverView.buttonOrigins($0, anchor: buttonsOrigin) } ?? []
+        let origins = representedWindow.map { TileOverView.buttonOrigins($0, anchor: buttonsOrigin) } ?? []
         let scale = NSScreen.preferred.backingScaleFactor
         let active = buttonsActive
         for (i, button) in restingButtons.enumerated() {

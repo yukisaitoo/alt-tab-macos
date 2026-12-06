@@ -20,8 +20,8 @@ class TilesPanel: NSPanel {
         self.init(contentRect: .zero, styleMask: .nonactivatingPanel, backing: .buffered, defer: false)
         delegate = self
         applyFloatingPanelChrome()
-        TilesView.initialize()
-        contentView = TilesView.contentView
+        TileGrid.initialize()
+        contentView = TileGrid.contentView
         // 2nd highest level possible; this allows the app to go on top of context menus
         level = .popUpMenu
         // for VoiceOver
@@ -42,15 +42,15 @@ class TilesPanel: NSPanel {
     func updateContents(_ preservedScrollOrigin: CGPoint?) {
         MainThreadStall.step()
         caTransaction {
-            TilesView.updateItemsAndLayout(preservedScrollOrigin)
+            TileGrid.updateItemsAndLayout(preservedScrollOrigin)
             guard SwitcherSession.isActive else { return }
-            setContentSize(TilesView.contentView.frame.size)
+            setContentSize(TileGrid.contentView.frame.size)
             guard SwitcherSession.isActive else { return }
             NSScreen.preferred.repositionPanel(self)
         }
         // prevent further AppKit work
-        TilesView.clearNeedsLayout()
-        if isVisible { TilesView.redisplayTitles(force: false) }
+        TileGrid.clearNeedsLayout()
+        if isVisible { TileGrid.redisplayTitles(force: false) }
     }
 
     override func orderOut(_ sender: Any?) {
@@ -102,7 +102,7 @@ class TilesPanel: NSPanel {
 
     private func beginOrderOut() {
         MainThreadStall.step()
-        TilesView.clearNeedsLayout()
+        TileGrid.clearNeedsLayout()
     }
 
     /// Orders the panel front and key while it is still at alpha 0 (`Switcher.showUiOrCycleSelection` hid it to mask
@@ -121,14 +121,14 @@ class TilesPanel: NSPanel {
     func reveal() {
         MainThreadStall.step()
         alphaValue = 1
-        TilesView.redisplayTitles(force: true)
+        TileGrid.redisplayTitles(force: true)
         // The artificial key-repeat measures its initial-delay grace from when the panel could be SEEN (see
-        // `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`). Set once per session, so a re-show can't restart
+        // `KeyRepeatPolicy.shouldApplyArtificialRepeat`). Set once per session, so a re-show can't restart
         // the grace under the user's fingers: `Switcher.revealPanel`, the only caller, runs once per session.
         SwitcherSession.current?.panelShownAt = ProcessInfo.processInfo.systemUptime
         ContextMenuEvents.toggle(true)
         CursorEvents.toggle(true)
-        DispatchQueue.main.async { TilesView.scrollView.flashScrollers() }
+        DispatchQueue.main.async { TileGrid.scrollView.flashScrollers() }
     }
 
     static func maxThumbnailsWidth(_ screen: NSScreen = NSScreen.preferred) -> CGFloat {

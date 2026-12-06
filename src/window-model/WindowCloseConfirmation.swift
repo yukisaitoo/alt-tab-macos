@@ -130,7 +130,7 @@ enum WindowCloseConfirmation {
 
     private static func queryAxElementEnd(wid: CGWindowID, token: UInt64) {
         guard let pending = pendingAxEnds[wid] else { return }
-        AXCallScheduler.shared.schedule(key: "wid-\(wid)-ax-end", pid: pending.pid) {
+        AxCallScheduler.shared.schedule(key: "wid-\(wid)-ax-end", pid: pending.pid) {
             let outcome = WindowElementAcquisition.outcome(for: wid, pid: pending.pid,
                 route: .currentSpaceViaApplicationWindows)
             let siblings = outcome == .absent ? pending.groupWids.filter { $0 != wid } : []
@@ -176,7 +176,7 @@ enum WindowCloseConfirmation {
     }
 
     private static func querySurfaceEnd(wid: CGWindowID, token: UInt64) {
-        CGSCallScheduler.run {
+        CgsCallScheduler.run {
             let present = WindowServerQuery.query([wid]).contains { $0.wid == wid }
             DispatchQueue.main.async { receiveSurfaceEnd(wid: wid, token: token, present: present) }
         }
@@ -242,7 +242,7 @@ enum WindowCloseConfirmation {
         let pid = window.application.pid
         // Same key for both entry points (the order-out and the no-answer review), so they collapse into one
         // read rather than two, and an app that rebuilds elements in a burst pays once.
-        AXCallScheduler.shared.schedule(key: "wid-\(wid)-liveness", pid: pid) {
+        AxCallScheduler.shared.schedule(key: "wid-\(wid)-liveness", pid: pid) {
             let result = axWindow.liveness(pid: pid)
             if result == .cannotComplete { throw AxError.appUnresponsive }
             guard result == .invalidUIElement else {

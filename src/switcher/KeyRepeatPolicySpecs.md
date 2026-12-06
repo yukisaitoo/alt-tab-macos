@@ -1,9 +1,9 @@
-# KeyRepeatTimer — Specs
+# KeyRepeatPolicy — Specs
 
 Holding the next-window key keeps cycling the selection. Carbon hotkeys fire once per press and ignore the OS's
 auto-repeat keyDowns (verified in the log: 14 auto-repeat keyDowns produced one `state:down`), so AltTab repeats
 the shortcut itself. `KeyRepeatTimer` arms a timer with the user's `InitialKeyRepeat` delay and `KeyRepeat`
-rate, and each tick asks `KeyRepeatTimerTestable` whether to stop and whether to advance.
+rate, and each tick asks `KeyRepeatPolicy` whether to stop and whether to advance.
 
 - **The user's own rates.** Both come from the global defaults, in ticks of 1/60s, with macOS's defaults (25 and
   6) when unset. They are cached, and the cache is cleared when either changes, so a change in System Settings
@@ -27,7 +27,7 @@ rate, and each tick asks `KeyRepeatTimerTestable` whether to stop and whether to
   transition the WindowServer can present the panel ~500ms after the timer was armed; counting from arm time
   fires the queued repeats the instant it appears.
   - The anchor is `panelShownAt` (set by `TilesPanel.reveal()` once per session). Why not the panel's WindowServer
-    order-in: `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`.
+    order-in: `KeyRepeatPolicy.shouldApplyArtificialRepeat`.
   - `panelShownAt` is slightly early (the WindowServer paints after the reveal's runloop turn ends), so on a genuinely
     slow show one advance can land early.
   - With no `panelShownAt`, repeats start at arm + initial delay + 1s (`missedVisibleSignalBudget`), so a missing

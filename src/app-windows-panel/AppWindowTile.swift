@@ -12,7 +12,7 @@ final class AppWindowTile: NSView {
                            TrafficLightButton(.fullscreen, NSLocalizedString("Enter or exit fullscreen", comment: ""))]
     private var trackingArea: NSTrackingArea?
     private var isMouseInside = false
-    private var window_: Window?
+    private var representedWindow: Window?
     var onFocus: (() -> Void)?
 
     init() {
@@ -45,7 +45,7 @@ final class AppWindowTile: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func update(_ window: Window, _ application: Application, width: CGFloat, thumbnailSize: CGSize) {
-        window_ = window
+        representedWindow = window
         title.stringValue = window.title.isEmpty ? (application.localizedName ?? "") : window.title
         // filled asynchronously and nobody is told, so it is re-read on every update
         if let icon = application.icon {
@@ -54,7 +54,7 @@ final class AppWindowTile: NSView {
             appIcon.releaseImage()
         }
         updateThumbnail(window, application, thumbnailSize)
-        buttons.forEach { $0.window_ = window }
+        buttons.forEach { $0.representedWindow = window }
         thumbnail.layer!.opacity = window.isMinimized || application.isHidden ? NativeLook.dimmedOpacity : 1
         thumbnailShadow.layer!.opacity = thumbnail.layer!.opacity
         layoutContent(window, width, thumbnailSize)
@@ -64,8 +64,8 @@ final class AppWindowTile: NSView {
     /// Also lets go of the window: a hidden tile would otherwise keep a closed `Window` alive, and its capture with it.
     func releaseImage() {
         thumbnail.releaseImage()
-        window_ = nil
-        buttons.forEach { $0.window_ = nil }
+        representedWindow = nil
+        buttons.forEach { $0.representedWindow = nil }
     }
 
     /// No mouse-exit arrives once the panel is ordered out, and tiles are reused.
@@ -159,7 +159,7 @@ final class AppWindowTile: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)), let window = window_ else { return }
+        guard bounds.contains(convert(event.locationInWindow, from: nil)), let window = representedWindow else { return }
         window.focus()
         onFocus?()
     }

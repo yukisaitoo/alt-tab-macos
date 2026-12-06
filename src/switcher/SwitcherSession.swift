@@ -16,7 +16,7 @@ final class SwitcherSession {
     var forceDoNothingOnRelease: Bool = false
 
     /// `systemUptime` at which `TilesPanel.reveal()` made the panel visible, nil before that; ticks before reveal use
-    /// the arm-relative fallback (`KeyRepeatTimerTestable.shouldApplyArtificialRepeat`).
+    /// the arm-relative fallback (`KeyRepeatPolicy.shouldApplyArtificialRepeat`).
     var panelShownAt: TimeInterval?
     /// The window whose capture the summon waits for before showing the panel, and since when
     /// (`Switcher.revealPanelAfterCapture`).

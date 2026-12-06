@@ -9,7 +9,7 @@ class TrafficLightButton: NSButton {
     var isMouseOver = false
     var isActive = true
     let type: TrafficLightButtonType
-    var window_: Window?
+    var representedWindow: Window?
     /// For the per-app window panel, which gets normal mouse events. The switcher drives `isMouseOver` from its
     /// event tap instead (`TileOverView`).
     var tracksHoverItself = false
@@ -37,9 +37,9 @@ class TrafficLightButton: NSButton {
 
     @objc func onClick() {
         switch type {
-            case .fullscreen: window_?.toggleFullscreen()
-            case .miniaturize: window_?.minDemin()
-            case .close: window_?.close()
+            case .fullscreen: representedWindow?.toggleFullscreen()
+            case .miniaturize: representedWindow?.minDemin()
+            case .close: representedWindow?.close()
         }
     }
 
@@ -64,7 +64,7 @@ class TrafficLightButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let hovered = isMouseOver || isHighlighted
-        Self.draw(type, bounds, hovered: hovered, pressed: isHighlighted, isFullscreen: window_?.isFullscreen ?? false,
+        Self.draw(type, bounds, hovered: hovered, pressed: isHighlighted, isFullscreen: representedWindow?.isFullscreen ?? false,
             active: isActive || hovered, dark: superview?.effectiveAppearance.isDarkMode ?? false)
     }
 

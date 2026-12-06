@@ -24,7 +24,7 @@ class PreferencesEvents {
             return
         }
         ShortcutRegistry.preferenceChanged(key)
-        ControlsTab.preferenceChanged(key)
+        ControlsPage.preferenceChanged(key)
         switch key {
         case "menubarIconShown": Menubar.menubarIconCallback()
         case "startAtLogin": LoginItem.applyCurrentPreference()

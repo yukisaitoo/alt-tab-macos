@@ -552,12 +552,12 @@ final class RealWorldScenariosTests: XCTestCase {
                       "a group whose members are all Space-less has no screen claim")
     }
 
-    // MARK: - Space-transition event routing (WsEventRouting)
+    // MARK: - Space-transition event routing (WsNotification)
 
     func testRemovedFromSpaceStormRouting() {
         // Pins the id map against the ids of the real burst. What each event then does to the group is not
         // asserted here.
-        let notifications = Self.removedFromSpaceStorm.map { WsEventRouting.notification($0.id) }
+        let notifications = Self.removedFromSpaceStorm.map { WsNotification(rawValue: $0.id) }
         XCTAssertEqual(notifications[0], .windowResized)
         XCTAssertEqual(notifications[3], .windowOrderedOut)
         XCTAssertEqual(notifications[6], .windowRemovedFromSpace)
@@ -567,7 +567,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // Moving a tabbed window to another Space = leave (1326) + join (1325). Pins only that both ids decode
         // to Space-membership changes; the payload and the reconcile it fires are not asserted here.
         for (id, _, _) in Self.tabbedWindowMovedBetweenSpaces {
-            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsEventRouting.notification(id)))
+            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsNotification(rawValue: id)))
         }
     }
 
@@ -576,7 +576,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // windows, 1327/1328 space create/destroy) are NOT ones we route — MC moves no app window between
         // Spaces. Guards against someone wiring MC's transient ids into window handling.
         for id: UInt32 in [818, 1327, 1328] {
-            XCTAssertNil(WsEventRouting.notification(id))
+            XCTAssertNil(WsNotification(rawValue: id))
         }
     }
 
@@ -1212,7 +1212,7 @@ final class RealWorldScenariosTests: XCTestCase {
         // The recorded fullscreen switch is an add for the untracked incoming tab and a remove for the outgoing
         // active: Space-membership events only, no focus event.
         for e in Self.fullscreenTabSwitchEvents {
-            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsEventRouting.notification(e.id)))
+            XCTAssertTrue([.windowAddedToSpace, .windowRemovedFromSpace].contains(WsNotification(rawValue: e.id)))
         }
     }
 

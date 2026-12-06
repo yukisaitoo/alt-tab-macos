@@ -34,7 +34,7 @@ class DockEvents {
         // Captured, not shared: a block still queued from before a Dock relaunch pairs its observer with its own Dock.
         let dock = AXUIElementCreateApplication(pid)
         for notification in MissionControlState.allCases {
-            AXCallScheduler.shared.schedule(key: "sub-dock-\(notification.rawValue)", context: "dock", pid: pid) {
+            AxCallScheduler.shared.schedule(key: "sub-dock-\(notification.rawValue)", context: "dock", pid: pid) {
                 if try dock.subscribeToNotification(observer, notification.rawValue, nil) {
                     Logger.debug { "Subscribed to Dock \(notification.rawValue)" }
                 }
@@ -50,7 +50,7 @@ class DockEvents {
         guard let dockPid, let axObserver else { return }
         listGeneration += 1
         let generation = listGeneration
-        AXCallScheduler.shared.schedule(key: "dock-hover-sub", context: "dock", pid: dockPid) {
+        AxCallScheduler.shared.schedule(key: "dock-hover-sub", context: "dock", pid: dockPid) {
             guard let found = try currentList(dockPid),
                   try found.subscribeToNotification(axObserver, kAXSelectedChildrenChangedNotification) else { return }
             DispatchQueue.main.async {
@@ -65,7 +65,7 @@ class DockEvents {
     static func checkHoverSubscription() {
         guard let dockPid else { return }
         let subscribed = list
-        AXCallScheduler.shared.schedule(key: "dock-hover-check", context: "dock", pid: dockPid) {
+        AxCallScheduler.shared.schedule(key: "dock-hover-check", context: "dock", pid: dockPid) {
             let current = try? currentList(dockPid)
             if let current, let subscribed, CFEqual(current, subscribed) { return }
             DispatchQueue.main.async { subscribeHover() }

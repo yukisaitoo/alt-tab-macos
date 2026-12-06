@@ -1,8 +1,8 @@
-# DockPreviewsRules — Specs
+# DockPreviewsPolicy — Specs
 
 Hovering an app's icon in the Dock shows the per-app window panel (`AppWindowsPanel`) beside it.
 `DockPreviews` (main thread) drives it; the Dock tells it about hovers through an accessibility notification
-on its icon list (`DockEvents`). `DockPreviewsRules` holds the timings, geometry and decisions as pure
+on its icon list (`DockEvents`). `DockPreviewsPolicy` holds the timings, geometry and decisions as pure
 functions, so they are testable without the Dock. The shell's behaviour is listed here too.
 
 ### Showing

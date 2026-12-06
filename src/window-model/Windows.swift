@@ -66,7 +66,7 @@ class Windows {
             Spaces.refresh()
         }
         // Filter prefs and `exceptions` don't change for the duration of one show, but each access goes
-        // through `CachedUserDefaults` (`macroPref` / `jsonArray`). Snapshot them once and pass into the
+        // through `CachedUserDefaults` (`choice` / `jsonArray`). Snapshot them once and pass into the
         // per-window helper.
         let filters = WindowFilters.snapshot()
         // Tab grouping (incl. fullscreen siblings) and active→inactive state mirroring are reconciled
@@ -130,7 +130,7 @@ class Windows {
     /// knowledge, stacking is a guess. The query BLOCKS, hence the off-main scheduler; an answer
     /// landing after the first summon is discarded by the `startupOrderIsAGuess` re-check.
     private static func seedOrderFromZOrder() {
-        CGSCallScheduler.windowsInSpaces(Spaces.visibleSpaces) { wids in   // `thenMain`: already on main
+        CgsCallScheduler.windowsInSpaces(Spaces.visibleSpaces) { wids in   // `thenMain`: already on main
             guard startupOrderIsAGuess else { return }
             TrackedWindowStateBridge.dispatch(.zOrderRead(widsTopFirst: wids))
         }
@@ -371,7 +371,7 @@ class Windows {
             // The new-window MRU promotion (consuming `windowsPendingFocusPromotion` /
             // `recentlyCreatedWindows`) is the reducer's `.discoveryLanded` branch.
         }
-        TilesView.growPoolToCoverWindows()
+        TileGrid.growPoolToCoverWindows()
     }
 
     /// Capture continuity facts without retaining the old `Window`. A WindowServer destroy can be a shell
@@ -438,11 +438,11 @@ class Windows {
         // IOSurface alive until the next switcher show — which may be much later, and
         // never if the user has already closed many windows in the background.
         // Match by Window identity (not cgWindowId) so windowless-app tiles aren't hit.
-        for view in TilesView.recycledViews {
-            if let win = view.window_, windows.contains(where: { $0 === win }) {
+        for view in TileGrid.recycledViews {
+            if let win = view.representedWindow, windows.contains(where: { $0 === win }) {
                 view.thumbnail.releaseImage()
                 view.appIcon.releaseImage()
-                view.window_ = nil
+                view.representedWindow = nil
             }
         }
         for w in windows {
@@ -487,7 +487,7 @@ class Windows {
         for w in windows {
             bumpAppWindowSetVersion(w.application.pid)
             if let wid = w.cgWindowId {
-                AXCallScheduler.shared.removeEntries(withPrefix: "wid-\(wid)-")
+                AxCallScheduler.shared.removeEntries(withPrefix: "wid-\(wid)-")
                 Applications.titleThrottler.removeEntry(withKey: "\(wid)-title")
                 Applications.forgetTabRead(wid)
                 Applications.forgetAcquisitionFailure(wid)

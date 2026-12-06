@@ -223,10 +223,10 @@ class SettingsWindow: NSWindow {
 
     private func sectionDefinitions() -> [SettingsSectionDefinition] {
         [
-            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbolName: "paintpalette.fill", color: .systemBlue, builder: AppearanceTab.initTab),
-            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbolName: "command", color: .systemGray, builder: ControlsTab.initTab),
-            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbolName: "gearshape.fill", color: .systemGray, builder: GeneralTab.initTab),
-            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbolName: "hand.raised.fill", color: .systemOrange, builder: ExceptionsTab.initTab),
+            SettingsSectionDefinition(id: "appearance", title: NSLocalizedString("Appearance", comment: ""), symbolName: "paintpalette.fill", color: .systemBlue, builder: AppearancePage.makePage),
+            SettingsSectionDefinition(id: "controls", title: NSLocalizedString("Controls", comment: ""), symbolName: "command", color: .systemGray, builder: ControlsPage.makePage),
+            SettingsSectionDefinition(id: "general", title: NSLocalizedString("General", comment: ""), symbolName: "gearshape.fill", color: .systemGray, builder: GeneralPage.makePage),
+            SettingsSectionDefinition(id: "exceptions", title: NSLocalizedString("Exceptions", comment: ""), symbolName: "hand.raised.fill", color: .systemOrange, builder: ExceptionsPage.makePage),
         ]
     }
 
@@ -304,8 +304,8 @@ extension SettingsWindow: NSWindowDelegate {
         // (Cmd-W then Cmd-,) can show this same window again before the block runs; it must then keep its state.
         DispatchQueue.main.async { [weak self] in
             guard let self, SettingsWindow.shared === self, !self.isVisible else { return }
-            ControlsTab.cleanup()
-            ExceptionsTab.cleanup()
+            ControlsPage.cleanup()
+            ExceptionsPage.cleanup()
             SettingsWindow.shared = nil
         }
     }

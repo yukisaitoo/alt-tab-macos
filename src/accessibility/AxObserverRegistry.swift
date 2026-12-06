@@ -16,7 +16,7 @@ import Cocoa
 /// focus order.
 ///
 /// Threading: `observers` and `health` belong to `BackgroundWork.axSemanticsThread` and are only touched
-/// there. Callbacks arrive on that thread and hand any IPC to `AXCallScheduler`, so a wedged app stalls its
+/// there. Callbacks arrive on that thread and hand any IPC to `AxCallScheduler`, so a wedged app stalls its
 /// own bounded call and not the runloop every other app's notifications arrive on.
 class AxObserverRegistry {
     static let shared = AxObserverRegistry()
@@ -240,7 +240,7 @@ class AxObserverRegistry {
         guard case let .subscriptionStarted(observerGeneration) = begun,
               let entry = observers[process.pid], entry.process == process else { return }
         let refcon = Self.packRefcon(pid: process.pid, observerGeneration: observerGeneration)
-        AXCallScheduler.shared.schedule(key: "axobs-\(process.pid)-\(capability.logName)",
+        AxCallScheduler.shared.schedule(key: "axobs-\(process.pid)-\(capability.logName)",
                                         context: "axSemantics", pid: process.pid) {
             let result = entry.element.addNotification(entry.observer, capability.notificationName, refcon)
             if result != .success && result != .notificationAlreadyRegistered {
@@ -308,7 +308,7 @@ class AxObserverRegistry {
     /// The old observer's subscription calls not yet started would message the app through a released
     /// observer, holding the pid's scheduler slots, for results the generation check then ignores.
     private func dropQueuedSubscriptions(_ pid: pid_t) {
-        AXCallScheduler.shared.removeEntries(withPrefix: "axobs-\(pid)-")
+        AxCallScheduler.shared.removeEntries(withPrefix: "axobs-\(pid)-")
     }
 
     // MARK: teardown
@@ -342,7 +342,7 @@ class AxObserverRegistry {
         shared.handle(pid, observerGeneration, capability, element)
     }
 
-    /// Runs on the observer thread. It makes no AX call itself: each edge's reads go to `AXCallScheduler`, so a
+    /// Runs on the observer thread. It makes no AX call itself: each edge's reads go to `AxCallScheduler`, so a
     /// wedged app cannot hold this runloop. What each edge reads is on `refreshTitle`, `windowCreated` and
     /// `resolveWid`.
     private func handle(_ pid: pid_t, _ observerGeneration: UInt64, _ capability: AxNotificationCapability,
@@ -364,7 +364,7 @@ class AxObserverRegistry {
     /// Both reads are `try?`, so this never throws and the scheduler's retry/backoff never engages. A retry
     /// would re-ask a question that has moved on (the title changed again, or the window is gone), and
     /// `TabReadPolicy`'s rolling cursor re-reads the title for anything this missed. The per-key hold in
-    /// `AXCallScheduler` plus the per-wid throttle on the apply side are what bound an app that renames its
+    /// `AxCallScheduler` plus the per-wid throttle on the apply side are what bound an app that renames its
     /// window continuously.
     ///
     /// **The role decides whether the title counts.** A delivery names any element of the app, and only a
@@ -379,7 +379,7 @@ class AxObserverRegistry {
     private func refreshTitle(_ process: ProcessGeneration, _ element: AXUIElement) {
         guard !Self.isKnownNonWindow(element, pid: process.pid) else { return }
         let trackedWid = Self.trackedWid(of: element, pid: process.pid)
-        AXCallScheduler.shared.schedule(key: Self.perElementKey("axobs-title", process.pid, element),
+        AxCallScheduler.shared.schedule(key: Self.perElementKey("axobs-title", process.pid, element),
                                         context: "axSemantics", pid: process.pid) {
             if let wid = trackedWid {
                 guard let axTitle = try? element.attributes([kAXTitleAttribute], pid: process.pid).title else { return }
@@ -426,7 +426,7 @@ class AxObserverRegistry {
     /// background tab selected for the first time) and hands over the live element plus the window's tab
     /// group, both read in one scheduled block. For an already-tracked wid it only refreshes those facts.
     private func windowCreated(_ process: ProcessGeneration, _ element: AXUIElement) {
-        AXCallScheduler.shared.schedule(key: Self.perElementKey("axobs-created", process.pid, element),
+        AxCallScheduler.shared.schedule(key: Self.perElementKey("axobs-created", process.pid, element),
                                         context: "axSemantics", pid: process.pid) {
             let wid = try element.cgWindowId(pid: process.pid)
             guard wid != 0 else { return }
@@ -438,7 +438,7 @@ class AxObserverRegistry {
             // (`resolveWid`). The walk costs a bounded child-count + child-page pair, then one round trip per
             // child, which IS the expense `TabReadPolicy` rations — but what it rations is the per-show pass
             // doing this for every tracked window on every summon, hundreds of trips per press. Here it is one
-            // window, on a real user action, and `AXCallScheduler`'s per-key dedup collapses a burst. A "this
+            // window, on a real user action, and `AxCallScheduler`'s per-key dedup collapses a burst. A "this
             // app has shown tabs before" gate would never open for an app that had no tabs when AltTab
             // started, so the tabs it opens later would never be read here.
             let group = element.tabGroupObservation(pid: process.pid)
@@ -474,10 +474,10 @@ class AxObserverRegistry {
     /// another window's id. `_AXUIElementGetWindow` is the cheapest AX call there is and a semantic edge is
     /// rare — a focus change, not a stream — so it is read each time, on the bounded pool.
     private func resolveWid(_ process: ProcessGeneration, _ element: AXUIElement, capability: AxNotificationCapability) {
-        // **Keyed per capability, not per pid.** `AXCallScheduler` keeps one pending block per key, and
+        // **Keyed per capability, not per pid.** `AxCallScheduler` keeps one pending block per key, and
         // focused-window and main-window changes arrive together on almost every switch, so a shared key
         // would let the focus read swallow the main-window one and the tab-group read only it performs.
-        AXCallScheduler.shared.schedule(key: "axobs-wid-\(process.pid)-\(capability.logName)",
+        AxCallScheduler.shared.schedule(key: "axobs-wid-\(process.pid)-\(capability.logName)",
                                         context: "axSemantics", pid: process.pid) {
             let wid = try element.cgWindowId(pid: process.pid)
             Self.offerElement(process, wid, element, source: capability.logName)
@@ -528,7 +528,7 @@ class AxObserverRegistry {
         return Double(deadline.rawValue - now) / 1_000_000_000
     }
 
-    /// **A scheduler key for a notification whose payload is ONE WINDOW.** `AXCallScheduler` holds a single
+    /// **A scheduler key for a notification whose payload is ONE WINDOW.** `AxCallScheduler` holds a single
     /// pending block per key and overwrites it, so a pid-wide key does not coalesce a burst from one app — it
     /// runs the first delivery and the last and DROPS everything between, each of which named a different
     /// window. Five Finder tabs created in the same millisecond is the ordinary shape of a Cmd+T burst, and it

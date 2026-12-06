@@ -1,8 +1,8 @@
 import Foundation
 
 /// Dock hover previews' timings, geometry and decisions over plain values, so they are testable without the
-/// Dock (see `DockPreviewsRulesSpecs.md`). `DockPreviews` feeds them live values.
-enum DockPreviewsRules {
+/// Dock (see `DockPreviewsPolicySpecs.md`). `DockPreviews` feeds them live values.
+enum DockPreviewsPolicy {
     static let hoverDelay = 0.2
     static let checkInterval = 0.2
     static let leaveGrace = 0.25

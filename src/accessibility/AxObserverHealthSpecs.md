@@ -45,7 +45,7 @@ a deadline. Only subscribed notifications count as capabilities.
 - A failed `AXObserverCreate` puts the observer itself in a cooldown on the sparse schedule; a success resets
   that schedule.
 
-These tiers are the observer's own. The retry and quarantine rules `AXCallScheduler` applies to AX calls in
+These tiers are the observer's own. The retry and quarantine rules `AxCallScheduler` applies to AX calls in
 general are in `SchedulingPolicySpecs.md` (RetryPolicy).
 
 A notification's cooldown is released by `recover`, and the observer's by `beginObserverCreation`, each only

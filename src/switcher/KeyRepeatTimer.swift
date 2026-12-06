@@ -8,7 +8,7 @@ class KeyRepeatTimer {
     static var currentTimerShortcutName: String?
     /// The current timer's arm time (`systemUptime`) and the rates it was armed with, read by `handleEvent`. `armedAt`
     /// is only the fallback anchor for the initial delay when the session has no `panelShownAt`; see
-    /// `KeyRepeatTimerTestable.shouldApplyArtificialRepeat`.
+    /// `KeyRepeatPolicy.shouldApplyArtificialRepeat`.
     static var armedAt: TimeInterval = 0
     static var currentInitialDelay: TimeInterval = 0
     static var currentRepeatRate: TimeInterval = 0
@@ -67,7 +67,7 @@ class KeyRepeatTimer {
     private static func handleEvent(_ binding: ShortcutBinding, _ block: @escaping () -> Void) {
         let firedAt = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async {
-            if KeyRepeatTimerTestable.shouldStop(shortcutIsUp: binding.state == .up,
+            if KeyRepeatPolicy.shouldStop(shortcutIsUp: binding.state == .up,
                 keyIsPhysicallyDown: keyIsPhysicallyDown(binding),
                 holdModifierIsReleased: binding.scope == .global && holdModifierIsReleased()) {
                 stopTimerForRepeatingKey(binding.id)
@@ -75,7 +75,7 @@ class KeyRepeatTimer {
             }
             let now = ProcessInfo.processInfo.systemUptime
             let panelShownAt = SwitcherSession.current?.panelShownAt
-            if KeyRepeatTimerTestable.shouldApplyArtificialRepeat(now: now, firedAt: firedAt,
+            if KeyRepeatPolicy.shouldApplyArtificialRepeat(now: now, firedAt: firedAt,
                 armedAt: armedAt, panelShownAt: panelShownAt, initialDelay: currentInitialDelay,
                 repeatRate: currentRepeatRate) {
                 block()

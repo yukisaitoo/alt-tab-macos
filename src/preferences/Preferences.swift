@@ -51,22 +51,22 @@ class Preferences {
     static var menubarIconShown: Bool { CachedUserDefaults.bool("menubarIconShown") }
 
     // macro preferences
-    static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.macroPref("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
-    static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.macroPref("appearanceSize", AppearanceSizePreference.allCases) }
-    static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.macroPref("showOnScreen", ShowOnScreenPreference.allCases) }
-    static var showTitles: ShowTitlesPreference { CachedUserDefaults.macroPref("showTitles", ShowTitlesPreference.allCases) }
-    static var appsToShow: AppsToShowPreference { CachedUserDefaults.macroPref("appsToShow", AppsToShowPreference.allCases) }
-    static var spacesToShow: SpacesToShowPreference { CachedUserDefaults.macroPref("spacesToShow", SpacesToShowPreference.allCases) }
-    static var screensToShow: ScreensToShowPreference { CachedUserDefaults.macroPref("screensToShow", ScreensToShowPreference.allCases) }
-    static var showMinimizedWindows: ShowHowPreference { CachedUserDefaults.macroPref("showMinimizedWindows", ShowHowPreference.allCases) }
-    static var showHiddenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showHiddenWindows", ShowHowPreference.allCases) }
+    static var appWindowsPanelSpaces: AppWindowsPanelSpaces { CachedUserDefaults.choice("appWindowsPanelSpaces", AppWindowsPanelSpaces.allCases) }
+    static var appearanceSize: AppearanceSizePreference { CachedUserDefaults.choice("appearanceSize", AppearanceSizePreference.allCases) }
+    static var showOnScreen: ShowOnScreenPreference { CachedUserDefaults.choice("showOnScreen", ShowOnScreenPreference.allCases) }
+    static var showTitles: ShowTitlesPreference { CachedUserDefaults.choice("showTitles", ShowTitlesPreference.allCases) }
+    static var appsToShow: AppsToShowPreference { CachedUserDefaults.choice("appsToShow", AppsToShowPreference.allCases) }
+    static var spacesToShow: SpacesToShowPreference { CachedUserDefaults.choice("spacesToShow", SpacesToShowPreference.allCases) }
+    static var screensToShow: ScreensToShowPreference { CachedUserDefaults.choice("screensToShow", ScreensToShowPreference.allCases) }
+    static var showMinimizedWindows: ShowHowPreference { CachedUserDefaults.choice("showMinimizedWindows", ShowHowPreference.allCases) }
+    static var showHiddenWindows: ShowHowPreference { CachedUserDefaults.choice("showHiddenWindows", ShowHowPreference.allCases) }
     /// Fullscreen windows can't go at the end. The switcher and Settings parse the stored value against this same
     /// list because they share one cache entry, so neither can cache a choice the other doesn't offer.
     static let showFullscreenWindowsChoices = ShowHowPreference.allCases.filter { $0 != .showAtTheEnd }
-    static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.macroPref("showFullscreenWindows", showFullscreenWindowsChoices) }
-    static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.macroPref("showWindowlessApps", ShowHowPreference.allCases) }
-    static var switcherOrder: WindowOrderPreference { CachedUserDefaults.macroPref("switcherOrder", WindowOrderPreference.allCases) }
-    static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.macroPref("shortcutStyle", ShortcutStylePreference.allCases) }
+    static var showFullscreenWindows: ShowHowPreference { CachedUserDefaults.choice("showFullscreenWindows", showFullscreenWindowsChoices) }
+    static var showWindowlessApps: ShowHowPreference { CachedUserDefaults.choice("showWindowlessApps", ShowHowPreference.allCases) }
+    static var switcherOrder: WindowOrderPreference { CachedUserDefaults.choice("switcherOrder", WindowOrderPreference.allCases) }
+    static var shortcutStyle: ShortcutStylePreference { CachedUserDefaults.choice("shortcutStyle", ShortcutStylePreference.allCases) }
 
     static func initialize() {
         migrateWindowOrder()
@@ -246,14 +246,14 @@ class CachedUserDefaults {
         return getThenConvertOrReset(key, { s in Bool(s) })
     }
 
-    static func macroPref<A>(_ key: String, _ macroPreferences: [A]) -> A {
-        return getThenConvertOrReset(key, { s in Int(s).flatMap { macroPreferences[safe: $0] } })
+    static func choice<A>(_ key: String, _ choices: [A]) -> A {
+        return getThenConvertOrReset(key, { s in Int(s).flatMap { choices[safe: $0] } })
     }
 
-    /// some UI elements (e.g. dropdown, radios) need an int. We find the right int from the MacroPreference index
-    static func intFromMacroPref(_ key: String, _ macroPreferences: [MacroPreference]) -> Int {
-        let macroPref = macroPref(key, macroPreferences)
-        return macroPreferences.firstIndex { $0.localizedString == macroPref.localizedString } ?? 0
+    /// some UI elements (e.g. dropdown, radios) need an int. We find the right int from the ChoicePreference index
+    static func choiceIndex(_ key: String, _ choices: [ChoicePreference]) -> Int {
+        let choice = choice(key, choices)
+        return choices.firstIndex { $0.localizedString == choice.localizedString } ?? 0
     }
 
     /// An element this build can't read (a case a newer build added, a hand edit) is skipped in memory only; the

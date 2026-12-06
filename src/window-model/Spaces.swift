@@ -36,7 +36,7 @@ class Spaces {
             // one query per Space, inverted, so N per-window CGSCopySpacesForWindows calls become M per-Space calls
             let allSpaceIds = raw.flatMap { ($0["Spaces"] as! [NSDictionary]).map { $0["id64"] as! CGSSpaceID } }
             for spaceId in allSpaceIds {
-                for wid in CGSCallScheduler.windowsInSpaces([spaceId]) {
+                for wid in CgsCallScheduler.windowsInSpaces([spaceId]) {
                     map[wid, default: []].append(spaceId)
                 }
             }

@@ -1,7 +1,7 @@
 import Cocoa
 
-/// Shows `AppWindowsPanel` beside the Dock icon under the pointer. Behaviour: `DockPreviewsRulesSpecs.md`; the
-/// decisions are `DockPreviewsRules`, the Dock's notification and icon list are `DockEvents`. Main thread.
+/// Shows `AppWindowsPanel` beside the Dock icon under the pointer. Behaviour: `DockPreviewsPolicySpecs.md`; the
+/// decisions are `DockPreviewsPolicy`, the Dock's notification and icon list are `DockEvents`. Main thread.
 enum DockPreviews {
     /// What a Dock read found: a running app's item under the pointer.
     private struct DockItem {
@@ -15,9 +15,9 @@ enum DockPreviews {
     /// Uptime of the latest hover notification, until its read comes back.
     private static var hoverStart: TimeInterval?
     private static var hoverGeneration = 0
-    private static var shown: DockPreviewsRules.Hover?
+    private static var shown: DockPreviewsPolicy.Hover?
     private static var shownEdge = DockEdge.bottom
-    private static var dismissed: DockPreviewsRules.Hover?
+    private static var dismissed: DockPreviewsPolicy.Hover?
     private static var checkTimer: Timer?
     private static var leaveWork: DispatchWorkItem?
     #if DEBUG
@@ -80,7 +80,7 @@ enum DockPreviews {
         showWork?.cancel()
         let work = DispatchWorkItem { readHoveredItem() }
         showWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + DockPreviewsRules.hoverDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + DockPreviewsPolicy.hoverDelay, execute: work)
     }
 
     private static func readHoveredItem() {
@@ -89,7 +89,7 @@ enum DockPreviews {
             return
         }
         let generation = hoverGeneration
-        AXCallScheduler.shared.schedule(key: "dock-hover", context: "dock", pid: dockPid) {
+        AxCallScheduler.shared.schedule(key: "dock-hover", context: "dock", pid: dockPid) {
             let item = try readItem(list)
             DispatchQueue.main.async { hoverRead(item, generation) }
         }
@@ -115,10 +115,10 @@ enum DockPreviews {
         guard Preferences.dockPreviews, let item, let application = application(for: item),
               !ExceptionMatcher.hidesDockPreview(bundleIdentifier: application.bundleIdentifier ?? item.bundleId, exceptions: Preferences.exceptions) else { return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let hover = DockPreviewsRules.Hover(pid: application.pid,
-            icon: DockPreviewsRules.cocoaRect(axFrame: item.axFrame, primaryScreenHeight: primaryHeight))
-        let outcome = DockPreviewsRules.outcome(hoveredPid: hover.pid,
-            pointerOnItem: DockPreviewsRules.isPointer(NSEvent.mouseLocation, onItem: hover.icon),
+        let hover = DockPreviewsPolicy.Hover(pid: application.pid,
+            icon: DockPreviewsPolicy.cocoaRect(axFrame: item.axFrame, primaryScreenHeight: primaryHeight))
+        let outcome = DockPreviewsPolicy.outcome(hoveredPid: hover.pid,
+            pointerOnItem: DockPreviewsPolicy.isPointer(NSEvent.mouseLocation, onItem: hover.icon),
             mouseDownAge: mouseDownAge(), waited: waited, buttonHeld: NSEvent.pressedMouseButtons != 0,
             dismissedPid: dismissed?.pid, shownPid: AppWindowsPanel.visiblePid)
         switch outcome {
@@ -127,17 +127,17 @@ enum DockPreviews {
                 dismissed = hover
                 startChecking()
             case .show:
-                let listFrame = DockPreviewsRules.cocoaRect(axFrame: item.listAxFrame, primaryScreenHeight: primaryHeight)
+                let listFrame = DockPreviewsPolicy.cocoaRect(axFrame: item.listAxFrame, primaryScreenHeight: primaryHeight)
                 show(application, hover, listFrame)
         }
     }
 
-    private static func show(_ application: Application, _ hover: DockPreviewsRules.Hover, _ listFrame: CGRect) {
+    private static func show(_ application: Application, _ hover: DockPreviewsPolicy.Hover, _ listFrame: CGRect) {
         guard let screen = NSScreen.withMouse() ?? NSScreen.main else { return }
-        let edge = DockPreviewsRules.dockEdge(listFrame: listFrame, screen: screen.frame)
+        let edge = DockPreviewsPolicy.dockEdge(listFrame: listFrame, screen: screen.frame)
         // a windowless app hides the panel through `panelDidHide`, which must not dismiss the app shown before it
         if shown?.pid != hover.pid { shown = nil }
-        AppWindowsPanel.show(application, anchor: .dockItem(item: hover.icon, edge: edge, gap: DockPreviewsRules.gap, screen: screen.visibleFrame))
+        AppWindowsPanel.show(application, anchor: .dockItem(item: hover.icon, edge: edge, gap: DockPreviewsPolicy.gap, screen: screen.visibleFrame))
         // `show` refuses while the switcher is open, and lists nothing for an app with no window
         guard AppWindowsPanel.visiblePid == hover.pid else { return }
         shown = hover
@@ -171,18 +171,18 @@ enum DockPreviews {
     }
 
     private static var isHoverPending: Bool {
-        hoverStart.map { ProcessInfo.processInfo.systemUptime - $0 < DockPreviewsRules.hoverPendingTimeout } ?? false
+        hoverStart.map { ProcessInfo.processInfo.systemUptime - $0 < DockPreviewsPolicy.hoverPendingTimeout } ?? false
     }
 
     private static func pointerKeepsPanel() -> Bool {
         guard let shown, let panel = AppWindowsPanel.shared else { return false }
-        return DockPreviewsRules.keepsOpen(pointer: NSEvent.mouseLocation, icon: shown.icon, panel: panel.frame,
+        return DockPreviewsPolicy.keepsOpen(pointer: NSEvent.mouseLocation, icon: shown.icon, panel: panel.frame,
             edge: shownEdge, hoverPending: isHoverPending)
     }
 
     private static func startChecking() {
         guard checkTimer == nil else { return }
-        checkTimer = Timer.scheduledTimer(withTimeInterval: DockPreviewsRules.checkInterval, repeats: true) { _ in check() }
+        checkTimer = Timer.scheduledTimer(withTimeInterval: DockPreviewsPolicy.checkInterval, repeats: true) { _ in check() }
     }
 
     private static func stopChecking() {
@@ -197,7 +197,7 @@ enum DockPreviews {
     }
 
     private static func check() {
-        if let dismissed, !DockPreviewsRules.isPointer(NSEvent.mouseLocation, onItem: dismissed.icon) { self.dismissed = nil }
+        if let dismissed, !DockPreviewsPolicy.isPointer(NSEvent.mouseLocation, onItem: dismissed.icon) { self.dismissed = nil }
         guard let shown, AppWindowsPanel.visiblePid == shown.pid else {
             if dismissed == nil { stopChecking() }
             return
@@ -210,7 +210,7 @@ enum DockPreviews {
                 if !pointerKeepsPanel() { AppWindowsPanel.hide() }
             }
             leaveWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + DockPreviewsRules.leaveGrace, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + DockPreviewsPolicy.leaveGrace, execute: work)
         }
     }
 }

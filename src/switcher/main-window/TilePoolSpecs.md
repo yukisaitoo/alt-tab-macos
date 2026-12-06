@@ -8,4 +8,4 @@ placeholder appearance.
 - **The first pool covers every window already known**, with at least `minimumSize` (20) tiles, so the first
   windows opened after launch need no allocation.
 - **Then the pool grows to the window count and never shrinks.** Tiles past the list hold no image or window
-  (`TilesView.fillTiles` releases them), so a pool left over from a busy moment is cheap.
+  (`TileGrid.fillTiles` releases them), so a pool left over from a busy moment is cheap.

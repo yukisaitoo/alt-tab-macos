@@ -15,7 +15,7 @@ enum Appearance {
     static var windowMaxWidthInRow = CGFloat(1000)
 
     // size: constants
-    static let maxHeightOnScreen = AppearanceTestable.maxHeightOnScreen
+    static let maxHeightOnScreen = TilesPanelLayout.maxHeightOnScreen
     static let interCellPadding = CGFloat(1)
     static let intraCellPadding = CGFloat(5)
     static let appIconLabelSpacing = CGFloat(6)
@@ -31,7 +31,7 @@ enum Appearance {
     }
 
     private static func updateSize() {
-        maxWidthOnScreen = AppearanceTestable.comfortableWidth(NSScreen.preferred.physicalSize().map { $0.width })
+        maxWidthOnScreen = TilesPanelLayout.comfortableWidth(NSScreen.preferred.physicalSize().map { $0.width })
         updateMetrics()
         updateFont()
     }
@@ -66,9 +66,9 @@ enum Appearance {
                 iconSize = 22
                 fontHeight = 16
         }
-        let tilesPanelRatio = AppearanceTestable.panelAspectRatio(screenWidth: NSScreen.preferred.frame.width,
+        let tilesPanelRatio = TilesPanelLayout.panelAspectRatio(screenWidth: NSScreen.preferred.frame.width,
             screenHeight: NSScreen.preferred.frame.height, widthOnScreen: maxWidthOnScreen)
-        (windowMinWidthInRow, windowMaxWidthInRow) = AppearanceTestable.goodValuesForThumbnailsWidthMinMax(tilesPanelRatio, rowsCount)
+        (windowMinWidthInRow, windowMaxWidthInRow) = TilesPanelLayout.goodValuesForThumbnailsWidthMinMax(tilesPanelRatio, rowsCount)
     }
 
     private static func updateFont() {

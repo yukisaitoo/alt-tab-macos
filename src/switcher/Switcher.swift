@@ -86,7 +86,7 @@ enum Switcher {
         let selected = SwitcherSelection.selectedWindow()
         let captureOrder = selected.map { s in [s] + Windows.list.filter { $0 !== s } } ?? Windows.list
         let capturedIds = WindowThumbnails.refreshAsync(captureOrder, .refreshOnlyThumbnailsAfterShowUi,
-            prioritizedIds: TilesView.windowIdsInViewport())
+            prioritizedIds: TileGrid.windowIdsInViewport())
         guard let wid = selected?.cgWindowId, capturedIds.contains(wid) else {
             revealPanel("nothing to wait for")
             return
@@ -138,7 +138,7 @@ enum Switcher {
     static func cycleSelection(_ direction: Direction, allowWrap: Bool = true) {
         CursorEvents.resetDeadzone()
         if direction == .up || direction == .down {
-            TilesView.navigateUpOrDown(direction, allowWrap: allowWrap)
+            TileGrid.navigateUpOrDown(direction, allowWrap: allowWrap)
         } else {
             SwitcherSelection.cycleSelectedWindowIndex(direction.step(), allowWrap: allowWrap)
         }
@@ -159,7 +159,7 @@ enum Switcher {
     static func refreshUi(_ preserveScrollPosition: Bool = false) {
         MainThreadStall.step()
         guard SwitcherSession.isActive else { return }
-        let preservedScrollOrigin = preserveScrollPosition ? TilesView.currentScrollOrigin() : nil
+        let preservedScrollOrigin = preserveScrollPosition ? TileGrid.currentScrollOrigin() : nil
         SwitcherSelection.updateSelectedWindow()
         SwitcherSelection.logTileDump("refreshUi")
         guard SwitcherSession.isActive else { return }

@@ -99,7 +99,7 @@ class TileOverView: FlippedView {
         SwitcherSession.current?.hoveredTarget = nil
         if let oldIndex = SwitcherSession.current?.hoveredIndex {
             SwitcherSession.current?.hoveredIndex = nil
-            TilesView.highlight(oldIndex)
+            TileGrid.highlight(oldIndex)
         }
         hideWindowControls()
     }
@@ -107,11 +107,11 @@ class TileOverView: FlippedView {
     // MARK: - Window controls
 
     func showWindowControls(for view: TileView) {
-        guard let window = view.window_ else { hideWindowControls(); return }
+        guard let window = view.representedWindow else { hideWindowControls(); return }
         isShowingWindowControls = true
         let origins = Self.buttonOrigins(window, anchor: CGPoint(x: view.buttonsOrigin.x + view.frame.minX, y: view.buttonsOrigin.y + view.frame.minY))
         for (button, origin) in zip(windowControlButtons, origins) {
-            button.window_ = window
+            button.representedWindow = window
             if button.isHidden != (origin == nil) {
                 button.isHidden = origin == nil
                 button.needsDisplay = true

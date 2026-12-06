@@ -1,4 +1,4 @@
-enum ShortcutStylePreference: CaseIterable, SfSymbolMacroPreference {
+enum ShortcutStylePreference: CaseIterable, SymbolChoicePreference {
     case focusOnRelease
     case doNothingOnRelease
 
@@ -17,7 +17,7 @@ enum ShortcutStylePreference: CaseIterable, SfSymbolMacroPreference {
     }
 }
 
-enum ShowHowPreference: CaseIterable, MacroPreference {
+enum ShowHowPreference: CaseIterable, ChoicePreference {
     case show
     case hide
     case showAtTheEnd
@@ -32,7 +32,7 @@ enum ShowHowPreference: CaseIterable, MacroPreference {
 }
 
 /// Stored under `switcherOrder`; `Preferences.migrateWindowOrder` reads the old `windowOrder` key.
-enum WindowOrderPreference: CaseIterable, MacroPreference {
+enum WindowOrderPreference: CaseIterable, ChoicePreference {
     case space
     case alphabetical
 
@@ -44,7 +44,7 @@ enum WindowOrderPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum AppsToShowPreference: CaseIterable, MacroPreference {
+enum AppsToShowPreference: CaseIterable, ChoicePreference {
     case all
     case active
     case nonActive
@@ -58,7 +58,7 @@ enum AppsToShowPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum SpacesToShowPreference: CaseIterable, MacroPreference {
+enum SpacesToShowPreference: CaseIterable, ChoicePreference {
     case all
     case visible
     case nonVisible
@@ -72,7 +72,7 @@ enum SpacesToShowPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum AppWindowsPanelSpaces: CaseIterable, MacroPreference {
+enum AppWindowsPanelSpaces: CaseIterable, ChoicePreference {
     case allSpaces
     case currentSpace
 
@@ -84,7 +84,7 @@ enum AppWindowsPanelSpaces: CaseIterable, MacroPreference {
     }
 }
 
-enum ScreensToShowPreference: CaseIterable, MacroPreference {
+enum ScreensToShowPreference: CaseIterable, ChoicePreference {
     case all
     case showingAltTab
 
@@ -96,7 +96,7 @@ enum ScreensToShowPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum ShowOnScreenPreference: CaseIterable, MacroPreference {
+enum ShowOnScreenPreference: CaseIterable, ChoicePreference {
     case active
     case includingMouse
     case includingMenubar
@@ -110,7 +110,7 @@ enum ShowOnScreenPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum ShowTitlesPreference: CaseIterable, MacroPreference {
+enum ShowTitlesPreference: CaseIterable, ChoicePreference {
     case windowTitle
     case appName
     case appNameAndWindowTitle
@@ -126,7 +126,7 @@ enum ShowTitlesPreference: CaseIterable, MacroPreference {
     }
 }
 
-enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
+enum AppearanceSizePreference: CaseIterable, SymbolChoicePreference {
     case small
     case medium
     case large
@@ -148,7 +148,7 @@ enum AppearanceSizePreference: CaseIterable, SfSymbolMacroPreference {
     }
 }
 
-extension ExceptionHidePreference: MacroPreference {
+extension ExceptionHidePreference: ChoicePreference {
     var localizedString: LocalizedString {
         switch self {
             case .none: return NSLocalizedString("Don't hide", comment: "")
@@ -158,7 +158,7 @@ extension ExceptionHidePreference: MacroPreference {
     }
 }
 
-extension ExceptionIgnorePreference: MacroPreference {
+extension ExceptionIgnorePreference: ChoicePreference {
     var localizedString: LocalizedString {
         switch self {
             case .none: return NSLocalizedString("Never", comment: "")
@@ -171,7 +171,7 @@ extension ExceptionIgnorePreference: MacroPreference {
 /// A preference with a fixed set of choices, stored as the index of the chosen case (`indexAsString`): reordering
 /// the cases changes what saved values mean, so new cases go at the end. The exception enums are stored by raw value
 /// instead, inside the exceptions JSON.
-protocol MacroPreference {
+protocol ChoicePreference {
     var localizedString: LocalizedString { get }
 }
 
@@ -186,7 +186,7 @@ enum Symbols: String {
     case moonphaseWaningCrescentInverse = "moonphase.waning.crescent.inverse"
 }
 
-protocol SfSymbolMacroPreference: MacroPreference {
+protocol SymbolChoicePreference: ChoicePreference {
     var symbol: Symbols { get }
 }
 

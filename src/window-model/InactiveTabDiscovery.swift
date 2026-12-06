@@ -82,7 +82,7 @@ enum InactiveTabDiscovery {
                 return (requester, rows.filter { $0.wid != requesterWid }
                     .map { (wid: $0.wid, frame: CGRect(origin: $0.bounds.origin, size: .zero)) })
             }
-            AXCallScheduler.shared.schedule(key: "pid-\(pid)-tabadopt", context: app.debugId, pid: pid, scan: true) { [weak app] in
+            AxCallScheduler.shared.schedule(key: "pid-\(pid)-tabadopt", context: app.debugId, pid: pid, scan: true) { [weak app] in
                 guard let app else { return }
                 var adopted = 0
                 // nil when the scan swept no ids, so the resume cursor stays where it was

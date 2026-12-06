@@ -1,6 +1,6 @@
 import Cocoa
 
-class TilesView {
+class TileGrid {
     static var scrollView: ScrollView!
     static var contentView: EffectView!
     static var noWindowLabel = NSTextField(labelWithString: NSLocalizedString("No windows", comment: ""))
@@ -78,7 +78,7 @@ class TilesView {
         rebuildContentHierarchy()
         TilesPanel.shared.contentView = contentView
         // Reuse the pooled tiles instead of reallocating them; see `TileView.reapplyAppearance`.
-        for view in TilesView.recycledViews {
+        for view in TileGrid.recycledViews {
             view.reapplyAppearance()
         }
         thumbnailUnderLayer = TileUnderLayer()
@@ -91,16 +91,16 @@ class TilesView {
         guard indexInRecycledViews >= 0, indexInRecycledViews < recycledViews.count else { return }
         let view = recycledViews[indexInRecycledViews]
         guard view.frame != .zero else { return }
-        let underLayer = TilesView.thumbnailUnderLayer
+        let underLayer = TileGrid.thumbnailUnderLayer
         let selectedIndex = SwitcherSession.current?.selectedIndex ?? 0
         guard selectedIndex >= 0, selectedIndex < recycledViews.count else { return }
-        let focusedView = recycledViews[selectedIndex]
+        let selectedView = recycledViews[selectedIndex]
         let hoveredView = SwitcherSession.current?.hoveredIndex.flatMap { $0 >= 0 && $0 < recycledViews.count ? recycledViews[$0] : nil }
-        underLayer.updateHighlight(focusedView: focusedView, hoveredView: hoveredView != focusedView ? hoveredView : nil)
-        if activeButtonsView !== focusedView {
+        underLayer.updateHighlight(selectedView: selectedView, hoveredView: hoveredView != selectedView ? hoveredView : nil)
+        if activeButtonsView !== selectedView {
             activeButtonsView?.setButtonsActive(false)
-            focusedView.setButtonsActive(true)
-            activeButtonsView = focusedView
+            selectedView.setButtonsActive(true)
+            activeButtonsView = selectedView
         }
     }
 
@@ -122,12 +122,12 @@ class TilesView {
 
     static func navigateUpOrDown(_ direction: Direction, allowWrap: Bool = true) {
         let selectedIndex = SwitcherSession.current?.selectedIndex ?? 0
-        guard selectedIndex < TilesView.recycledViews.count else { return }
-        let focusedViewFrame = TilesView.recycledViews[selectedIndex].frame
-        let originCenter = NSMidX(focusedViewFrame)
+        guard selectedIndex < TileGrid.recycledViews.count else { return }
+        let selectedViewFrame = TileGrid.recycledViews[selectedIndex].frame
+        let originCenter = NSMidX(selectedViewFrame)
         guard let targetRow = nextRow(direction, allowWrap: allowWrap), !targetRow.isEmpty else { return }
         // tile frames are in the document view, where the centred grid's midline is half its width
-        let leftSide = originCenter < TilesView.thumbnailsWidth / 2
+        let leftSide = originCenter < TileGrid.thumbnailsWidth / 2
         let leadingSide = App.shared.userInterfaceLayoutDirection == .leftToRight ? leftSide : !leftSide
         let iterable = leadingSide ? targetRow : targetRow.reversed()
         guard let targetView = iterable.first(where: {
@@ -136,7 +136,7 @@ class TilesView {
             }
             return leadingSide ? NSMinX($0.frame) < originCenter : NSMaxX($0.frame) > originCenter
         }) ?? iterable.last else { return }
-        guard let targetIndex = TilesView.recycledViews.firstIndex(of: targetView),
+        guard let targetIndex = TileGrid.recycledViews.firstIndex(of: targetView),
               let session = SwitcherSession.current else { return }
         session.userPickedSelection = true
         SwitcherSelection.updateSelectedAndHoveredWindowIndex(targetIndex)
@@ -175,14 +175,14 @@ class TilesView {
     /// half way — a caller that is about to commit a layout has nothing to commit in that case.
     private static func fillTiles(_ height: CGFloat) -> (tiles: [(index: Int, view: TileView)], aborted: Bool) {
         var tiles = [(index: Int, view: TileView)]()
-        for index in 0..<TilesView.recycledViews.count {
+        for index in 0..<TileGrid.recycledViews.count {
             guard SwitcherSession.isActive else { return (tiles, true) }
-            let view = TilesView.recycledViews[index]
+            let view = TileGrid.recycledViews[index]
             guard index < Windows.list.count else {
                 // release images and stale window references from unused recycledViews; they take lots of RAM
                 view.thumbnail.releaseImage()
                 view.appIcon.releaseImage()
-                view.window_ = nil
+                view.representedWindow = nil
                 continue
             }
             let window = Windows.list[index]
@@ -232,9 +232,9 @@ class TilesView {
     private static func layoutParentViews(_ maxX: CGFloat, _ widthMax: CGFloat, _ maxY: CGFloat) {
         let heightMax = max(0, TilesPanel.maxThumbnailsHeight())
         let minWidth = min(widthMax, 320)
-        TilesView.thumbnailsWidth = max(min(maxX, widthMax), maxX == 0 ? minWidth : 0)
+        TileGrid.thumbnailsWidth = max(min(maxX, widthMax), maxX == 0 ? minWidth : 0)
         let thumbnailsHeight = min(maxY, heightMax)
-        let frameWidth = TilesView.thumbnailsWidth + Appearance.windowPadding * 2
+        let frameWidth = TileGrid.thumbnailsWidth + Appearance.windowPadding * 2
         let frameHeight = thumbnailsHeight + Appearance.windowPadding * 2
         let originX = Appearance.windowPadding
         let originY = Appearance.windowPadding
@@ -243,14 +243,14 @@ class TilesView {
         if host !== contentView {
             host.frame = CGRect(origin: .zero, size: NSSize(width: frameWidth, height: frameHeight))
         }
-        scrollView.frame.size = NSSize(width: TilesView.thumbnailsWidth, height: max(0, thumbnailsHeight))
+        scrollView.frame.size = NSSize(width: TileGrid.thumbnailsWidth, height: max(0, thumbnailsHeight))
         scrollView.frame.origin = CGPoint(x: originX, y: originY)
         scrollView.contentView.frame.size = scrollView.frame.size
         if App.shared.userInterfaceLayoutDirection == .rightToLeft {
-            let croppedWidth = TileGridLayout.rightToLeftCropOffset(layoutWidth: widthMax, viewportWidth: TilesView.thumbnailsWidth)
+            let croppedWidth = TileGridLayout.rightToLeftCropOffset(layoutWidth: widthMax, viewportWidth: TileGrid.thumbnailsWidth)
             scrollView.documentView!.subviews.forEach { $0.frame.origin.x -= croppedWidth }
         }
-        scrollView.documentView!.frame.size = NSSize(width: max(maxX, TilesView.thumbnailsWidth), height: maxY)
+        scrollView.documentView!.frame.size = NSSize(width: max(maxX, TileGrid.thumbnailsWidth), height: maxY)
         let docSize = scrollView.documentView!.frame.size
         thumbnailOverView.frame = CGRect(origin: .zero, size: docSize)
         thumbnailUnderLayer.frame = CGRect(origin: .zero, size: docSize)
@@ -258,7 +258,7 @@ class TilesView {
         noWindowLabel.isHidden = !isEmpty
         if isEmpty {
             noWindowLabel.sizeToFit()
-            let labelX = originX + (TilesView.thumbnailsWidth - noWindowLabel.frame.width) * 0.5
+            let labelX = originX + (TileGrid.thumbnailsWidth - noWindowLabel.frame.width) * 0.5
             let labelY = scrollView.frame.origin.y + (scrollView.frame.height - noWindowLabel.frame.height) * 0.5
             noWindowLabel.frame.origin = CGPoint(x: labelX, y: labelY)
         }
@@ -288,18 +288,18 @@ class TilesView {
     private static func highlightStartView() {
         let session = SwitcherSession.current
         if SwitcherSelection.selectedWindow() != nil {
-            TilesView.highlight(session?.selectedIndex ?? 0)
+            TileGrid.highlight(session?.selectedIndex ?? 0)
         } else {
-            thumbnailUnderLayer.updateHighlight(focusedView: nil, hoveredView: nil)
+            thumbnailUnderLayer.updateHighlight(selectedView: nil, hoveredView: nil)
             thumbnailOverView.hideWindowControls()
         }
         if let hoveredWindowIndex = session?.hoveredIndex,
            hoveredWindowIndex >= 0,
            hoveredWindowIndex < Windows.list.count,
            Windows.list[hoveredWindowIndex].shouldShowTheUser {
-            TilesView.highlight(hoveredWindowIndex)
+            TileGrid.highlight(hoveredWindowIndex)
             if thumbnailOverView.isShowingWindowControls {
-                thumbnailOverView.showWindowControls(for: TilesView.recycledViews[hoveredWindowIndex])
+                thumbnailOverView.showWindowControls(for: TileGrid.recycledViews[hoveredWindowIndex])
             }
         } else {
             thumbnailOverView.hideWindowControls()
@@ -395,7 +395,7 @@ class ScrollView: NSScrollView {
 
 /// AppKit recursively walks every view under a window during makeKeyAndOrderFront and resize:
 /// `_windowChangedKeyState` marks NSControl subviews needsDisplay, and `_layoutSubtreeWithOldSize:` drives the
-/// autoresize layout pass. The switcher positions its tile views explicitly in `TilesView.updateItemsAndLayout`, so
+/// autoresize layout pass. The switcher positions its tile views explicitly in `TileGrid.updateItemsAndLayout`, so
 /// both walks are pure overhead below this view; these no-op overrides stop the recursion here. Measured: AppKit then
 /// never calls those methods on a tile or on the overlay.
 class TilesDocumentView: FlippedView {
@@ -413,7 +413,7 @@ enum Direction {
     case up
     case down
 
-    /// `.up` and `.down` move by row (`TilesView.navigateUpOrDown`) and never ask for a step.
+    /// `.up` and `.down` move by row (`TileGrid.navigateUpOrDown`) and never ask for a step.
     func step() -> Int {
         if self == .left {
             return App.shared.userInterfaceLayoutDirection == .leftToRight ? -1 : 1

@@ -1,7 +1,7 @@
 import XCTest
 
 /// Notification-id decoding and `WsEventIngress` coalescing.
-final class WsEventRoutingTests: XCTestCase {
+final class WsNotificationTests: XCTestCase {
 
     // MARK: - A. Notification decoding
 
@@ -9,22 +9,22 @@ final class WsEventRoutingTests: XCTestCase {
     // drops or renumbers a case fails here. It cannot detect a macOS that renumbers them.
 
     func testKnownIdsDecode() {
-        XCTAssertEqual(WsEventRouting.notification(811), .windowCreated)
-        XCTAssertEqual(WsEventRouting.notification(804), .windowDestroyed)
-        XCTAssertEqual(WsEventRouting.notification(806), .windowMoved)
-        XCTAssertEqual(WsEventRouting.notification(807), .windowResized)
-        XCTAssertEqual(WsEventRouting.notification(815), .windowOrderedIn)
-        XCTAssertEqual(WsEventRouting.notification(816), .windowOrderedOut)
-        XCTAssertEqual(WsEventRouting.notification(808), .windowFocused)
-        XCTAssertEqual(WsEventRouting.notification(1325), .windowAddedToSpace)
-        XCTAssertEqual(WsEventRouting.notification(1326), .windowRemovedFromSpace)
-        XCTAssertEqual(WsEventRouting.notification(1329), .spaceCurrentChanged)
-        XCTAssertEqual(WsEventRouting.notification(1401), .activeSpaceChanged)
+        XCTAssertEqual(WsNotification(rawValue: 811), .windowCreated)
+        XCTAssertEqual(WsNotification(rawValue: 804), .windowDestroyed)
+        XCTAssertEqual(WsNotification(rawValue: 806), .windowMoved)
+        XCTAssertEqual(WsNotification(rawValue: 807), .windowResized)
+        XCTAssertEqual(WsNotification(rawValue: 815), .windowOrderedIn)
+        XCTAssertEqual(WsNotification(rawValue: 816), .windowOrderedOut)
+        XCTAssertEqual(WsNotification(rawValue: 808), .windowFocused)
+        XCTAssertEqual(WsNotification(rawValue: 1325), .windowAddedToSpace)
+        XCTAssertEqual(WsNotification(rawValue: 1326), .windowRemovedFromSpace)
+        XCTAssertEqual(WsNotification(rawValue: 1329), .spaceCurrentChanged)
+        XCTAssertEqual(WsNotification(rawValue: 1401), .activeSpaceChanged)
     }
 
     func testUnknownIdsAreNil() {
         for raw: UInt32 in [0, 999, 1322, 1502, 1503] { // 1502/1503 are heartbeats; 1322 is unrouted and its meaning unconfirmed
-            XCTAssertNil(WsEventRouting.notification(raw), "\(raw) is not an actionable window notification")
+            XCTAssertNil(WsNotification(rawValue: raw), "\(raw) is not an actionable window notification")
         }
     }
 
@@ -71,7 +71,7 @@ final class WsEventRoutingTests: XCTestCase {
         XCTAssertEqual(drain.coalescedGeometryEvents, 0)
     }
 
-    private func event(_ notification: WsEventRouting.Notification, wid: UInt32, at: TimeInterval) -> WsEventIngress.Event {
+    private func event(_ notification: WsNotification, wid: UInt32, at: TimeInterval) -> WsEventIngress.Event {
         WsEventIngress.Event(notification: notification, w0: wid, space: 0, widInSpace: 0, at: at)
     }
 }

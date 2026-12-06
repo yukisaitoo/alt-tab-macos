@@ -1,27 +1,20 @@
 import Cocoa
 
-/// Pure decoding of WindowServer connection-notification ids. The id→meaning map was established empirically
-/// on macOS 26 (registering a wide id range, then driving window lifecycle/focus/space changes) — see
-/// `WsEventRoutingSpecs.md`. Holds no state; `WindowServerEvents.route` turns each into a reducer input.
-enum WsEventRouting {
-    /// The WindowServer notifications AltTab acts on (raw ids confirmed live).
-    enum Notification: UInt32, CaseIterable {
-        case windowCreated = 811
-        case windowDestroyed = 804
-        case windowMoved = 806
-        case windowResized = 807
-        case windowOrderedIn = 815
-        case windowOrderedOut = 816
-        case windowFocused = 808
-        case windowAddedToSpace = 1325
-        case windowRemovedFromSpace = 1326
-        case spaceCurrentChanged = 1329
-        case activeSpaceChanged = 1401
-    }
-
-    static func notification(_ raw: UInt32) -> Notification? {
-        Notification(rawValue: raw)
-    }
+/// The WindowServer connection notifications AltTab acts on, by raw id. The id→meaning map was established
+/// empirically on macOS 26 (registering a wide id range, then driving window lifecycle/focus/space changes) — see
+/// `WsNotificationSpecs.md`. `WindowServerEvents.route` turns each into a reducer input.
+enum WsNotification: UInt32, CaseIterable {
+    case windowCreated = 811
+    case windowDestroyed = 804
+    case windowMoved = 806
+    case windowResized = 807
+    case windowOrderedIn = 815
+    case windowOrderedOut = 816
+    case windowFocused = 808
+    case windowAddedToSpace = 1325
+    case windowRemovedFromSpace = 1326
+    case spaceCurrentChanged = 1329
+    case activeSpaceChanged = 1401
 }
 
 /// Ordered ingress buffer for the WindowServer notify proc. Move/resize reports only say "read the latest
@@ -29,7 +22,7 @@ enum WsEventRouting {
 /// Focus, order, lifecycle and Space events split segments and are never coalesced or reordered.
 struct WsEventIngress {
     struct Event: Equatable {
-        let notification: WsEventRouting.Notification
+        let notification: WsNotification
         let w0: UInt32
         let space: UInt64
         let widInSpace: UInt32

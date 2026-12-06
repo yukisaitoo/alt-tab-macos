@@ -1,6 +1,6 @@
 import Foundation
 
-enum AppearanceTestable {
+enum TilesPanelLayout {
     /// The share of the screen's height the switcher may take.
     static let maxHeightOnScreen = CGFloat(0.8)
 

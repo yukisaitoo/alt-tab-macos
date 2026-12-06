@@ -110,7 +110,7 @@ enum RepaintCoalescingPolicy {
     }
 }
 
-/// Why an AX call produced no answer, which decides what `AXCallScheduler` does next (`RetryPolicy`). See
+/// Why an AX call produced no answer, which decides what `AxCallScheduler` does next (`RetryPolicy`). See
 /// `AXUIElement.throwIfNotSuccess`.
 enum AxError: Error {
     /// `.cannotComplete`: the messaging timeout expired on a busy app. Retried with backoff, and the only
@@ -165,7 +165,7 @@ enum RetryPolicy {
 
 /// **At most `limit` items per owner run at once**; the rest wait in arrival order. The caller parks a
 /// closure here instead of blocking a worker on a slot: a blocked operation would occupy the worker it waits
-/// for. Used per pid by `AXCallScheduler` and by the window-command lane (`BackgroundWork.addCommand`).
+/// for. Used per pid by `AxCallScheduler` and by the window-command lane (`BackgroundWork.addCommand`).
 struct InFlightCap<Owner: Hashable, Item> {
     let limit: Int
     private var running = [Owner: Int]()
@@ -205,7 +205,7 @@ struct InFlightCap<Owner: Hashable, Item> {
     }
 }
 
-/// **The per-key bookkeeping behind `AXCallScheduler`**, without its lock, queues or clock. A key runs one
+/// **The per-key bookkeeping behind `AxCallScheduler`**, without its lock, queues or clock. A key runs one
 /// call at a time and keeps only the latest request behind it. Every call that starts gets a new generation,
 /// and an attempt whose generation is no longer its key's is stale: it must not run, and its outcome is
 /// ignored. The scheduler holds this behind its lock and submits every `Start` it returns.

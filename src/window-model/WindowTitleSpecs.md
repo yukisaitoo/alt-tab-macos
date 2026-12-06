@@ -16,7 +16,7 @@ would make the shared label height two or three lines tall for every tile in the
 
 `WindowTitle.singleLine` flattens the string where `Window.bestEffortTitle` records it, so the model has no
 multi-line titles in it and every consumer downstream — layout, search ranges, tooltips, VoiceOver — keeps
-the single-line assumption it already makes. Independently of this, `TilesView.labelLineHeight()` makes the
+the single-line assumption it already makes. Independently of this, `TileGrid.labelLineHeight()` makes the
 label height a property of the font, so no string that gets in by another route can change it.
 
 ## Behavior & edge cases

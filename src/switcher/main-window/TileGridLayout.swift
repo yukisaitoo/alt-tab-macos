@@ -1,7 +1,7 @@
 import Foundation
 
 /// The switcher's grid, as arithmetic. Tiles of a fixed height and their own widths are laid left to right
-/// (or right to left) until the next one would cross `widthMax`, then a new row starts. `TilesView` owns the
+/// (or right to left) until the next one would cross `widthMax`, then a new row starts. `TileGrid` owns the
 /// AppKit half — measuring a tile, assigning a frame, sizing the panel — and this owns the placement, so the
 /// wrapping, the totals the panel is sized from, and the row centering can be pinned by unit tests at any
 /// width, any tile size and either writing direction.

@@ -1,12 +1,12 @@
 import Cocoa
 import ShortcutRecorder
 
-enum LabelAndControl {
+enum PreferenceControls {
     static func makeRecorder(_ rawName: String, _ shortcut: Shortcut?, _ clearable: Bool = true) -> CustomRecorderControl {
         let input = CustomRecorderControl(shortcut, clearable, rawName)
-        setupControl(input, rawName, extraAction: { _ in ControlsTab.shortcutChangedCallback(input) })
-        ControlsTab.shortcutChangedCallback(input)
-        ControlsTab.shortcutControls[rawName] = input
+        setupControl(input, rawName, extraAction: { _ in ControlsPage.shortcutChangedCallback(input) })
+        ControlsPage.shortcutChangedCallback(input)
+        ControlsPage.shortcutControls[rawName] = input
         return input
     }
 
@@ -18,28 +18,28 @@ enum LabelAndControl {
         return control
     }
 
-    static func makeDropdown(_ rawName: String, _ macroPreferences: [MacroPreference]) -> NSPopUpButton {
+    static func makeDropdown(_ rawName: String, _ choices: [ChoicePreference]) -> NSPopUpButton {
         let popUp = PopupButtonLikeSystemSettings()
-        popUp.addItems(withTitles: macroPreferences.map { $0.localizedString })
-        popUp.selectItem(at: CachedUserDefaults.intFromMacroPref(rawName, macroPreferences))
+        popUp.addItems(withTitles: choices.map { $0.localizedString })
+        popUp.selectItem(at: CachedUserDefaults.choiceIndex(rawName, choices))
         setupControl(popUp, rawName)
         return popUp
     }
 
-    static func makeSegmentedControl(_ rawName: String, _ macroPreferences: [MacroPreference], segmentWidth: CGFloat) -> NSSegmentedControl {
-        let button = NSSegmentedControl(labels: macroPreferences.map {
+    static func makeSegmentedControl(_ rawName: String, _ choices: [ChoicePreference], segmentWidth: CGFloat) -> NSSegmentedControl {
+        let button = NSSegmentedControl(labels: choices.map {
             $0.localizedString
         }, trackingMode: .selectOne, target: nil, action: nil)
         button.translatesAutoresizingMaskIntoConstraints = false
-        for (i, preference) in macroPreferences.enumerated() {
+        for (i, preference) in choices.enumerated() {
             button.setWidth(segmentWidth, forSegment: i)
-            if let preference = preference as? SfSymbolMacroPreference {
+            if let preference = preference as? SymbolChoicePreference {
                 button.setImage(segmentImage(preference.symbol, preference.localizedString, button, segmentWidth), forSegment: i)
             }
         }
-        button.selectedSegment = CachedUserDefaults.intFromMacroPref(rawName, macroPreferences)
+        button.selectedSegment = CachedUserDefaults.choiceIndex(rawName, choices)
         setupControl(button, rawName)
-        button.widthAnchor.constraint(equalToConstant: segmentWidth * CGFloat(macroPreferences.count)).isActive = true
+        button.widthAnchor.constraint(equalToConstant: segmentWidth * CGFloat(choices.count)).isActive = true
         return button
     }
 

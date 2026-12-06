@@ -11,8 +11,8 @@ enum SwitcherSelection {
         // it seems that sometimes makeFirstResponder is called before the view is visible
         // and it creates a delay in showing the main window; calling it with some delay seems to work around this
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10)) {
-            let window = TilesView.recycledViews[windowIndex]
-            if window.window_ != nil && window.window != nil {
+            let window = TileGrid.recycledViews[windowIndex]
+            if window.representedWindow != nil && window.window != nil {
                 TilesPanel.shared.makeFirstResponder(window)
             }
         }
@@ -123,10 +123,10 @@ enum SwitcherSelection {
         guard current != previous else { return }
         // The pointer is still over the tile it was on, which now draws another window. Forget that tile so
         // the next pointer move hovers whatever is under it.
-        TilesView.thumbnailOverView.previousTarget = nil
+        TileGrid.thumbnailOverView.previousTarget = nil
         session.hoveredIndex = current
         if current == nil { session.hoveredTarget = nil }
-        [previous, current].compactMap { $0 }.forEach { TilesView.highlight($0) }
+        [previous, current].compactMap { $0 }.forEach { TileGrid.highlight($0) }
     }
 
     private static func applySelectionDecision(_ decision: SelectionDecision, session: SwitcherSession) {
@@ -148,11 +148,11 @@ enum SwitcherSelection {
         session.selectedIndex = 0
         session.selectedTarget = nil
         session.userPickedSelection = false
-        TilesView.highlight(oldIndex)
+        TileGrid.highlight(oldIndex)
         if let oldHovered = session.hoveredIndex {
             session.hoveredIndex = nil
             session.hoveredTarget = nil
-            TilesView.highlight(oldHovered)
+            TileGrid.highlight(oldHovered)
         }
     }
 
@@ -167,18 +167,18 @@ enum SwitcherSelection {
         if fromMouse {
             session.userPickedSelection = true
         }
-        if fromMouse && (newIndex != session.hoveredIndex || lastWindowActivityType == .focus) {
+        if fromMouse && (newIndex != session.hoveredIndex || lastWindowActivityType == .selection) {
             let oldIndex = session.hoveredIndex
             session.hoveredIndex = newIndex
             session.hoveredTarget = Windows.list[newIndex].id
             if let oldIndex {
-                TilesView.highlight(oldIndex)
+                TileGrid.highlight(oldIndex)
             }
             index = session.hoveredIndex
             lastWindowActivityType = .hover
         }
         if !fromMouse && !fromRefresh {
-            TilesView.thumbnailOverView.resetHoveredWindow()
+            TileGrid.thumbnailOverView.resetHoveredWindow()
         }
         // The window at the same index can change. Its identity must still move so the selection follows
         // the new window instead of treating the previous one as selected.
@@ -188,18 +188,18 @@ enum SwitcherSelection {
             if !fromRefresh { session.removalFallback = nil }
             session.selectedIndex = newIndex
             session.selectedTarget = newWindow.id
-            TilesView.highlight(oldIndex)
+            TileGrid.highlight(oldIndex)
             index = session.selectedIndex
-            lastWindowActivityType = .focus
+            lastWindowActivityType = .selection
         }
         guard let index else { return }
-        TilesView.highlight(index)
+        TileGrid.highlight(index)
         // keyboard/programmatic selection scrolls the target into view; mouse hover must NOT, or hovering a
         // partially-clipped edge tile yanks the whole list — the accidental "edge scroll". Mouse users scroll
         // with the wheel/trackpad instead.
         if !fromMouse {
-            let focusedView = TilesView.recycledViews[index]
-            TilesView.scrollView.contentView.scrollToVisible(focusedView.frame)
+            let selectedView = TileGrid.recycledViews[index]
+            TileGrid.scrollView.contentView.scrollToVisible(selectedView.frame)
         }
         voiceOverWindow(index)
     }
@@ -222,5 +222,5 @@ enum SwitcherSelection {
 }
 
 private enum WindowActivityType {
-    case none, hover, focus
+    case none, hover, selection
 }

@@ -40,7 +40,7 @@ class WindowServerEvents {
         // overrides AppKit's own coordinated-notification routing, so AppKit's `activeSpaceChanged:` / appearance
         // handlers run inline on the `_NSEventThread` (whichever thread snarfs the datagram), and they crash doing
         // main-thread-only work. Our `notifyProc` hops to main itself.
-        for n in WsEventRouting.Notification.allCases {
+        for n in WsNotification.allCases {
             SLSRegisterConnectionNotifyProc(CGS_CONNECTION, notifyProc, n.rawValue, nil)
         }
         Logger.info { "WindowServerEvents: tap installed on cid \(CGS_CONNECTION)" }
@@ -83,7 +83,7 @@ class WindowServerEvents {
         if let d = data, len >= 4 { memcpy(&w0, d, 4) }
         if let d = data, len >= 8 { memcpy(&s0, d, 8) }
         if let d = data, len >= 12 { memcpy(&w8, d.advanced(by: 8), 4) }
-        guard let notification = WsEventRouting.notification(event) else { return }
+        guard let notification = WsNotification(rawValue: event) else { return }
         enqueue(WsEventIngress.Event(notification: notification, w0: w0, space: s0, widInSpace: w8, at: at))
     }
 
@@ -118,7 +118,7 @@ class WindowServerEvents {
     /// gesture is up is created, ordered in, ordered out and destroyed like any other surface, and that is
     /// the only announcement left on macOS 27 (see `MissionControl`). The look is coalesced there, so every
     /// other app's window doing the same thing costs one throttled window-list read.
-    private static func handle(_ n: WsEventRouting.Notification, _ w0: UInt32, _ space: UInt64, _ widInSpace: UInt32,
+    private static func handle(_ n: WsNotification, _ w0: UInt32, _ space: UInt64, _ widInSpace: UInt32,
                               _ at: TimeInterval) {
         switch n {
         case .activeSpaceChanged, .spaceCurrentChanged:
@@ -161,7 +161,7 @@ class WindowServerEvents {
     /// every decision (`WindowEventReducer.reduce`). Window events key off
     /// `w0` (the wid); Space-membership events (1325/1326) key off `widInSpace`/`space` from the payload.
     /// Runs on main.
-    private static func route(_ n: WsEventRouting.Notification, _ w0: CGWindowID, _ space: CGSSpaceID,
+    private static func route(_ n: WsNotification, _ w0: CGWindowID, _ space: CGSSpaceID,
                               _ widInSpace: CGWindowID, _ now: TimeInterval) {
         switch n {
         case .windowFocused:

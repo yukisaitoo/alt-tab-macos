@@ -14,8 +14,8 @@ import Foundation
 /// with 12 windows has 12 keys, and one wedged app could hold every worker of a 6-wide lane for the full 1s
 /// messaging timeout each, so every OTHER app's reads would wait behind it. `maxInFlightPerPid` bounds that
 /// directly; the overflow waits in `slots` instead of on a worker.
-class AXCallScheduler {
-    static let shared = AXCallScheduler()
+class AxCallScheduler {
+    static let shared = AxCallScheduler()
 
     // first-try: event-driven reads · scan: the bursty periodic inventory · retry: quarantine for timed-out
     // apps. Isolated from each other by width AND by QoS; see `init`.
