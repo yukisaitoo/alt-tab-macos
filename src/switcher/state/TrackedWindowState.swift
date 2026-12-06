@@ -451,7 +451,8 @@ struct TrackedWindowState: Equatable {
     /// `Windows.windowsPendingSpaceRemoval` — wid → the Space a 1326 removed it from while it was still
     /// UNTRACKED. The SPACE matters, not just the fact: a backgrounding tab leaves its Space and stays nowhere,
     /// but a window going FULLSCREEN also leaves its old Space — having just joined a new one — and must not
-    /// be forced Space-less at discovery, or it goes phantom (generator seeds 7/11/15).
+    /// be forced Space-less at discovery, or it goes phantom
+    /// (`testMintedTabThatGoesFullscreenBeforeDiscoveryKeepsItsSpace`).
     var pendingSpaceRemoval = [CGWindowID: UInt64]()
     /// `Windows.windowsPendingFocusPromotion` — physical promotion evidence that arrived while the wid was
     /// still UNTRACKED, kept so discovery can apply the structural repair at the original time.
@@ -524,29 +525,25 @@ struct TrackedWindowState: Equatable {
         /// `lastUntrackedVisibleSpaceJoinWid` pairs with its `At`). A create is the OTHER way a mint can be
         /// superseded before discovery — opening a tab rather than switching to one.
         var lastWindowCreatedWid: CGWindowID?
-        /// The most recent untracked Space JOIN on ANY Space, visible or not — the
-        /// `lastUntrackedVisibleSpaceJoinWid` / `lastUntrackedVisibleSpaceJoinAt` pair without the
-        /// visibility gate. A tab switch inside a window whose
-        /// Space we are no longer LOOKING at still mints a wid, and that mint is still the successor of the one
-        /// it replaced; gating on visibility lost exactly that handover (generator seed 106, where a
-        /// `newWindow` moves the viewport back to the windowed Space first). Kept separate rather than widening
-        /// the visible pair, which feeds the hold-visible/promotion decisions and means what it says.
-        var lastUntrackedSpaceJoinWid: CGWindowID?
-        var lastUntrackedSpaceJoinAt: TimeInterval = 0
         /// uptime of the most recent UNTRACKED window joining a visible Space — Finder's tab switch mints a
         /// brand-new wid with no create event, so this 1325 is its only replacement signal (feeds
         /// `shouldHoldVisibleThroughDiscovery` like `lastWindowCreatedAt` does for creations)
         var lastUntrackedVisibleSpaceJoinAt: TimeInterval = 0
         /// The UNTRACKED wid that most recently announced itself by joining a visible Space — the incoming half
-        /// of a Finder-style minted tab switch. Paired with the outgoing representative's 1326 a beat later, it
-        /// says "this wid is the replacement for that group", which is the ONLY link available when the switch
-        /// mints a brand-new wid: the new tab carries no AX tab group in fullscreen, and its frozen siblings sit
-        /// at the pre-fullscreen size, so geometry can never cluster them together.
+        /// of a Finder-style minted tab switch, paired by time with the outgoing tab's leave where no handover
+        /// edge exists (`WindowEventReducer.spaceMembershipChanged`).
         var lastUntrackedVisibleSpaceJoinWid: CGWindowID?
-        /// Minted wid → the group members it is taking over from, recorded when the pair above is observed and
-        /// consumed at the minted wid's discovery. Pure causality from the event stream; the drag-out verdict
-        /// still rules asynchronously if the frames say the tab was actually torn out. Key lifetime: see
-        /// `pendingHandoverEdge`.
+        /// The same pair for an untracked join of ANY Space, visible or not: a mint that leaves its Space before
+        /// discovery hands its pending group to this wid (or to `lastWindowCreatedWid`, whichever is newer). A
+        /// tab switch in a window on a Space the visible list does not name still mints a successor
+        /// (`testSupersededMintOnASpaceNotListedVisibleHandsItsGroupOn`); the visible pair stays separate
+        /// because it also drives the hold and promotion decisions.
+        var lastUntrackedSpaceJoinWid: CGWindowID?
+        var lastUntrackedSpaceJoinAt: TimeInterval = 0
+        /// Minted wid → the group members it is taking over from, recorded when a tab handover is seen
+        /// (`WindowEventReducer.spaceMembershipChanged`, `armInheritanceAfterJoin`) and consumed at the minted
+        /// wid's discovery. Pure causality from the event stream; the drag-out verdict still rules
+        /// asynchronously if the frames say the tab was actually torn out. Key lifetime: see `pendingHandoverEdge`.
         var pendingGroupInheritance = [CGWindowID: [CGWindowID]]()
         /// Untracked wid → the Space it last JOINED. An untracked wid leaving a Space means two different
         /// things: superseded before discovery ever reached it (drop what it had pending), or simply MOVED — it
@@ -563,8 +560,8 @@ struct TrackedWindowState: Equatable {
         /// `windowIndex(wid) == nil` — and the wid's first discovery landing consumes the entry: the `newlyTracked`
         /// one, or for a window exact attention admitted from its WindowServer row, the first landing after that
         /// (`WindowEventReducer.holdsUntrackedState`). The same holds for `pendingGroupInheritance` (keyed on an
-        /// untracked joiner or successor, except for one write that the next line consumes). Between an attention
-        /// admission and its landing the key IS tracked, so `Windows.removeWindows` drains both maps. A key that
+        /// untracked joiner or successor). Between an attention admission and its landing the key IS tracked, so
+        /// `Windows.removeWindows` drains both maps. A key that
         /// never becomes tracked at all is drained on the three paths where that is decided: superseded,
         /// destroyed, and rejected by admission.
         var pendingHandoverEdge = [CGWindowID: PendingHandoverEdge]()

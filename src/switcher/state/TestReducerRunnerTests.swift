@@ -421,6 +421,24 @@ final class TestReducerRunnerTests: XCTestCase {
                           "borrowed the stale Space of the window's pre-fullscreen life: \(harness.trace)")
     }
 
+    /// ...but a borrowed source on the Space it just left is accepted.
+    func testRepresentativeBorrowsABorrowedSpaceItJustLeft() {
+        var s = TrackedWindowState()
+        finderApp(&s)
+        let fs = CGSize(width: 1440, height: 900)
+        s.windows = [
+            win(1, size: fs, spaceIds: [100], borrowed: true, fullscreen: true, focus: 1),
+            win(2, size: fs, spaceIds: [100], fullscreen: true, focus: 0),
+        ]
+        s.visibleSpaces = [100]
+        s.spaceIndexById = [1: 1, 100: 2]
+        s.formGroup([2, 1], representative: 2, reason: "fixture")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([.input(.spaceMembershipChanged(wid: 2, spaceId: 100, added: false, now: 100.0,
+                                                    inSpaceTransition: false))])
+        XCTAssertEqual(harness.state.window(2)?.spaceIds, [100], "\(harness.trace)")
+    }
+
     /// The minted-tab pairing must require the SAME Space. It is a time-based pair — an untracked wid joins,
     /// a representative leaves a beat later — so without matching the Space, a tab joining one window's
     /// fullscreen Space gets paired with an unrelated window's representative leaving the windowed Space, and
@@ -972,6 +990,38 @@ final class TestReducerRunnerTests: XCTestCase {
         XCTAssertEqual(harness.state.carried.pendingGroupInheritance[900]?.sorted(), [100, 101])
     }
 
+    /// During a Space transition no handover edge is recorded, so the time fallback is what hands the group to
+    /// a minted tab that joined the same Space a moment before the outgoing tab left.
+    func testMintedTabSwitchDuringASpaceTransitionInheritsTheGroup() {
+        var s = state(windows: [window(100, spaceIds: [3], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: true, now: 10.0, inSpaceTransition: true)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10.01, inSpaceTransition: true)),
+        ])
+        XCTAssertEqual(harness.state.carried.pendingGroupInheritance[900]?.sorted(), [100, 101])
+    }
+
+    /// A mint superseded on a Space the visible list does not name still hands its pending group to the mint
+    /// that replaced it, rather than keeping it and later re-forming the group around a background tab.
+    func testSupersededMintOnASpaceNotListedVisibleHandsItsGroupOn() {
+        var s = state(windows: [window(100, spaceIds: [30], lastFocusOrder: 0),
+                                window(101, spaceIds: [], lastFocusOrder: 1)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.windowCreated(wid: 900, now: 10.0, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 30, added: true, now: 10.01, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 30, added: false, now: 10.02, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 901, spaceId: 30, added: true, now: 10.60, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 30, added: false, now: 10.61, inSpaceTransition: false)),
+        ])
+        XCTAssertEqual(harness.state.carried.pendingGroupInheritance[901]?.sorted(), [100, 101, 900])
+        XCTAssertNil(harness.state.carried.pendingGroupInheritance[900])
+    }
+
     /// A minted tab arrives wearing the frame it had as a BACKGROUND tab, and nothing will correct it: the
     /// order-in that moved it onto its parent's frame fires before we ever subscribe to that wid, and a
     /// background tab gets no geometry events. So the group formation has to ask the WindowServer, exactly as
@@ -1020,6 +1070,7 @@ final class TestReducerRunnerTests: XCTestCase {
         ])
         XCTAssertNil(harness.state.window(100)?.replacedByWid)
         XCTAssertNil(harness.state.window(900)?.replacedWid)
+        XCTAssertNil(harness.state.groups.groupId(of: 900))
     }
 
     /// A mint that is SUPERSEDED before discovery ever reaches it (a second switch, or a tab opened on top)

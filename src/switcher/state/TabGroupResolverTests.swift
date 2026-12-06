@@ -90,7 +90,7 @@ final class TabGroupResolverTests: XCTestCase {
     func testTabCountBoundDoesNotApplyToAnAlreadyConfirmedCluster() {
         // The bound is scoped to the tab-count clause. Applied to the OTHER confirmations it breaks them: the
         // model legitimately holds more candidates than the window has tabs while a tab switch that mints new
-        // wids is in flight, since the retired wids aren't swept yet (generator seed 163 — the incoming tile
+        // wids is in flight, since the retired wids aren't swept yet (the incoming tile
         // lost its inherited thumbnail and flashed the app icon). AX-confirmed clusters fold as before.
         let visible = tw(wid: 1, spaceIds: [1], tabbedSiblingWids: [1, 2, 3], tabCount: 2)
         let background = tw(wid: 2, spaceIds: [])
@@ -115,7 +115,7 @@ final class TabGroupResolverTests: XCTestCase {
         visible.groupFormedByTabCountOnly = false
         tab.groupFormedByTabCountOnly = false
         XCTAssertEqual(TabGroupResolver.geometryGroups([visible, tab, separate]).first?.backgroundWids, [2, 3],
-                       "links an AX read wrote keep lifting the bound (seed 163)")
+                       "links an AX read wrote keep lifting the bound")
     }
 
     func testTabCountKeepsACascadedMergedClusterWhole() {
@@ -140,7 +140,7 @@ final class TabGroupResolverTests: XCTestCase {
         //
         // Shaped so exactness is the ONLY thing refusing it: the visible is AX-confirmed (it carries a link),
         // which is exactly the case that skips the tab-count BOUND — the other, independent refusal — because
-        // a wid-minting switch in flight legitimately leaves more candidates than tabs (seed 163). So a `<=`
+        // a wid-minting switch in flight legitimately leaves more candidates than tabs. So a `<=`
         // waiver would fold the unrelated window at a third position and hide it.
         let visible = tw(wid: 1, position: CGPoint(x: 158, y: 158), spaceIds: [1],
                          tabbedSiblingWids: [1, 2], tabCount: 2)
@@ -155,7 +155,7 @@ final class TabGroupResolverTests: XCTestCase {
     func testAMemberOfAnotherGroupRestoresThePositionSplit() {
         // The count matching the cluster size does NOT mean the cluster is one window: a tabbed window's
         // members drift apart in size as its tab bar resizes it, so a size cluster routinely holds a SUBSET of
-        // each of two windows and totals the tab count of one by coincidence. Generator seed 27 — window A
+        // each of two windows and totals the tab count of one by coincidence. Window A
         // (3 tabs) and window B (2 tabs), cluster = {A's active, B's held ex-active} against A's declared 2.
         // A's active was the most recently focused, so the "geometry never merges two groups" filter waived
         // itself as a sanctioned takeover, claimed B's member, and the union bridged the rest: ONE group over
@@ -622,7 +622,7 @@ final class TabGroupResolverTests: XCTestCase {
     }
 
     func testTokenClaimBringsTheSiblingsWholeGroup() {
-        // generator seed 18: only the two most recent tabs had ever been read as active, so only they carry a
+        // Only the two most recent tabs had ever been read as active, so only they carry a
         // token. `form` is exact-set, so claiming just the one the token reached would EJECT the third tab
         // from the group it never left, splitting one window into two tiles.
         let active = tw(wid: 3, title: "c", tabGroupToken: 77)

@@ -185,12 +185,14 @@ evidence if a user could have performed it.
   carried as `lastLeftSpaceId` (set on a leave, cleared on a join) and read by `settledOnAnotherWindowsSpace`.
   It is genuine CGS evidence, so the projection forwards it rather than masking it. Pinned by
   `testFullscreenTabBackgroundingIsNotStolenByAnotherFullscreenWindow`.
-- **The two arms of `pendingGroupInheritance` are not redundant** (measured 2026-07-27). The hold branch of
-  `spaceMembershipChanged` pairs a leave with an untracked join BY TIME; `discoveryLanded` arms the same from
-  the handover EDGE. They partition by regime: drop the WINDOWED-only gate on the edge arm and the generator
-  breaks (a partial group from the edge pre-empts the per-Space fullscreen fold); delete the hold-branch arm
-  and `testMintedTabSwitchInheritsTheGroupItTookOver` and both supersede tests fail, all fullscreen. Re-run
-  both experiments before simplifying.
+- **`pendingGroupInheritance` is armed from the handover EDGE while the outgoing tab is held**: join-first
+  in the hold branch of `spaceMembershipChanged` (`exactUntrackedSuccessor`), leave-first after a create in
+  `armInheritanceAfterJoin`. Where no edge is recorded (during a Space transition) the hold branch pairs by time
+  with an untracked join of the same Space. Pinned by
+  `testFullscreenHandoverInheritsItsGroupWhileVisibleSpacesAreStale`,
+  `testFullscreenNewTabInheritsItsGroupWhenLeaveArrivesFirst` and
+  `testMintedTabSwitchDuringASpaceTransitionInheritsTheGroup`. The generator never emits a transition flag or a
+  stale visible-Space list, so those two paths are pinned only by named tests.
 - **A minted wid's pending membership survives losing the active.** When it is superseded by another brand-new
   wid, it is handed ON to that successor (confirmed by pid at consumption); with no successor it STAYS (a Space
   transition drops the active's Space for the animation). Dropping it splits one window across two groups,
@@ -224,8 +226,8 @@ evidence if a user could have performed it.
   holds it, and every path that hands the group to the minted wid requires that hold (the reducer supports
   leave-first only where an 811 create armed it). Possible fix if it is ever captured: on an untracked join
   of the visible Space, hold the tracked, non-tabbed wid that left the same Space within
-  `recentPairingWindow`. Repro: generator seed 139 shrunk, `[newWindow, openTab(0), switchTab(0, tab: 0),
-  show]` with duplicate titles, under `.swapped` with the minted exclusion removed.
+  `recentPairingWindow`. Repro: `[newWindow, openTab(0), switchTab(0, tab: 0), show]` with duplicate titles
+  and no reused tab windows, under `.swapped` with the minted exclusion removed.
 - **Storms are routing-only.** `removedFromSpaceStorm` is asserted against `WsEventRouting.notification` and
   never driven through the reducer, so a Space switch or Mission Control burst — many adds and leaves on one
   Space, where handover pairing is ambiguous — is untested end to end.

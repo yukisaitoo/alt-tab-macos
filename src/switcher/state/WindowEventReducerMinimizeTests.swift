@@ -227,6 +227,17 @@ final class WindowEventReducerMinimizeTests: XCTestCase {
         XCTAssertFalse(s.windows[0].isOrderedIn)
     }
 
+    /// After a Dock restore the WindowServer reports minimized and off-screen together, both stale, until the
+    /// animation ends: the off-screen half must not undo the order-in.
+    func testAStaleMinimizedSnapshotAfterADockRestoreKeepsTheOnScreenBit() {
+        var s = state([chromeWindow(1, order: 0)], frontmost: Self.chromePid)
+        _ = WindowEventReducer.reduce(&s, .windowOrderedOut(wid: 1, inSpaceTransition: false))
+        _ = WindowEventReducer.reduce(&s, .windowServerStateRead([snapshot(1, isMinimized: true)]))
+        _ = WindowEventReducer.reduce(&s, .windowOrderedIn(wid: 1, now: 10, inSpaceTransition: false))
+        _ = WindowEventReducer.reduce(&s, .windowServerStateRead([snapshot(1, isMinimized: true)]))
+        XCTAssertTrue(s.windows[0].isOrderedIn)
+    }
+
     /// Discovery seeds it from the same WindowServer row it discriminated the window on. At cold start no
     /// order event ever fires for a window that was already open, so without this seed the rule is unarmed
     /// exactly when a whole desktop of same-frame windows arrives at once.

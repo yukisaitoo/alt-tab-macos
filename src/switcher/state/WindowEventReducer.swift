@@ -516,11 +516,11 @@ enum WindowEventReducer {
     /// tab going off, 1325 for the tab coming on, same Space, a beat apart. Nothing in the delivery path
     /// orders those two, so each half is remembered per Space and pairs with whichever arrives second.
     /// Recording either order is not handling it: both consumers of an untracked joiner's edge
-    /// (`armInheritanceAfterJoin`, the windowed arm in `discoveryLanded`) also need the outgoing tab HELD,
-    /// and leave-first that hold arms only when an 811 create came first (a new tab). Minted switches are
+    /// (`exactUntrackedSuccessor` in the hold branch, `armInheritanceAfterJoin`) also need the outgoing tab
+    /// HELD, and leave-first that hold arms only when an 811 create came first (a new tab). Minted switches are
     /// measured join-first; one delivered leave-first would lose its group (known gap in
-    /// `TestScenarioSimulatorSpecs.md`; generator seed 139 shrunk, `[newWindow, openTab(0), switchTab(0, tab: 0),
-    /// show]` with duplicate titles, fails if `.swapped` reorders it).
+    /// `TestScenarioSimulatorSpecs.md`; `[newWindow, openTab(0), switchTab(0, tab: 0), show]` with duplicate
+    /// titles and no reused tab windows fails if `.swapped` reorders it).
     ///
     /// Deliberately narrow, because a wrong edge is worse than no edge — it would hide a real window rather
     /// than merely fail to group a tab:
@@ -672,7 +672,9 @@ enum WindowEventReducer {
                 // before discovery reaches it, and the group that mint was carrying died with it: the whole
                 // pre-swap generation was left as its OWN group, one real window became TWO, and the orphan's
                 // representative stood as a permanent SECOND TILE — held, therefore exempt from the phantom
-                // rule, so only the 20s safety cap ended it live (generator seeds 106/125).
+                // rule, so only the 20s safety cap ended it live
+                // (`testSupersededMintedTabDoesNotStrandALiveBackgroundTabInAnOrphanGroup`,
+                // `testATabDiscoveredAfterItsReplacementIsDrawnIsNotHeld`).
                 // Do NOT reach for the two obvious alternatives. Releasing the HOLD instead gives a vanish, or
                 // a wholly phantom window, and cannot work: while the generation is split off as its own
                 // group, nothing tells "a redundant orphan" from "this window's only group". Keeping the
@@ -688,7 +690,7 @@ enum WindowEventReducer {
                 // for the length of the animation and rejoins when it settles (the app cannot know a transition
                 // has begun, so nothing distinguishes that leave at event time). Draining there stranded the
                 // window's whole group while its own active was still in flight — one real window, two tiles
-                // (seed 106's reachable repro: fullscreen, open another window, then switch back).
+                // (`testActiveTabKeepsItsPendingGroupAcrossASpaceTransition`).
                 if let carried = state.carried.pendingGroupInheritance[wid] {
                     let joiner = state.carried.lastUntrackedSpaceJoinWid.flatMap {
                         $0 != wid && now - state.carried.lastUntrackedSpaceJoinAt < recentPairingWindow
@@ -714,8 +716,9 @@ enum WindowEventReducer {
         // Remember WHICH Space it just left (and forget it once it joins one again). This is the only fact
         // that later distinguishes "a tab that backgrounded inside the window on Space A" from "a brand-new
         // tab of the window on Space B" — by then both are simply Space-less, same app, same size, unlinked,
-        // and geometry handed the first to the second (generator seed 6). Kept on the window rather than in a
-        // pending set because it must survive until the tab is claimed, which can be many events later.
+        // and geometry handed the first to the second (`testRepresentativeDoesNotBorrowASpaceItJustLeft`,
+        // `testFullscreenTabBackgroundingIsNotStolenByAnotherFullscreenWindow`). Kept on the window rather than
+        // in a pending set because it must survive until the tab is claimed, which can be many events later.
         if let i = state.windowIndex(wid) {
             state.windows[i].lastLeftSpaceId = added ? nil : spaceId
         }
@@ -730,34 +733,24 @@ enum WindowEventReducer {
                hadRecentUntrackedSpaceJoin: now - state.carried.lastUntrackedVisibleSpaceJoinAt < recentPairingWindow) {
             effects.append(.log("hold-visible #\(wid) space=\(spaceId) (recent create)"))
             state.held.insert(wid)
-            // If an untracked wid announced itself an instant ago, THIS is the tab it replaced: record the
-            // membership for it to inherit at discovery. Without it a minted switch loses the group entirely
-            // — the new tab shares no size cluster with the frozen siblings it should join, and fullscreen
-            // exposes no AXTabGroup to re-read — so the window ended up showing two tiles, one for the new
-            // active and one for the orphaned old group (generator seeds 7/11/15).
-            // ...and only when the joiner arrived on the SAME Space this one is leaving. The pairing is by
-            // time, so without that it crosses wires: under a different read ordering a tab joining one
-            // window's fullscreen Space was matched with an unrelated window's representative leaving the
-            // windowed Space, and the two windows were merged into one group (generator seed 30).
-            //
-            // **THIS IS THE FULLSCREEN ARM.** `discoveryLanded` arms the same `pendingGroupInheritance` from
-            // the handover EDGE, which is strictly better evidence (it names a wid rather than pairing on
-            // time, it is recorded from either arrival order, and its pid is confirmed at consumption) — so
-            // this looks redundant and is not. The edge arm is WINDOWED-only, because in fullscreen forming a
-            // partial group from it PRE-EMPTS the per-Space geometry fold that owns fullscreen grouping
-            // (seed 77). Measured, both directions: dropping the edge's fullscreen exclusion breaks seed 31;
-            // deleting THIS block breaks `testMintedTabSwitchInheritsTheGroupItTookOver` and both
-            // `testSupersededMintedTab…` scenarios, every one of them a fullscreen one. So the two arms
-            // partition the problem by regime — fullscreen here, windowed there — and neither subsumes the
-            // other. Do not "consolidate" them without re-running that pair of experiments.
+            // If the untracked tab that replaces this one already joined (its handover edge names this wid),
+            // record this group for it to inherit at discovery. Without it a minted switch loses the group
+            // entirely — the new tab shares no size cluster with the frozen siblings it should join, and
+            // fullscreen exposes no AXTabGroup to re-read — so the window shows two tiles, one for the new
+            // active and one for the orphaned old group
+            // (`testFullscreenHandoverInheritsItsGroupWhileVisibleSpacesAreStale`). When the joiner arrives
+            // after this leave, `armInheritanceAfterJoin` arms the same inheritance.
+            // During a Space transition `recordHandover` records no edge, so the fallback pairs by time: an
+            // untracked wid that joined this same Space a moment ago
+            // (`testMintedTabSwitchDuringASpaceTransitionInheritsTheGroup`). Same Space only, or a tab joining
+            // one window's fullscreen Space pairs with an unrelated window's representative leaving the windowed
+            // Space (`testMintedTabPairingIgnoresARepresentativeLeavingAnotherSpace`).
+            let members = state.groups.siblingWids(of: wid) ?? [wid]
             if let joiner = exactUntrackedSuccessor(of: wid, in: state) {
-                let members = state.groups.siblingWids(of: wid) ?? [wid]
                 state.carried.pendingGroupInheritance[joiner] = members
             } else if now - state.carried.lastUntrackedVisibleSpaceJoinAt < recentPairingWindow,
                let joiner = state.carried.lastUntrackedVisibleSpaceJoinWid, joiner != wid,
-               state.carried.untrackedJoinedSpace[joiner] == spaceId,
-               state.window(joiner) == nil {
-                let members = state.groups.siblingWids(of: wid) ?? [wid]
+               state.carried.untrackedJoinedSpace[joiner] == spaceId, state.window(joiner) == nil {
                 state.carried.pendingGroupInheritance[joiner] = members
             }
             // Released by re-checks, not a fixed delay: see `.holdReleaseCheck`.
@@ -1053,9 +1046,9 @@ enum WindowEventReducer {
             // can only be applied now, and the pid it was missing is finally readable. BEFORE the promotion
             // below, which asks whether this window took another's place.
             replacedOnArrival = applyPendingHandoverEdge(&state, wid: wid)
-            // Did this window arrive in another's place? Either arm of the tab handover says so: the edge
-            // (windowed) names the wid it replaced, and `pendingGroupInheritance` (fullscreen) carries the
-            // membership it is about to inherit. Both are armed only by a tab taking over.
+            // Did this window arrive in another's place? Either half of the tab handover says so: the edge
+            // names the wid it replaced, and `pendingGroupInheritance` carries the membership it is about to
+            // inherit. Both are armed only by a tab taking over.
             let tookAnothersPlace = replacedOnArrival != nil || state.carried.pendingGroupInheritance[wid] != nil
             // Only for a newly tracked window. One attention admitted was already placed by attention at the
             // time it happened, and the user may have moved on since, so a late bump would steal that front
@@ -1143,54 +1136,11 @@ enum WindowEventReducer {
             effects.append(contentsOf: r.effects)
             tabStateChanged = r.changed
         }
-        // A minted tab switch: this wid announced itself on the visible Space as the outgoing representative
-        // left, so it inherits that group and becomes its representative — one atomic handover, exactly what
-        // a REUSED wid gets for free via `setGroupRepresentative(reason: "joinedSpace")`.
-        // **THE WINDOWED ARM** of `pendingGroupInheritance`; the other is in `spaceMembershipChanged`'s hold
-        // branch, which owns FULLSCREEN. Read that one's comment for why the split is real and measured; the
-        // short version is that the two are not alternatives, they partition by regime, and the fullscreen
-        // gate at the bottom of this condition is what draws the line.
-        //
-        // The handover edge says this window took another's place on the Space, pid-confirmed and recorded
-        // from EITHER arrival order (`applyPendingHandoverEdge` above filled it in if the join raced ahead of
-        // the leave). The hold-branch arm expresses the same handover but is armed only in the LEAVE branch,
-        // off "an untracked wid joined a moment ago" — so when the leave lands FIRST there is no joiner to
-        // pair with yet, nothing arms, and the incoming tab forms no group: opening the first tab in a
-        // standalone window would show two tiles, one for the new tab and one for the tab it replaced, because
-        // the pair could only be linked in one of the two orders. The edge
-        // makes the handover order irrelevant, which is what the `HandoverOrder` fuzz axis keeps honest.
-        // Gated on the replaced window still being HELD, i.e. the handover is genuinely in flight. The edge
-        // itself lives on until the window joins a Space again, and `applyPendingHandoverEdge` consumes a
-        // PENDING edge whenever its wid is finally discovered, which can be arbitrarily later than the
-        // pairing that recorded it — so "paired within `recentPairingWindow`" does not make the edge fresh
-        // AT CONSUMPTION. Inheriting from a stale one is destructive rather than merely useless, because
-        // `formGroup` is exact-set: generator seed 77 rebuilt a fullscreen group around a late arrival and
-        // EJECTED the tab that was actually active, leaving the window showing two tiles. The hold is armed
-        // by the same handover and released when it completes, so it dates the edge. With the test inverted,
-        // `testFirstTabInAStandaloneWindowIsOneTileDespiteTheTabBarResize` and the generated-scenario sweep
-        // both fail, so the sanctioned case is always held and only a stale edge is refused.
-        // WINDOWED only, and this is the line between the two arms. In fullscreen the Space invariant already
-        // owns grouping — one Space holds one window and its tabs, which `geometryGroups` folds without
-        // needing any of this — and forming a partial group here from the handover instead PRE-EMPTS that
-        // fold: generator seed 77 made the minted tab the representative of the frozen siblings, and the
-        // genuinely-active tab, not yet a member, could no longer be absorbed into a group it did not belong
-        // to, so the window showed two tiles. Dropping this gate breaks generator seed 31 under
-        // `.inOrder / .swapped / .prompt`. The fullscreen
-        // minted switch is served by the hold-branch arm, which is narrower (same Space, joiner still
-        // untracked, hold in flight) and does not pre-empt the fold.
-        if state.carried.pendingGroupInheritance[wid] == nil,
-           let replaced = replacedOnArrival, state.held.contains(replaced),
-           let replacedWindow = state.window(replaced),
-           !state.tabWindow(replacedWindow).isFullscreen,
-           !(state.window(wid).map { state.tabWindow($0).isFullscreen } ?? true) {
-            state.carried.pendingGroupInheritance[wid] = state.groups.siblingWids(of: replaced) ?? [replaced]
-        }
         if consumesUntrackedState, let inherited = state.carried.pendingGroupInheritance.removeValue(forKey: wid) {
-            // Same app only. Both ways this can be armed pair a replacement with a departure BY TIME, and
-            // under a different read ordering that crossed wires once already — a tab joining one window's
-            // fullscreen Space matched an unrelated window's representative leaving the windowed one, merging
-            // two windows into a group (seed 30). The arming side can only compare Spaces; here the pid is
-            // known, so this is where the pairing is actually confirmed.
+            // Same app only. Every way this is armed pairs a joiner whose pid is not known yet with a departure
+            // (the handover edge, the time fallback, a superseded mint's hand-on), and a wrong pairing would
+            // merge two windows into one group; here the pid is finally known
+            // (`testPendingHandoverIsDroppedWhenTheDiscoveredWidBelongsToAnotherApp`).
             let members = inherited.filter { state.window($0).map { $0.pid == window.pid } ?? false }
             if !members.isEmpty {
                 // **The handover claims a REPRESENTATIVE, not a membership**, and `formGroup` is exact-set, so
@@ -1383,8 +1333,8 @@ enum WindowEventReducer {
             // window back on screen: the snapshot then says minimized AND off-screen together, both stale.
             // The minimized write below already refuses its half; believing the other half undid the
             // order-in, and since `PhantomWindowDetector` reads this bit that did not merely delay a tab
-            // decision, it flagged the restored window phantom and hid it (generator seed 13,
-            // `newWindow → minimize → restoreFromDock → show`).
+            // decision, it flagged the restored window phantom and hid it
+            // (`testAStaleMinimizedSnapshotAfterADockRestoreKeepsTheOnScreenBit`).
             //
             // Narrow on purpose. A plain `isVisible: false` with no minimized claim is the query doing the
             // job only it can do — correcting a window whose order-OUT we never saw — and that must still
@@ -1784,7 +1734,8 @@ enum WindowEventReducer {
             effects.append(contentsOf: state.setGroupRepresentative(repWid, reason: "normalize").map { .log($0) })
             showAsGroupRepresentative(&state, repWid: repWid, memberWids: remaining, into: &effects)
             // Members linked by AX titles or the handover get the representative's Space too, marked borrowed
-            // (generator seed 106). See TabGroupResolverSpecs.md § "Every member of a group carries its Space".
+            // (`testClickingAnotherWindowWhileATabIsHeldKeepsItSeparate`). See TabGroupResolverSpecs.md
+            // § "Every member of a group carries its Space".
             if let repSpaces = state.window(repWid)?.spaceIds, !repSpaces.isEmpty {
                 for wid in remaining where wid != repWid {
                     guard let i = state.windowIndex(wid), state.windows[i].spaceIds.isEmpty else { continue }
@@ -1813,12 +1764,13 @@ enum WindowEventReducer {
                                                   memberWids: [CGWindowID], into effects: inout [ReducerEffect]) {
         guard let ri = state.windowIndex(repWid) else { return }
         // Never borrow a Space that CONTRADICTS the representative's own history. Requiring a genuine source
-        // would be too strict: every tab of a windowed window carries a borrowed Space, and refusing those
-        // makes the representative vanish mid-swap (generator seed 15). What actually distinguishes the
-        // bad case is staleness: a background tab kept the borrowed Space of the window's PRE-fullscreen
-        // life, and when the fullscreen representative briefly went Space-less it borrowed that back, landing
+        // would be too strict: every tab of a windowed window carries a borrowed Space, and a borrowed source on
+        // the Space just left is right (`testRepresentativeBorrowsABorrowedSpaceItJustLeft`). What actually
+        // distinguishes the bad case is staleness: a background tab kept the borrowed Space of the window's
+        // PRE-fullscreen life, and when the fullscreen representative briefly went Space-less it borrowed that
+        // back, landing
         // the group on a Space it had just left. `lastLeftSpaceId` says which Space that was, so a source
-        // offering a different one is stale by definition (generator seed 8).
+        // offering a different one is stale by definition (`testRepresentativeDoesNotBorrowASpaceItJustLeft`).
         if state.windows[ri].spaceIds.isEmpty,
            let src = memberWids.compactMap({ state.window($0) }).first(where: { m in
                !m.spaceIds.isEmpty
