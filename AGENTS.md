@@ -17,6 +17,13 @@ Ordinary AppKit calls can be a synchronous XPC round trip: making a text field r
 # Comments
 The general rules are in the user-level instructions. In this repo, the outside-world facts worth a comment are macOS, CGS, SkyLight and AppKit behaviour; prefer measured evidence over recollection.
 
+# Naming
+- A file is named for the main type in it. Its tests are `<Type>Tests.swift` and its spec `<Type>Specs.md`, in the same folder.
+- A type is named for what it is or decides, never for how it is built or tested, and carries no project prefix.
+- Pure decision code ends in `Layout` (sizes and positions), `Policy` (whether, when or how often to do something) or `Resolver` (works out an answer from facts), unless a more exact noun exists (`ExceptionMatcher`, `PhantomWindowDetector`, `PermissionFlow`).
+- Apple's types keep Apple's spelling (`AXUIElement`, `CGSSpaceID`). Our own types write the abbreviation as a word: `Ax`, `Ws`, `Cgs`.
+- "Focus" means bringing a window forward. The highlighted tile is "selected".
+
 # Identity and security
 - The bundle id is `com.yukisaitoo.alt-tab-macos`. Never rename the app or change its icon: they stay AltTab's.
 - No URL scheme, and nothing spawns a shell; don't reintroduce either.

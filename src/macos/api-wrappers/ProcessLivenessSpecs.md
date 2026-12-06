@@ -2,7 +2,7 @@
 
 ## Summary
 
-`pid_t.isAlive()` (in `HelperExtensionsTestable.swift`) asks the kernel whether a process exists, via
+`pid_t.isAlive()` asks the kernel whether a process exists, via
 `kill(pid, 0)`. `RunningApplicationsEvents.debounceThenAddRunningApplications` uses it to decide, 250ms
 after a launch was announced, whether the process is still worth tracking. `NSRunningApplication.isTerminated`
 can't serve there: it stays `false` for 1-3s after the process is gone, while the `runningApplications`

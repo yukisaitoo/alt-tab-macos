@@ -2,7 +2,7 @@
 
 ## Summary
 
-`NSWindow.isValidPersistedFrame(_:)` (defined in `HelperExtensionsTestable.swift`) decides whether a
+`NSWindow.isValidPersistedFrame(_:)` decides whether a
 window-frame string that AppKit persisted in `UserDefaults` (key `"NSWindow Frame <name>"`) is safe to
 restore. AppKit's `setFrameAutosaveName` / `setFrameUsingName` **immediately apply** that string, and an
 out-of-range or non-finite frame makes the apply throw `NSInternalInconsistencyException` and abort the
