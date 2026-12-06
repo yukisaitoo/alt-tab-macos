@@ -22,7 +22,7 @@ class Preferences {
         "exceptions": defaultExceptions(),
         "screenRecordingPermissionSkipped": "false",
         "settingsWindowShownOnFirstLaunch": "false",
-        "holdShortcut": defaultShortcut("⌘"),
+        "holdShortcut": defaultShortcut("⌥"),
         "nextWindowShortcut": defaultShortcut("⇥"),
         "spacesToShow": SpacesToShowPreference.all.indexAsString,
         "screensToShow": ScreensToShowPreference.all.indexAsString,

@@ -20,7 +20,8 @@ The code rules are in `AGENTS.md`. This file is the how-to.
   `defaults import`.
 - Quit the installed copy before running a Debug build, or the two fight over the shortcuts. Smoke run:
   `open -n --stdout <log> --stderr <log> -a "$PWD/DerivedData/Build/Products/Debug/AltTab.app" --args --logs=debug`,
-  wait for "Finished launching AltTab", then `kill -TERM <pid>` (which restores the system Cmd+Tab).
+  wait for "Finished launching AltTab", then `kill -TERM <pid>` (a clean quit, which switches the system Cmd+Tab
+  back on when the trigger is set to ⌘⇥ and had replaced it).
   `bash scripts/run.sh` does the same and streams the log.
 
 ## Snapshot mode (Debug only)

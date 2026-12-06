@@ -1,7 +1,7 @@
 # AltTab (personal fork)
 
 A personal fork of [AltTab](https://github.com/lwouis/alt-tab-macos) by lwouis, the macOS window switcher.
-It is trimmed to one Cmd+Tab switcher, and adds window previews when you hover an
+It is trimmed to one Alt+Tab switcher, and adds window previews when you hover an
 app's Dock icon. It has no automatic updates and no paid tier, and it isn't distributed so build it yourself.
 
 ## Build

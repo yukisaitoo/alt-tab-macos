@@ -5,7 +5,7 @@
 # `snapshot: check` results. Each step saves <name>.png (drawn by the app) and <name>-screen.png (what is really
 # on screen). It puts the switcher, the app windows panel, Settings, its sheets, the permissions window, Debug Logs
 # and About on screen for about a minute and a half, moves the pointer over the switcher and the Dock, briefly hides
-# the app it hovers, and takes over Cmd+Tab while it runs. Quit the installed AltTab first.
+# the app it hovers, and takes over the switcher shortcut while it runs. Quit the installed AltTab first.
 
 out=${1:?usage: scripts/snapshot.sh <output dir>}
 # The app is launched by LaunchServices with `/` as its working directory, so it needs an absolute path.
