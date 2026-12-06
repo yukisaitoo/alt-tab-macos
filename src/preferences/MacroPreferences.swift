@@ -39,10 +39,10 @@ enum WindowOrderPreference: CaseIterable, MacroPreference {
 
     var localizedString: LocalizedString {
         switch self {
-            case .recentlyFocused: return NSLocalizedString("Recently Focused First", comment: "")
-            case .recentlyCreated: return NSLocalizedString("Recently Created First", comment: "")
-            case .alphabetical: return NSLocalizedString("Alphabetical Order", comment: "")
-            case .space: return NSLocalizedString("Space Order", comment: "")
+            case .recentlyFocused: return NSLocalizedString("Recently focused first", comment: "")
+            case .recentlyCreated: return NSLocalizedString("Recently created first", comment: "")
+            case .alphabetical: return NSLocalizedString("Alphabetical order", comment: "")
+            case .space: return NSLocalizedString("Space order", comment: "")
         }
     }
 }
@@ -121,9 +121,9 @@ enum ShowTitlesPreference: CaseIterable, MacroPreference {
 
     var localizedString: LocalizedString {
         switch self {
-            case .windowTitle: return NSLocalizedString("Window Title", comment: "")
-            case .appName: return NSLocalizedString("Application Name", comment: "")
-            case .appNameAndWindowTitle: return NSLocalizedString("Application Name - Window Title", comment: "")
+            case .windowTitle: return NSLocalizedString("Window title", comment: "")
+            case .appName: return NSLocalizedString("App name", comment: "")
+            case .appNameAndWindowTitle: return NSLocalizedString("App name - window title", comment: "")
             case .noTitle: return NSLocalizedString("None", comment: "")
         }
     }

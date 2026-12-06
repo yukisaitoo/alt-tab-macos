@@ -1959,12 +1959,13 @@ enum WindowEventReducer {
         // re-formed it on the next WindowServer event, and the pair churned between one tile and two for as
         // long as the window lived.
         let titlesNamedNothing = titles.count > 1 && match.matchedWids.isEmpty
-        // Some AXTabGroup titles had no tracked window: these are INACTIVE tabs, whose window is in no CGS
+        // Some AXTabGroup titles had no tracked window: these are INACTIVE tabs, whose window is in no per-Space CGS
         // list so normal discovery never finds them — that's why a tabbed window shows only its focused tab
         // until you click another. The inactive tab's accessibility element is still reachable, so discover
         // it from there.
         if !match.untrackedTitles.isEmpty {
-            effects.append(.discoverInactiveTabs(pid: pid, untrackedTitles: match.untrackedTitles, requesterWid: activeWid))
+            effects.append(.discoverInactiveTabs(pid: pid, untrackedTitles: match.untrackedTitles, requesterWid: activeWid,
+                windowIdTabCount: BruteForceWindowMatch.windowIdTabCount(activeTitle: active.title, axTitles: titles)))
         }
         // A group of ONE is not a group. With nothing matched, this window's other tabs simply aren't tracked
         // yet (they're in `untrackedTitles`, being discovered right now), so a self-only membership states

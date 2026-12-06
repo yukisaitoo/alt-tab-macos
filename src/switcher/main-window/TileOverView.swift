@@ -18,8 +18,8 @@ class TileOverView: FlippedView {
     private static func tooltip(_ type: TrafficLightButtonType) -> String {
         switch type {
             case .close: return NSLocalizedString("Close window", comment: "")
-            case .miniaturize: return NSLocalizedString("Minimize/Deminimize window", comment: "")
-            case .fullscreen: return NSLocalizedString("Fullscreen/Defullscreen window", comment: "")
+            case .miniaturize: return NSLocalizedString("Minimize or restore window", comment: "")
+            case .fullscreen: return NSLocalizedString("Enter or exit fullscreen", comment: "")
         }
     }
 

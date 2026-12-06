@@ -1049,8 +1049,10 @@ enum ReducerEffect: Equatable {
     case queryWindowServerStateLater(wids: [CGWindowID])
     /// brute-force an app for inactive-tab windows (`Applications.discoverInactiveTabs`). `requesterWid` is
     /// the window whose AXTabGroup named the missing titles — the scan needs it to reject a candidate that is
-    /// plainly another window's tab (`BruteForceWindowMatch.isPlausibleInactiveTab`).
-    case discoverInactiveTabs(pid: pid_t, untrackedTitles: [String], requesterWid: CGWindowID)
+    /// plainly another window's tab (`BruteForceWindowMatch.isPlausibleInactiveTab`). `windowIdTabCount` is set
+    /// when titles can't name the tabs (`BruteForceWindowMatch.windowIdTabCount`): the scan then matches
+    /// windows by id instead, bounded by the tab bar's count.
+    case discoverInactiveTabs(pid: pid_t, untrackedTitles: [String], requesterWid: CGWindowID, windowIdTabCount: Int?)
     /// set `application.focusedWindow`, re-check shortcut disabling, capture the frontmost in background —
     /// the trio every focus-bump site fires
     case applyFocus(CGWindowID)

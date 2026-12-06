@@ -38,7 +38,7 @@ that wid from the set, and the traversal stops only when every requested root is
 ## The second rule: WHOSE tab is it? (`isPlausibleInactiveTab`)
 
 The same file also gates the OTHER brute-force scan — `Applications.discoverInactiveTabs`, which hunts an
-app's inactive tabs, since no CGS list holds them. That scan is run for ONE window's missing tab titles and
+app's inactive tabs, since no per-Space CGS list holds them. That scan is run for ONE window's missing tab titles and
 matches candidates on TITLE alone, which cannot tell two windows apart at all: two Finder windows browsing
 the same folders each have a tab called "lwouis" (#5785: tab titles are not window titles, and no reliable
 tab→window mapping exists).
@@ -77,7 +77,7 @@ not size: a tabbed window's members diverge in size as the tab bar resizes them,
 
 **Known gap: a requester with no surface row waves every candidate through.** A tab the user just selected
 is the requester of the read its selection triggers, and it often has no row yet: as an inactive tab it was in
-no CGS list, so the full sweep dropped it, and its own row lands with the order-in query, in either order with
+no per-Space CGS list, so the full sweep dropped it, and its own row lands with the order-in query, in either order with
 that read. With no requester frame, a candidate parked exactly on another window of the app is adopted as the
 requester's tab, which is the cross-window adoption this gate exists to stop. The window is narrow (the row
 lands within one WindowServer query) and timing-dependent. Falling back to the requester's tracked frame does
@@ -85,3 +85,50 @@ not close it safely: a window Merge All Windows just minted has a brand-new wid 
 row, and the absorbed window's former active can keep a stale `visible` row at the same frozen cascade frame,
 so candidates would be deferred against it and the lost-tabs-after-a-merge deadlock above would return. Read
 `requester=#…@nil` next to a non-empty `others=` in the scan log to see it happen.
+
+## The third rule: matching inactive tabs by window id (`windowIdTabCount`, `inactiveTabsByWindowId`)
+
+Title matching cannot work for an app that composes its WINDOW titles from parts its TAB titles lack. Stock
+Terminal is one: the tab says `alt-tab-macos — -zsh`, its window says `alt-tab-macos`, so no window title ever
+equals a tab title and the title scan adopts nothing (see "Composed window titles" in
+`RealWorldScenariosSpecs.md`). The sign is that the active window's own title is missing from its own tab bar.
+Only then does the scan match by window id; Finder and TextEdit list the active's title and keep the title scan,
+whose title test also keeps out the stale windows Finder holds alive after a fullscreen tab switch. An empty
+active title (a window still being created) is no sign. A title that differs for another reason, such as Finder
+set to show the full path, does switch the app to window ids, which the exact count below keeps safe.
+
+The background tabs are in the WindowServer's full window list (`CGWindowListCopyWindowInfo(.optionAll)`),
+just not in any per-Space list. Measured on macOS 27 in Finder, TextEdit and Terminal, every background tab is:
+
+- ordered OUT, with Space-type mask 0 and no CGS Space;
+- not minimized, top-level (no parent) and at the visible tab's level;
+- at the visible tab's position, with its width, and a height within the tab bar's of it.
+
+What that shape excludes, measured the same day:
+
+- **Minimized windows and a hidden app's windows** are ordered out but keep their Space.
+- **A window on another Space** has that Space.
+- **The screen-wide strips** Finder, TextEdit and Terminal keep ordered out and Space-less at (0, 0), 30pt
+  tall, share a maximized window's position (and its width on a screen-wide one), so size has to count.
+- **Stray Space-less windows** at other positions, such as a 260×234 Terminal window and a 500×500 TextEdit one.
+
+What it cannot exclude: a window an app keeps after closing it, and the background tabs of another tabbed
+window whose frozen frame is this one's (a same-frame window on another Space, #6146; a fullscreen window, whose
+tabs keep its old windowed frame), are the same shape at the same place. So:
+
+- every window of that shape, tracked or not, counts, and they must number EXACTLY the tab bar's other
+  `tabCount - 1` tabs. At most would not do: a tab of this window that sits elsewhere frees a slot an intruder
+  can fill, and Merge All Windows leaves a merged window's tabs on their cascade for as long as it lives;
+- another window of the app at this frame that holds a Space (a twin on another Space, a minimized or stacked
+  window) means the Space-less ones may be its tabs.
+
+Either way nothing is adopted. Which window is the intruder is undecidable, a wrongly adopted window is hidden
+from the switcher, and a missed tab only waits until it is selected. A resolved candidate must also be an
+`AXStandardWindow` before it counts as adopted: one that admission rejected would reset the scan's budget and be
+found again by every later scan. The requester must be on screen, windowed and not minimized: hiding an app
+orders its visible tab out too, and a fullscreen window's background tabs keep their old windowed frame. A scan
+scheduled during a Space switch is skipped, since ordinary windows go briefly ordered out and Space-less then;
+the shape is read later, off-main, so a switch that starts in between is not seen.
+
+Missed on purpose: a tab whose position drifted from its window's (one split off into a new Finder window sat
+14pt away), and the tabs of a fullscreen or merged window, which keep their old frames.

@@ -16,7 +16,10 @@ Two public one-shot APIs exist, each broken differently:
   and `Screenshots via streams are inefficient` warnings.
 - `captureScreenshot` (new in macOS 26) creates no per-call stream (zero of the above events), but:
   - it fails with `SCStreamError -3811` for a fullscreen window whose Space is not frontmost (it succeeds
-    when that Space is frontmost, and for minimized, other-Space, partially-offscreen, and tabbed windows);
+    when that Space is frontmost, and for minimized, other-Space, and partially-offscreen windows);
+  - it fails with the same `-3811` for a background tab, the off-screen window behind a tab group's active tab
+    (measured on macOS 27 with Terminal tabs; the active tab captures). So a tab's thumbnail has to be taken while
+    it is the active one (`WindowThumbnails.captureFocusedInBackground`);
   - it returns a copied `CGImage` instead of an IOSurface, which measurably slows full-resolution captures
     of large windows (at thumbnail sizes it is slightly *faster* than `captureSampleBuffer`).
 

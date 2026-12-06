@@ -298,7 +298,7 @@ extension AXUIElement {
     }
 
     /// Find untracked standard windows whose title is one of `titles` — the only way to reach an INACTIVE OS
-    /// TAB's window, which is absent from every CGS list (so normal discovery misses it) yet still reachable
+    /// TAB's window, which is absent from every per-Space CGS list (so normal discovery misses it) yet still reachable
     /// through the remote token. A tracked window's child elements resolve to its (excluded) wid, so they're
     /// skipped before the subrole read; only untracked wids pay for it. Returns each match's wid + element +
     /// title; stops once `titles.count` are found.

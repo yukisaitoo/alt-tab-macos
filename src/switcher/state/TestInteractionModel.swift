@@ -576,7 +576,7 @@ struct TestInteractionModel {
             }
         }
         // brute-force AX adoption of INACTIVE tabs AltTab never tracked (you switched away from a tab before
-        // it was ever discovered). An inactive tab is in no CGS list, so it arrives Space-LESS, and its own
+        // it was ever discovered). An inactive tab is in no per-Space CGS list, so it arrives Space-LESS, and its own
         // fullscreen flag is false even inside a fullscreen window — its window is frozen at the parent's
         // frame, and the mirror hasn't been stamped yet. `adoptedAsInactiveTab` is the contract that says
         // "this is a known BACKGROUND tab, not the brand-new active".

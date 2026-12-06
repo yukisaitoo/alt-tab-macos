@@ -332,7 +332,7 @@ struct AxCallBook<Call> {
 }
 
 /// May we brute-force this app's AX tree for the inactive tabs its AXTabGroup named but we hold no window for
-/// (`Applications.discoverInactiveTabs`)? An inactive tab appears in no CGS list, so this scan is the ONLY way
+/// (`Applications.discoverInactiveTabs`)? An inactive tab appears in no per-Space CGS list, so this scan is the ONLY way
 /// to adopt one — and it is expensive (a full walk of the app's accessibility tree), so it can't simply run on
 /// every tab read.
 ///

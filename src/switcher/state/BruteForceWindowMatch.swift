@@ -58,9 +58,58 @@ enum BruteForceWindowMatch {
         return !otherWindowsOfApp.contains { $0.wid != candidateWid && samePosition(candidate, $0.frame) }
     }
 
+    /// The tab bar's count when the inactive-tab scan has to match by window id, nil when titles work. Titles
+    /// fail when the active window's own title is missing from its own tab bar: the app composes window titles
+    /// from parts its tab titles lack (stock Terminal), so no window title equals any tab title. Finder and
+    /// TextEdit list the active's title and keep the title scan. An empty title is no evidence either way: a
+    /// window's title is briefly empty while it is created. A title that differs for another reason (Finder set
+    /// to show the full path) also lands here, which `inactiveTabsByWindowId`'s exact count keeps safe.
+    static func windowIdTabCount(activeTitle: String, axTitles: [String]) -> Int? {
+        axTitles.count > 1 && !activeTitle.isEmpty && !axTitles.contains(activeTitle) ? axTitles.count : nil
+    }
+
+    /// The untracked windows to adopt as `requester`'s inactive tabs, matched by window id from WindowServer
+    /// rows of the requester's app (`appWindows`, tracked ones included). A background tab, measured on
+    /// macOS 27 in Finder, TextEdit and Terminal, is ordered out, has Space-type mask 0, is not minimized, is a
+    /// top-level window at the requester's level, and sits at its visible tab's position with its size.
+    /// Minimized windows and a hidden app's windows keep their Space, and a window on another Space has one, so
+    /// the mask rules them out. The size rule is for the ordered-out, Space-less screen-wide strips these apps
+    /// keep at (0, 0), where a maximized window also sits; its height allows for the tab bar (`sizeFits`).
+    ///
+    /// Look-alikes still exist: a window an app keeps after closing it, and the tabs of another tabbed window
+    /// whose frozen frame is this one's (a same-frame window on another Space, a fullscreen window's tabs). So
+    /// the windows of that shape, tracked or not, must be exactly the tab bar's other `tabCount - 1` tabs, and
+    /// any other same-frame window that holds a Space means some of them may be its tabs. Otherwise none is
+    /// adopted, because which one is the intruder is undecidable. Exactly, not at most: a tab of this window that
+    /// sits elsewhere (Merge All Windows leaves them on a cascade) would otherwise leave a slot an intruder fills.
+    /// A wrongly adopted window is hidden from the switcher, while a missed tab only waits until it is selected.
+    ///
+    /// The requester must be on screen, windowed and not minimized. A hidden app's windows are all ordered
+    /// out, and a fullscreen window's background tabs keep their old windowed frame.
+    static func inactiveTabsByWindowId(requester: WsRawWindow, appWindows: [WsRawWindow], tracked: Set<CGWindowID>,
+                                       tabCount: Int) -> [CGWindowID] {
+        guard WsWindowState.isVisible(requester), !WsWindowState.isMinimized(requester),
+              !WsWindowState.isFullscreen(requester) else { return [] }
+        let sameFrame = appWindows.filter {
+            $0.wid != requester.wid && $0.pid == requester.pid && $0.level == requester.level && $0.parentWid == 0
+                && samePosition($0.bounds, requester.bounds) && sizeFits($0.bounds, requester.bounds)
+        }
+        let tabShaped = sameFrame.filter { !WsWindowState.isVisible($0) && !WsWindowState.isMinimized($0) && $0.spaceTypeMask == 0 }
+        guard tabShaped.count == tabCount - 1, !sameFrame.contains(where: { $0.spaceTypeMask != 0 }) else { return [] }
+        return tabShaped.map { $0.wid }.filter { !tracked.contains($0) }
+    }
+
     /// Rounded exact equality, the same test `TabGroupResolver.samePosition` applies — tabs of one window are
     /// at their parent's origin, so any offset means a different window.
     private static func samePosition(_ a: CGRect, _ b: CGRect) -> Bool {
         Int(a.origin.x.rounded()) == Int(b.origin.x.rounded()) && Int(a.origin.y.rounded()) == Int(b.origin.y.rounded())
+    }
+
+    /// How far a tab's height may differ from its visible tab's. Members drift by the tab bar's height when it
+    /// resizes them (440 vs 412 in `testAdoptsATabWhoseSizeDriftedFromItsParent`); their width does not.
+    private static let tabBarHeightSlack: CGFloat = 40
+
+    private static func sizeFits(_ a: CGRect, _ b: CGRect) -> Bool {
+        Int(a.width.rounded()) == Int(b.width.rounded()) && abs(a.height - b.height) <= tabBarHeightSlack
     }
 }

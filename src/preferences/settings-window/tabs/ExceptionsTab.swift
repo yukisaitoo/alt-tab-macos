@@ -297,8 +297,10 @@ class ExceptionsTab {
     }
 
     private static func summaryString(for entry: ExceptionEntry) -> String {
-        ExceptionRowSummary.text(entry, hide: NSLocalizedString("Hide", comment: ""), ignore: NSLocalizedString("Ignore shortcuts", comment: ""),
-                                 dockPreview: NSLocalizedString("No Dock preview", comment: "Exceptions list: the app's Dock preview is hidden"))
+        ExceptionRowSummary.text(entry,
+                                 hide: NSLocalizedString("Switcher", comment: "Exceptions list: the app is hidden in the switcher"),
+                                 ignore: NSLocalizedString("Shortcuts", comment: "Exceptions list: AltTab's shortcuts are ignored in the app"),
+                                 dockPreview: NSLocalizedString("Dock", comment: "Exceptions list: the app's Dock previews are hidden"))
     }
 
     // MARK: - Table

@@ -13,7 +13,7 @@ class ExceptionEditorView: NSView {
     private let bundleIdField = NSTextField(string: "")
     private let hideDropdown = PopupButtonLikeSystemSettings()
     private let ignoreDropdown = PopupButtonLikeSystemSettings()
-    private let dockPreviewSwitch = NSSwitch()
+    private let dockPreviewDropdown = PopupButtonLikeSystemSettings()
 
     init() {
         super.init(frame: .zero)
@@ -138,7 +138,7 @@ class ExceptionEditorView: NSView {
     }
 
     private func makeHideRow() -> NSView {
-        let label = makeRowLabel(NSLocalizedString("Hide windows", comment: ""))
+        let label = makeRowLabel(NSLocalizedString("Hide in switcher", comment: ""))
         hideDropdown.translatesAutoresizingMaskIntoConstraints = false
         hideDropdown.addItems(withTitles: ExceptionHidePreference.allCases.map { $0.localizedString })
         hideDropdown.target = self
@@ -156,12 +156,13 @@ class ExceptionEditorView: NSView {
     }
 
     private func makeDockPreviewRow() -> NSView {
-        let label = makeRowLabel(NSLocalizedString("Hide Dock preview", comment: ""))
-        dockPreviewSwitch.controlSize = .mini
-        dockPreviewSwitch.translatesAutoresizingMaskIntoConstraints = false
-        dockPreviewSwitch.target = self
-        dockPreviewSwitch.action = #selector(dockPreviewChanged(_:))
-        return makeRow(label: label, control: dockPreviewSwitch)
+        let label = makeRowLabel(NSLocalizedString("Hide in Dock previews", comment: ""))
+        dockPreviewDropdown.translatesAutoresizingMaskIntoConstraints = false
+        // the same words as the "Hide in switcher" menu; item 1 is "Always", which `hideDockPreview` stores as true
+        dockPreviewDropdown.addItems(withTitles: [ExceptionHidePreference.none.localizedString, ExceptionHidePreference.always.localizedString])
+        dockPreviewDropdown.target = self
+        dockPreviewDropdown.action = #selector(dockPreviewChanged(_:))
+        return makeRow(label: label, control: dockPreviewDropdown)
     }
 
     private func makeRow(label: NSTextField, control: NSView, controlMinWidth: CGFloat = 0) -> NSView {
@@ -200,7 +201,7 @@ class ExceptionEditorView: NSView {
         // the menus list every case in order (`makeHideRow`, `makeIgnoreRow`)
         hideDropdown.selectItem(at: entry.hide.index)
         ignoreDropdown.selectItem(at: entry.ignore.index)
-        dockPreviewSwitch.state = entry.hideDockPreview ? .on : .off
+        dockPreviewDropdown.selectItem(at: entry.hideDockPreview ? 1 : 0)
     }
 
     /// The app's name and icon from `ExceptionsTab`'s cache, or the bundle ID and the generic icon until it resolves
@@ -236,8 +237,8 @@ class ExceptionEditorView: NSView {
         emitChange()
     }
 
-    @objc private func dockPreviewChanged(_ sender: NSSwitch) {
-        entry.hideDockPreview = sender.state == .on
+    @objc private func dockPreviewChanged(_ sender: NSPopUpButton) {
+        entry.hideDockPreview = sender.indexOfSelectedItem == 1
         emitChange()
     }
 

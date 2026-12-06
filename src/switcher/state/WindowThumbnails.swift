@@ -11,10 +11,13 @@ enum WindowThumbnails {
     /// captured — so without this it renders as the app icon through the ~640ms new-tab discovery gap. Grabbing
     /// its thumbnail while it's still frontmost lets that tile show a real screenshot instead. No-op while the
     /// switcher is open (the normal refresh captures then); throttled per wid; obeys the screenshot guards below.
+    /// Off when "Capture windows in the background" is off: on macOS 26+ every capture lights the purple
+    /// screen-recording indicator, which that setting promises to avoid, so the tile shows the app icon instead.
     static func captureFocusedInBackground(_ window: Window) {
-        guard !SwitcherSession.isActive, let wid = window.cgWindowId, wid != CGWindowID(bitPattern: -1) else { return }
+        guard Preferences.captureWindowsInBackground, !SwitcherSession.isActive,
+              let wid = window.cgWindowId, wid != CGWindowID(bitPattern: -1) else { return }
         focusedCaptureThrottler.throttleOrProceed(key: "\(wid)") {
-            refreshAsync([window], .refreshUiAfterExternalEvent, force: true)
+            refreshAsync([window], .refreshUiAfterExternalEvent)
         }
     }
 
@@ -142,8 +145,8 @@ enum WindowThumbnails {
     static func refreshAsync(_ windows: [Window], _ source: RefreshCausedBy, prioritizedIds: Set<CGWindowID>? = nil, force: Bool = false) -> Set<CGWindowID> {
         guard !windows.isEmpty && ScreenRecordingPermission.status == .granted
                && !ScreenLockEvents.isScreenLocked
-               // `force` = a targeted background capture of the frontmost window (captureFocusedInBackground),
-               // which must run even when the switcher is closed and background capture is off.
+               // `force` = the app windows panel capturing the windows it shows: it is on screen like the switcher,
+               // so it captures even with background capture off.
                && (Preferences.captureWindowsInBackground || SwitcherSession.isActive || force || AppWindowsPanel.visiblePid != nil) else { return [] }
         // Allowed only because the per-app window panel is open: capture that app alone, not every window.
         let onlyPid = Preferences.captureWindowsInBackground || SwitcherSession.isActive || force ? nil : AppWindowsPanel.visiblePid

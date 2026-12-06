@@ -8,8 +8,8 @@ final class AppWindowTile: NSView {
     private let appIcon = LightImageView()
     private let title = NSTextField(labelWithString: "")
     private let buttons = [TrafficLightButton(.close, NSLocalizedString("Close window", comment: "")),
-                           TrafficLightButton(.miniaturize, NSLocalizedString("Minimize/Deminimize window", comment: "")),
-                           TrafficLightButton(.fullscreen, NSLocalizedString("Fullscreen/Defullscreen window", comment: ""))]
+                           TrafficLightButton(.miniaturize, NSLocalizedString("Minimize or restore window", comment: "")),
+                           TrafficLightButton(.fullscreen, NSLocalizedString("Enter or exit fullscreen", comment: ""))]
     private var trackingArea: NSTrackingArea?
     private var isMouseInside = false
     private var showsCapture = false

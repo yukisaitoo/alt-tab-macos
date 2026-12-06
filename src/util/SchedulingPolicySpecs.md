@@ -20,7 +20,7 @@ brute-force scans, testable without real clocks or queues:
 - **`SurfaceAcquisitionPolicy`** — may the inventory sweep spend another brute-force acquisition on a
   WindowServer surface it has repeatedly failed to find an AX element for?
 - **`InactiveTabScanPolicy`** — may we brute-force an app's AX tree for the inactive tabs its AXTabGroup named
-  but we hold no window for, and WHERE should that sweep start? That walk is the ONLY way to adopt an inactive tab (it appears in no CGS list) and
+  but we hold no window for, and WHERE should that sweep start? That walk is the ONLY way to adopt an inactive tab (it appears in no per-Space CGS list) and
   it is expensive, so it is gated per app on the SITUATION: the untracked titles plus the app's window count,
   which is what says whether anything has changed since we last looked. Used by
   `Applications.discoverInactiveTabs`.

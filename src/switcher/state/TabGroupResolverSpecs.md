@@ -5,7 +5,7 @@
 `TabGroupResolver` holds the pure decisions behind macOS **OS-tab** detection — deciding which windows are
 inactive tabs of one tabbed window, given the facts AltTab can read. macOS exposes no public API that maps
 an inactive tab to its window: `_AXUIElementGetWindow` on an AXTabButton returns the *parent* window's WID,
-not the tab's own, so tabs must be matched to windows **by title**. Inactive tabs also appear in no CGS
+not the tab's own, so tabs must be matched to windows **by title**. Inactive tabs also appear in no per-Space CGS
 list, so the WindowServer-driven discovery never sees them until the user focuses one. It is a pure kernel:
 `WindowEventReducer` keeps the model reads/writes and the shell the AX/CGS side effects, so the brittle
 matching is unit-testable without the `Window` graph. It operates on the flat `TabWindow` record — the tab analogue of

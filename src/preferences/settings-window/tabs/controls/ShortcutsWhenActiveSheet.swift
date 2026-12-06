@@ -1,7 +1,7 @@
 import Cocoa
 
 class ShortcutsWhenActiveSheet: SheetWindow {
-    private static let title = NSLocalizedString("Shortcuts when active", comment: "")
+    private static let title = NSLocalizedString("Shortcuts in switcher", comment: "")
 
     override func makeContentView() -> NSView {
         let table = TableGroupView(title: Self.title, width: SheetWindow.width)

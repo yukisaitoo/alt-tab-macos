@@ -145,7 +145,7 @@ class Applications {
         CGSCallScheduler.run {
             let snapshot = Spaces.query(mainScreenUuid, includeWindowMap: true)
             // #5791: the inverted per-Space enumeration can miss a window (e.g. Slack), leaving it absent from
-            // the map → empty spaceIds → flagged phantom → hidden ("No Window"). Backfill any tracked wid the
+            // the map → empty spaceIds → flagged phantom → hidden ("No windows"). Backfill any tracked wid the
             // map missed with a per-window CGSCopySpacesForWindows (off-main; only the misses pay, usually none).
             var windowToSpacesMap = snapshot.windowToSpacesMap
             var backfillProbe = [String]()
@@ -918,18 +918,21 @@ class Applications {
     // fruitless scans in a row). A productive scan removes the entry, so the next sweep re-anchors.
     private static var inactiveTabScanCursor = [pid_t: AXUIElementID]()
 
-    /// Discover an app's INACTIVE OS TABS. A tabbed window's inactive tabs are real windows, but they appear in
-    /// no CGS list, so the WindowServer-driven discovery never sees them — only the focused tab shows until the
-    /// user activates another. When an AXTabGroup names tabs we have no window for (`untrackedTitles`), the
-    /// inactive tab's accessibility element is still reachable: brute-force the app for the matching untracked
-    /// standard windows and adopt them through the normal discovery path. Throttled per app, off-main, bounded.
+    /// Discover an app's INACTIVE OS TABS. A tabbed window's inactive tabs are real windows, but they are on no
+    /// Space, so the per-Space lists WindowServer-driven discovery reads never hold them — only the focused tab
+    /// shows until the user activates another. When an AXTabGroup names tabs we have no window for
+    /// (`untrackedTitles`), the inactive tab's accessibility element is still reachable: brute-force the app for
+    /// the matching untracked standard windows and adopt them through the normal discovery path. They match by
+    /// title, or by window id when `windowIdTabCount` says titles can't name them. Throttled per app, off-main,
+    /// bounded.
     ///
     /// The situation and the exclusion set are read INSIDE the throttled block, deliberately. The throttler runs
     /// the leading call now and defers the next one by up to 3s, running the block captured at THAT call — so
     /// values snapshotted out here are up to 3s stale by the time the scan uses them, which meant excluding a
     /// set of tracked wids that no longer matched the model and recording a situation the app had already left.
     /// An attempt should act on, and be recorded against, the facts as they are when it runs.
-    static func discoverInactiveTabs(_ app: Application, _ untrackedTitles: [String], _ requesterWid: CGWindowID) {
+    static func discoverInactiveTabs(_ app: Application, _ untrackedTitles: [String], _ requesterWid: CGWindowID,
+                                     _ windowIdTabCount: Int?) {
         let pid = app.pid
         // `app` is captured explicitly: the throttled block deliberately holds it for up to 3s (see
         // above), so the scheduled block's `[weak app]` only starts mattering once this one is gone.
@@ -939,6 +942,8 @@ class Applications {
             let previous = lastInactiveTabScan[pid]
             guard InactiveTabScanPolicy.shouldScan(recordedSituation: previous?.situation,
                                                    attempts: previous?.attempts ?? 0, situation: situation) else { return }
+            // Mid Space switch, windows go briefly ordered out and Space-less, so shape is no evidence of a tab yet.
+            guard windowIdTabCount == nil || !WindowServerEvents.inSpaceTransition else { return }
             let trackedWids = Set(Windows.list.compactMap { $0.cgWindowId })
             // ANCHOR the sweep near the app's OWN known elements instead of at id 0 — the decision that
             // actually made this scan work (`AxTraversalPolicy.scanStart`). `AXUIElement.id()` reads an
@@ -979,71 +984,112 @@ class Applications {
             }
             AXCallScheduler.shared.schedule(key: "pid-\(pid)-tabadopt", context: app.debugId, pid: pid, scan: true) { [weak app] in
                 guard let app else { return }
-                let (requesterFrame, otherFrames) = frames ?? {
-                    let onScreen = WindowServerQuery.query(CGWindow.windows(.optionOnScreenOnly).compactMap { $0.id() })
-                    return (onScreen.first { $0.wid == requesterWid }.map { CGRect(origin: $0.bounds.origin, size: .zero) },
-                            onScreen.filter { $0.pid == pid && $0.wid != requesterWid && WsWindowState.isVisible($0) }
-                                .map { (wid: $0.wid, frame: CGRect(origin: $0.bounds.origin, size: .zero)) })
-                }()
-                // `isPlausibleInactiveTab` waves everything through when the requester has no frame or the app
-                // has no other windows, so both inputs are logged: without them a green run cannot be told
-                // apart from a gate that is wired up but inert.
-                Logger.debug { "inactive-tab scan pid:\(pid) knownIds=\(knownIds.sorted().prefix(6)) from=\(startId) requester=#\(requesterWid)@\(requesterFrame?.origin.debugDescription ?? "nil") others=\(otherFrames.map { "#\($0.wid)@\($0.frame.origin)" })" }
-                let (found, nextId) = AXUIElement.untrackedWindowsByBruteForce(
-                    pid, excluding: trackedWids, matching: untrackedTitles, from: startId)
                 var adopted = 0
+                // nil when the scan swept no ids, so the resume cursor stays where it was
+                var nextId: AXUIElementID? = startId
                 // The lowest id this sweep found and handed back because it belongs to ANOTHER window of
                 // this app. It is a find for that window's own sweep, so the cursor must not step over it
                 // (`InactiveTabScanPolicy.nextCursor`).
                 var deferredId: AXUIElementID?
-                for (wid, element, title) in found {
-                    guard let raw = WindowServerQuery.query([wid]).first else {
-                        Logger.debug { "inactive tab wid:\(wid) '\(title)' has no WindowServer data; skipping" }
-                        continue
+                if let tabCount = windowIdTabCount {
+                    (adopted, nextId) = adoptInactiveTabsByWindowId(app, requesterWid, trackedWids, tabCount, from: startId)
+                } else {
+                    let (requesterFrame, otherFrames) = frames ?? {
+                        let onScreen = WindowServerQuery.query(CGWindow.windows(.optionOnScreenOnly).compactMap { $0.id() })
+                        return (onScreen.first { $0.wid == requesterWid }.map { CGRect(origin: $0.bounds.origin, size: .zero) },
+                                onScreen.filter { $0.pid == pid && $0.wid != requesterWid && WsWindowState.isVisible($0) }
+                                    .map { (wid: $0.wid, frame: CGRect(origin: $0.bounds.origin, size: .zero)) })
+                    }()
+                    // `isPlausibleInactiveTab` waves everything through when the requester has no frame or the app
+                    // has no other windows, so both inputs are logged: without them a green run cannot be told
+                    // apart from a gate that is wired up but inert.
+                    Logger.debug { "inactive-tab scan pid:\(pid) knownIds=\(knownIds.sorted().prefix(6)) from=\(startId) requester=#\(requesterWid)@\(requesterFrame?.origin.debugDescription ?? "nil") others=\(otherFrames.map { "#\($0.wid)@\($0.frame.origin)" })" }
+                    let (found, sweptTo) = AXUIElement.untrackedWindowsByBruteForce(
+                        pid, excluding: trackedWids, matching: untrackedTitles, from: startId)
+                    nextId = sweptTo
+                    for (wid, element, title) in found {
+                        guard let raw = WindowServerQuery.query([wid]).first else {
+                            Logger.debug { "inactive tab wid:\(wid) '\(title)' has no WindowServer data; skipping" }
+                            continue
+                        }
+                        // An inactive tab is BEHIND the active one, so the WindowServer does not have it on
+                        // screen. A candidate it does have on screen is a window in its own right that merely
+                        // shares a title with one of this app's tabs — which is not rare at all, because the
+                        // titles we match on are tab titles, and two Finder windows browsing the same folder
+                        // both have a tab called "lwouis". Adopting one swallowed a real, visible, FOCUSED
+                        // window into another window's group: it stopped being drawn (a non-representative
+                        // member is hidden), so the switcher silently lost a window and the default pick
+                        // landed one tile past where the user was aiming.
+                        //
+                        // Title matching cannot tell the two apart (#5785: tab titles are not window titles,
+                        // and no reliable tab->window mapping exists), so the on-screen bit is what separates
+                        // them. A missed adoption is cheap — the next scan retries — while a wrong one hides a
+                        // window the user is looking at.
+                        guard !WsWindowState.isVisible(raw) else {
+                            Logger.debug { "inactive tab candidate wid:\(wid) '\(title)' is ON SCREEN, so it is a window of its own, not a tab of this one; skipping" }
+                            continue
+                        }
+                        guard BruteForceWindowMatch.isPlausibleInactiveTab(
+                            candidateWid: wid, candidate: raw.bounds, requester: requesterFrame,
+                            otherWindowsOfApp: otherFrames) else {
+                            if let elementId = element.id() { deferredId = min(deferredId ?? elementId, elementId) }
+                            Logger.debug { "inactive tab candidate wid:\(wid) '\(title)' sits at \(raw.bounds.origin), on another window of this app rather than on #\(requesterWid); it is that window's tab, deferring it to that window's own scan" }
+                            continue
+                        }
+                        Logger.debug { "discovered inactive tab via brute-force: wid:\(wid) '\(title)' at \(raw.bounds.origin) for #\(requesterWid)" }
+                        adopted += 1
+                        addDiscoveredWindow(element, raw, app, adoptedAsInactiveTab: true)
                     }
-                    // An inactive tab is BEHIND the active one, so the WindowServer does not have it on
-                    // screen. A candidate it does have on screen is a window in its own right that merely
-                    // shares a title with one of this app's tabs — which is not rare at all, because the
-                    // titles we match on are tab titles, and two Finder windows browsing the same folder
-                    // both have a tab called "lwouis". Adopting one swallowed a real, visible, FOCUSED
-                    // window into another window's group: it stopped being drawn (a non-representative
-                    // member is hidden), so the switcher silently lost a window and the default pick
-                    // landed one tile past where the user was aiming.
-                    //
-                    // Title matching cannot tell the two apart (#5785: tab titles are not window titles,
-                    // and no reliable tab->window mapping exists), so the on-screen bit is what separates
-                    // them. A missed adoption is cheap — the next scan retries — while a wrong one hides a
-                    // window the user is looking at.
-                    guard !WsWindowState.isVisible(raw) else {
-                        Logger.debug { "inactive tab candidate wid:\(wid) '\(title)' is ON SCREEN, so it is a window of its own, not a tab of this one; skipping" }
-                        continue
-                    }
-                    guard BruteForceWindowMatch.isPlausibleInactiveTab(
-                        candidateWid: wid, candidate: raw.bounds, requester: requesterFrame,
-                        otherWindowsOfApp: otherFrames) else {
-                        if let elementId = element.id() { deferredId = min(deferredId ?? elementId, elementId) }
-                        Logger.debug { "inactive tab candidate wid:\(wid) '\(title)' sits at \(raw.bounds.origin), on another window of this app rather than on #\(requesterWid); it is that window's tab, deferring it to that window's own scan" }
-                        continue
-                    }
-                    Logger.debug { "discovered inactive tab via brute-force: wid:\(wid) '\(title)' at \(raw.bounds.origin) for #\(requesterWid)" }
-                    adopted += 1
-                    addDiscoveredWindow(element, raw, app, adoptedAsInactiveTab: true)
                 }
                 // Record the OUTCOME, not the intent: a fruitless attempt spends one of the situation's budget,
                 // a productive one spends none. Recording before the scan is what gave up forever on a single
                 // transient miss (the app's AX tree not ready yet at launch).
                 let attempts = InactiveTabScanPolicy.attemptsAfterScan(previousAttempts: previous?.attempts ?? 0,
                     sameSituation: previous?.situation == situation, adopted: adopted)
-                let cursor = InactiveTabScanPolicy.nextCursor(adopted: adopted, deferredId: deferredId, sweptTo: nextId)
+                let cursor = nextId.map { InactiveTabScanPolicy.nextCursor(adopted: adopted, deferredId: deferredId, sweptTo: $0) }
                 if adopted == 0 {
-                    Logger.debug { "inactive-tab scan found nothing (attempt \(attempts)/\(InactiveTabScanPolicy.maxAttemptsPerSituation), ids \(startId)..<\(nextId), resuming at \(cursor.map { "\($0)" } ?? "the anchor"))" }
+                    Logger.debug { "inactive-tab scan found nothing (attempt \(attempts)/\(InactiveTabScanPolicy.maxAttemptsPerSituation), ids \(startId)..<\(nextId.map { "\($0)" } ?? "\(startId)"), resuming at \(cursor.map { $0.map { "\($0)" } ?? "the anchor" } ?? "the same place"))" }
                 }
                 DispatchQueue.main.async {
                     lastInactiveTabScan[pid] = (situation, attempts)
-                    inactiveTabScanCursor[pid] = cursor
+                    if let cursor { inactiveTabScanCursor[pid] = cursor }
                 }
             }
         }
+    }
+
+    /// `discoverInactiveTabs` for an app whose titles can't name its tabs (`BruteForceWindowMatch.windowIdTabCount`).
+    /// The candidates are chosen by shape from the WindowServer (`BruteForceWindowMatch.inactiveTabsByWindowId`),
+    /// and the sweep resolves exactly those ids. Returns how many were adopted and where the sweep stopped, nil
+    /// when there was nothing to sweep for.
+    private static func adoptInactiveTabsByWindowId(_ app: Application, _ requesterWid: CGWindowID,
+                                                    _ trackedWids: Set<CGWindowID>, _ tabCount: Int,
+                                                    from startId: AXUIElementID) -> (adopted: Int, nextId: AXUIElementID?) {
+        let pid = app.pid
+        // `.optionAll`, not the per-Space lists the rest of discovery reads: a background tab is on no Space, and
+        // this list holds every window the WindowServer has.
+        let wids = CGWindow.windows(.optionAll).filter { $0.ownerPID() == pid }.compactMap { $0.id() }
+        let rows = WindowServerQuery.query(wids)
+        guard let requester = rows.first(where: { $0.wid == requesterWid }) else { return (0, nil) }
+        let candidates = BruteForceWindowMatch.inactiveTabsByWindowId(requester: requester, appWindows: rows,
+                                                                      tracked: trackedWids, tabCount: tabCount)
+        Logger.debug { "inactive-tab scan by window id pid:\(pid) requester=#\(requesterWid)@\(requester.bounds.origin) tabCount=\(tabCount) from=\(startId) candidates=\(candidates)" }
+        guard !candidates.isEmpty else { return (0, nil) }
+        let (found, nextId) = AXUIElement.windowsByBruteForce(pid, Set(candidates), from: startId)
+        var adopted = 0
+        for (wid, element) in found {
+            guard let raw = rows.first(where: { $0.wid == wid }) else { continue }
+            // The sweep checks only the AXWindow role. A candidate admission would reject would count as an
+            // adoption here, reset the scan's budget, and stay untracked, so every later scan would find it again.
+            guard (try? element.attributes([kAXSubroleAttribute]))?.subrole == kAXStandardWindowSubrole else {
+                Logger.debug { "inactive tab candidate wid:\(wid) is no standard window; skipping" }
+                continue
+            }
+            Logger.debug { "discovered inactive tab by window id: wid:\(wid) at \(raw.bounds.origin) for #\(requesterWid)" }
+            adopted += 1
+            addDiscoveredWindow(element, raw, app, adoptedAsInactiveTab: true)
+        }
+        return (adopted, nextId)
     }
 
     /// Light per-window AX read for already-tracked windows: the facts the WindowServer genuinely cannot

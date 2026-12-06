@@ -1,7 +1,8 @@
 import Foundation
 
-/// The one line under each app in the Exceptions list: the name of each rule that can act, without its condition,
-/// joined by " • ".
+/// The one line under each app in the Exceptions list: a short name for what each active rule affects (the switcher,
+/// shortcuts, Dock previews), without its condition, joined by " • ". The names are short so all three fit the
+/// sidebar's one truncating line.
 enum ExceptionRowSummary {
     static func text(_ e: ExceptionEntry, hide: String, ignore: String, dockPreview: String) -> String {
         ((e.hide == .none ? [] : [hide]) + (e.ignore == .none ? [] : [ignore]) + (e.hideDockPreview ? [dockPreview] : []))

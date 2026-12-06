@@ -39,7 +39,7 @@ Done:
   ⌘-drag icon removal".
 
 Owner decisions (2026-12-05), don't re-propose: keep editable shortcuts (no fixed ⌘⇥, ShortcutRecorder stays), keep
-`ModifierReleaseLog`, keep every filter and "Order windows by" (may revisit), keep "Shortcuts when active", keep the
+`ModifierReleaseLog`, keep every filter and "Order windows by" (may revisit), keep the "Shortcuts in switcher" sheet, keep the
 custom Settings controls; a summon right after a switch keeps waiting (up to 100ms) for the new capture rather than
 revealing on the previous one, even when the throttle delays it (a reveal-early shortcut was built and reverted).
 **Tab grouping stays:** replacing it with the phantom rule (hide Space-less background tabs)
@@ -109,7 +109,7 @@ key repeat follows System Settings live; no change to the Mission Control read o
 **On-screen checks for this round** (on top of the list above):
 - Shortcuts: launch with an ignore=.always app frontmost → AltTab's shortcut is dead there, alive after switching away;
   Settings › General › Reset restarts cleanly and ⌘⇥ shows only AltTab; hold ⌥→⌘⌥ with Cancel=⎋ and Close window=⇧⎋
-  shows two alerts in turn (also from "Shortcuts when active"); recording ⌘⌥⎋ for Cancel shows an OK-only alert.
+  shows two alerts in turn (also from "Shortcuts in switcher"); recording ⌘⌥⎋ for Cancel shows an OK-only alert.
 - Switcher: Shift + mouse wheel scrolls vertically; clicking a tile focuses it; window-button tooltips show; Up/Down
   from a middle tile lands toward the centre; App Name titles + windowless app → full-tile highlight; a Hebrew title
   "מה חדש?" puts "?" at the left, next to the icon; a "WWWW" or emoji badge is fully visible; drop shadow appears when
@@ -164,7 +164,7 @@ fails (two tiles for a 3-tab window).
 
 - **Kept:** the thumbnail switcher (one style; Size Small/Medium/Large; Show titles incl. None), window tracking, the
   Exceptions list (prefix matching on bundle ID, at a dot boundary, is intended; the Dock panel follows only each
-  entry's "Hide Dock preview" switch), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
+  entry's "Hide in Dock previews" setting), Dock previews (General → "Dock previews": on/off and "Windows from"), the permissions window, Debug Logs,
   Reset (in General → Troubleshooting), `Benchmark`, `MainThreadStall`, `MainThreadWatchdog`, snapshot mode, the
   test scenario simulator (the safety net for window tracking).
 - **Removed** (find originals with `git log upstream/master -- <path>`): the paid tier, Sparkle, AppCenter,
@@ -209,7 +209,7 @@ lines, then quits.
   `open -n --stdout <dir>.log --stderr <dir>.log -a <copied app> --args --logs=debug --benchmark snapshot <dir>` and
   `bash ai/snapshot.sh <dir2>`, and diff the sorted `snapshot:` lines. Keep the baseline; don't rerun it after editing.
 - Expected lines: one ambiguous-layout line per Settings page (`SettingsFlippedView`), `FlippedView` in About, one
-  `NSStackView` in the permissions window, `NSStackView`s in the Shortcuts when active sheet, and about 10
+  `NSStackView` in the permissions window, `NSStackView`s in the Shortcuts in switcher sheet, and about 10
   main-thread watchdog stacks from closing sheets. Treat new lines as regressions.
 - When adding a step that presses a button by title, match plain `NSButton`s only (`type(of:) == NSButton.self`).
 

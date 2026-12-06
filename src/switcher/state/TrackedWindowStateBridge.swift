@@ -169,9 +169,9 @@ class TrackedWindowStateBridge {
                 Applications.updateWindowStatesViaWindowServer(wids)
             case .queryWindowServerStateLater(let wids):
                 WindowServerEvents.requeryLater(wids)
-            case .discoverInactiveTabs(let pid, let untrackedTitles, let requesterWid):
+            case .discoverInactiveTabs(let pid, let untrackedTitles, let requesterWid, let windowIdTabCount):
                 if let app = Applications.list.first(where: { $0.pid == pid }) {
-                    Applications.discoverInactiveTabs(app, untrackedTitles, requesterWid)
+                    Applications.discoverInactiveTabs(app, untrackedTitles, requesterWid, windowIdTabCount)
                 }
             case .applyFocus(let wid):
                 if let w = Windows.byWindowId[wid] {

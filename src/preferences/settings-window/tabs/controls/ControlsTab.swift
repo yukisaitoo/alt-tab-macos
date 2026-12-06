@@ -27,9 +27,9 @@ class ControlsTab {
         ("focusWindowShortcut", NSLocalizedString("Focus selected window", comment: "")),
         ("cancelShortcut", NSLocalizedString("Cancel", comment: "")),
         ("closeWindowShortcut", NSLocalizedString("Close window", comment: "")),
-        ("minDeminWindowShortcut", NSLocalizedString("Minimize/Deminimize window", comment: "")),
-        ("toggleFullscreenWindowShortcut", NSLocalizedString("Fullscreen/Defullscreen window", comment: "")),
-        ("hideShowAppShortcut", NSLocalizedString("Hide/Show app", comment: "")),
+        ("minDeminWindowShortcut", NSLocalizedString("Minimize or restore window", comment: "")),
+        ("toggleFullscreenWindowShortcut", NSLocalizedString("Enter or exit fullscreen", comment: "")),
+        ("hideShowAppShortcut", NSLocalizedString("Hide or show app", comment: "")),
     ]
     private static let staticManagedShortcutPreferences = staticShortcuts.map { $0.id }
     private static let arrowKeys = ["←", "→", "↑", "↓"]
@@ -44,7 +44,7 @@ class ControlsTab {
     }
 
     static func initTab() -> NSView {
-        let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts when active", comment: ""), target: self, action: #selector(showShortcutsSettings))
+        let shortcutsButton = NSButton(title: NSLocalizedString("Shortcuts in switcher", comment: ""), target: self, action: #selector(showShortcutsSettings))
         let view = TableGroupSetView(originalViews: [makeTriggerTable(), makeFilteringTable(), makeOrderingTable()], toolsViews: [shortcutsButton],
             padding: 0, bottomPadding: 0, othersAlignment: .leading, toolsAlignment: .trailing)
         initializeShortcutRecorderState()
@@ -74,7 +74,7 @@ class ControlsTab {
     private static func makeFilteringTable() -> TableGroupView {
         let table = TableGroupView(title: NSLocalizedString("Filtering", comment: ""), width: SettingsWindow.contentWidth)
         let rows: [(String, String, [MacroPreference])] = [
-            (NSLocalizedString("Show windows from applications", comment: ""), "appsToShow", AppsToShowPreference.allCases),
+            (NSLocalizedString("Show windows from apps", comment: ""), "appsToShow", AppsToShowPreference.allCases),
             (NSLocalizedString("Show windows from Spaces", comment: ""), "spacesToShow", SpacesToShowPreference.allCases),
             (NSLocalizedString("Show windows from screens", comment: ""), "screensToShow", ScreensToShowPreference.allCases),
             (NSLocalizedString("Show minimized windows", comment: ""), "showMinimizedWindows", ShowHowPreference.allCases),

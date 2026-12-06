@@ -3,7 +3,7 @@ import Cocoa
 class TilesView {
     static var scrollView: ScrollView!
     static var contentView: EffectView!
-    static var noWindowLabel = NSTextField(labelWithString: NSLocalizedString("No Window", comment: ""))
+    static var noWindowLabel = NSTextField(labelWithString: NSLocalizedString("No windows", comment: ""))
     static var rows = [[TileView]]()
     static var recycledViews = [TileView]()
     static var thumbnailsWidth = CGFloat(0.0)

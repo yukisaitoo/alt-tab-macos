@@ -9,7 +9,7 @@ rules drive, all pure:
 - **`disablesShortcuts`** — should AltTab's global shortcuts be turned off while this app is frontmost?
   (the exception's `ignore` rule)
 - **`hidesDockPreview`** — should hovering this app's Dock icon show nothing? (the exception's
-  `hideDockPreview` switch; independent of `hide`)
+  `hideDockPreview` setting; independent of `hide`)
 
 All share a **bundle-id gate**: an exception applies to an app iff it *covers* the app's bundle id.
 

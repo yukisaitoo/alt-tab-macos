@@ -19,7 +19,7 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
   (the Dock repeats its notification), or when the app is dismissed (below).
 - A mouse-down during the wait (plus 0.3s, as the Dock can repeat its notification after a click), or a
   button held (a drag onto the Dock), dismisses the app instead of showing it.
-- An app covered by an exception with "Hide Dock preview" on is treated like a non-app item: nothing shows, and
+- An app covered by an exception with "Hide in Dock previews" set to "Always" is treated like a non-app item: nothing shows, and
   the panel of the app shown before it closes through the usual leave check.
 - An app with no window to list shows nothing, and hides the panel of the app shown before it without dismissing
   that app.
