@@ -900,7 +900,7 @@ class Applications {
     }
 
     @discardableResult
-    static func findOrCreate(_ pid: pid_t, evidence: ApplicationAdmissionEvidence = .discovery) -> Application? {
+    static func findOrCreate(_ pid: pid_t, evidence: AdmissionEvidence = .discovery) -> Application? {
         if let app = (list.first { $0.pid == pid }) { return app }
         // A WindowServer row can name pid 0 (no owner). Asking LaunchServices about it fails 1,078 times a
         // pass and can never do anything else.

@@ -280,7 +280,7 @@ Several independent signals locate tabs, used at different times:
 - **`shouldReleaseHold(isTabbed, hasPresentableReplacement, attemptsExhausted) -> Bool`** — the hold's only job
   is "never ZERO tiles for a window mid tab-swap", so it ends once something else can show: the incoming tab
   CLAIMED it (`isTabbed` ⇒ hidden by the tab filter anyway), a replacement is drawable, or the safety cap.
-  Every argument is observable state. A pending-discovery test (`!recentlyCreatedWindows.isEmpty`) is wrong
+  Every argument is observable state. A pending-discovery test (`!recentlyCreated.isEmpty`) is wrong
   twice: that set is GLOBAL (a Chrome create pins a Finder tab) and it LEAKS — a burst outruns discovery, so
   each tab's window is created/added/removed while never discovered or focused, and Finder's destroy event
   never fires. Once it never empties, no hold releases on its own and every one runs the 20s cap.

@@ -24,7 +24,8 @@ enum ApplicationPidResolver {
     }
 }
 
-enum ApplicationAdmissionEvidence: Equatable {
+/// What admits an app or a window: the discovery sweep finding it, or an attention signal naming it.
+enum AdmissionEvidence: Equatable {
     case discovery
     case attention
 }
@@ -38,7 +39,7 @@ enum ApplicationAdmissionResolver {
     static let windowManagerBundleId = "com.apple.WindowManager"
 
     static func accepts(isXpc: Bool, isZombie: Bool, isKnownUserFacingException: Bool,
-                        isWindowManager: Bool, evidence: ApplicationAdmissionEvidence) -> Bool {
+                        isWindowManager: Bool, evidence: AdmissionEvidence) -> Bool {
         guard !isZombie, !isWindowManager else { return false }
         return !isXpc || isKnownUserFacingException || evidence == .attention
     }
@@ -70,7 +71,7 @@ struct RefusedApplication: Equatable {
 ///     correct for it anyway.
 enum ApplicationVerdictCache {
     static func refusalStillAnswers(_ recorded: RefusedApplication?, bundleId: String?,
-                                    evidence: ApplicationAdmissionEvidence) -> Bool {
+                                    evidence: AdmissionEvidence) -> Bool {
         guard evidence == .discovery, let recorded else { return false }
         return recorded.bundleId == bundleId
     }

@@ -183,9 +183,9 @@ final class TestReducerRunner {
         for j in state.windows.indices where state.windows[j].lastFocusOrder > order {
             state.windows[j].lastFocusOrder -= 1
         }
-        state.pendingFocusPromotion.removeValue(forKey: wid)
-        state.recentlyCreated.remove(wid)
-        state.pendingSpaceRemoval.removeValue(forKey: wid)
+        state.carried.pendingFocusPromotion.removeValue(forKey: wid)
+        state.carried.recentlyCreated.remove(wid)
+        state.carried.pendingSpaceRemoval.removeValue(forKey: wid)
         state.held.remove(wid)
         state.carried.pendingHandoverEdge.removeValue(forKey: wid)
         state.carried.pendingGroupInheritance.removeValue(forKey: wid)
@@ -349,7 +349,7 @@ final class TestReducerRunner {
     /// race, `terminalNewTab*`) — and a rep swap with an in-flight drag-out or standalone-split verdict,
     /// where two members temporarily carry genuine on-screen evidence.
     private func checkRealOnSpaceWindowNeverClaimed(_ context: String) {
-        guard state.recentlyCreated.isEmpty else { return }
+        guard state.carried.recentlyCreated.isEmpty else { return }
         for w in state.windows where state.isTabbed(w) {
             guard let wid = w.wid else { continue }
             if pendingTimers.contains(where: {

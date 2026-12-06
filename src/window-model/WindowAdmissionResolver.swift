@@ -49,11 +49,6 @@ struct SemanticSurface: Equatable {
     var isWindowRole: Bool { role == kAXWindowRole }
 }
 
-enum WindowAdmissionEvidence: Equatable {
-    case discovery
-    case attention
-}
-
 enum WindowAdmissionReason: String, Equatable {
     case invalidWindowId
     case attachedSurface
@@ -112,7 +107,7 @@ enum WindowAdmissionResolver {
     }
 
     static func resolve(_ physical: PhysicalSurface, _ semantic: SemanticSurface?,
-                        evidence: WindowAdmissionEvidence = .discovery,
+                        evidence: AdmissionEvidence = .discovery,
                         describedSiblings: [PhysicalSurface] = []) -> SwitchDestinationDecision {
         guard physical.wid != 0 else { return .reject(.invalidWindowId) }
         guard physical.parentWid == 0 else { return .represent(parentWid: physical.parentWid, .attachedSurface) }

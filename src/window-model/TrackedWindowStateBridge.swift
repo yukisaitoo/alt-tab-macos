@@ -1,6 +1,6 @@
 import Cocoa
 
-/// The IO seam between the live model (`Windows.list` / `Window` objects / `TabGroups` / the pending sets)
+/// The IO seam between the live model (`Windows.list` / `Window` objects / `TabGroups` / the held set)
 /// and the pure `WindowEventReducer`: SNAPSHOT the live model into a `TrackedWindowState`, run the reducer, APPLY
 /// the resulting state back onto the live objects, EXECUTE the effects. Runs synchronously on the main
 /// thread, so the snapshot can't race the model.
@@ -89,7 +89,7 @@ class TrackedWindowStateBridge {
 
     /// Builds a FRESH `TrackedWindowState()` per dispatch; reducer memory is parked wholesale as `state.carried` (why
     /// it must be: `TrackedWindowState.Carried`). Everything else is a PROJECTION rebuilt from the live model:
-    /// `Windows.list`, the app list, `TabGroups.table`, the `Windows.*` pending sets, the `Spaces` topology, the
+    /// `Windows.list`, the app list, `TabGroups.table`, the `Windows` held set, the `Spaces` topology, the
     /// frontmost pid.
     static func snapshot() -> TrackedWindowState {
         var state = TrackedWindowState()
@@ -111,9 +111,6 @@ class TrackedWindowStateBridge {
         }
         state.groups = TabGroups.table
         state.held = Windows.windowsHeldVisibleForTab
-        state.recentlyCreated = Windows.recentlyCreatedWindows
-        state.pendingSpaceRemoval = Windows.windowsPendingSpaceRemoval
-        state.pendingFocusPromotion = Windows.windowsPendingFocusPromotion
         state.carried = carried
         state.visibleSpaces = Spaces.visibleSpaces
         state.spaceIndexById = Dictionary(Spaces.idsAndIndexes, uniquingKeysWith: { first, _ in first })
@@ -128,9 +125,6 @@ class TrackedWindowStateBridge {
     static func apply(_ state: TrackedWindowState) {
         TabGroups.replace(state.groups)
         Windows.windowsHeldVisibleForTab = state.held
-        Windows.recentlyCreatedWindows = state.recentlyCreated
-        Windows.windowsPendingSpaceRemoval = state.pendingSpaceRemoval
-        Windows.windowsPendingFocusPromotion = state.pendingFocusPromotion
         carried = state.carried
         Applications.frontmostPid = state.frontmostPid
         // `Windows.byWindowId` is already maintained, so the common row (a tracked window) is an O(1) hit and

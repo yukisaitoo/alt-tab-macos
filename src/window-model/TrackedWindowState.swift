@@ -173,6 +173,15 @@ struct TrackedWindow: Equatable {
         isOnAllSpaces = ids.count > 1
         spaceIsBorrowed = !borrowed.isEmpty
     }
+
+    /// Takes `source`'s Spaces, marked borrowed: an annotation of where this window's tab group is shown, never OS
+    /// evidence about this window.
+    mutating func borrowSpaces(of source: TrackedWindow) {
+        spaceIds = source.spaceIds
+        spaceIndexes = source.spaceIndexes
+        isOnAllSpaces = source.isOnAllSpaces
+        spaceIsBorrowed = !source.spaceIds.isEmpty
+    }
 }
 
 /// The per-app facts the orchestration reads: the kernel-facing `ApplicationState` plus `isActive`, whether
@@ -211,15 +220,15 @@ enum SpaceMembershipObservation: Equatable {
 
 /// The pure, replayable snapshot of the window model — everything the event-handling ORCHESTRATION reads
 /// and writes, lifted off the live object graph (`Windows.list` / `Window` / `TabGroups` statics / the
-/// pending sets on `Windows`) into one value type. `WindowEventReducer` evolves it as
+/// held set on `Windows`) into one value type. `WindowEventReducer` evolves it as
 /// `(TrackedWindowState, ReducerInput) -> [ReducerEffect]`; the adapters (`WindowServerEvents`, `Applications`,
 /// `TabGroups`) shrink to an IO shell that snapshots, reduces, applies, and executes effects. A debug-log
 /// recording then replays as a unit test: fixture = initial state + inputs, assertions = invariants after
 /// every step (see `TestReducerRunner`).
 ///
 /// It holds the window list (in `Windows.list` order — the title-match and geometry
-/// passes are order-sensitive, "first compatible wins"), the app facts, the group registry, the pending
-/// sets the shell keeps on `Windows`, and the Space topology the
+/// passes are order-sensitive, "first compatible wins"), the app facts, the group registry, the held
+/// set the shell keeps on `Windows`, and the Space topology the
 /// decisions read. Plus the DERIVED reads (`isTabbed` / `isPhantom`) and the kernel projections
 /// (`tabWindow` / `windowState`). The live `Window` shares the same implementations (`TrackedWindow.isPhantom`,
 /// `TabGroupsTable`) and `TabGroups` re-picks through `tabWindow`, so live and replayed decisions see
@@ -231,17 +240,6 @@ struct TrackedWindowState: Equatable {
     /// `Windows.windowsHeldVisibleForTab` — SYNTHETIC: a just-backgrounded tab kept visible through the
     /// new-tab discovery gap
     var held = Set<CGWindowID>()
-    /// `Windows.recentlyCreatedWindows` — wids flagged brand-new by a WS create event, not yet promoted
-    var recentlyCreated = Set<CGWindowID>()
-    /// `Windows.windowsPendingSpaceRemoval` — wid → the Space a 1326 removed it from while it was still
-    /// UNTRACKED. The SPACE matters, not just the fact: a backgrounding tab leaves its Space and stays nowhere,
-    /// but a window going FULLSCREEN also leaves its old Space — having just joined a new one — and must not
-    /// be forced Space-less at discovery, or it goes phantom
-    /// (`testMintedTabThatGoesFullscreenBeforeDiscoveryKeepsItsSpace`).
-    var pendingSpaceRemoval = [CGWindowID: UInt64]()
-    /// `Windows.windowsPendingFocusPromotion` — physical promotion evidence that arrived while the wid was
-    /// still UNTRACKED, kept so discovery can apply the structural repair at the original time.
-    var pendingFocusPromotion = [CGWindowID: FocusPromotion]()
 
     /// Physical promotion evidence held over the discovery gap, in one of two strengths.
     enum FocusPromotion: Equatable {
@@ -291,6 +289,31 @@ struct TrackedWindowState: Equatable {
     /// belongs at the top level, `TrackedWindowStateFieldsTests` will fail until it is classified, because
     /// that is the only thing standing between this class of bug and a green test suite.
     struct Carried: Equatable {
+        /// **Wids the WindowServer said were newly created, rather than existing surfaces shown again.** A create
+        /// event (811) is the only thing that tells the two apart, and the difference decides whether an arrival
+        /// may take the front: a wid that joins the visible Space with no create is a tab switch minting nothing,
+        /// so the user went there, while a wid that was born joins that same Space just by existing. Read as
+        /// attention, that join would front every new window whatever the user was doing, so `discoveryLanded`
+        /// keeps the promotion for a created wid only when it took another window's place. A window that really
+        /// did take keys is fronted by its app's own answer, not from here. Also gates tab-grouping's
+        /// `activeIsNewlyDiscovered`. Cleared on focus, destroy and removal.
+        var recentlyCreated = Set<CGWindowID>()
+        /// wids that got a `windowRemovedFromSpace` (1326) while still UNtracked — the delta was dropped because
+        /// there was no `Window` to apply it to. During a rapid tab burst a new tab backgrounds (loses its Space)
+        /// before its async discovery lands, so discovery would otherwise keep the wrong current-Space default and
+        /// the background tab would show as a separate window until the next show. The reducer's
+        /// `.discoveryLanded` consumes this to record the tab Space-less at discovery. Cleared if the wid is
+        /// re-added to a Space, or on destroy/removal.
+        /// The SPACE matters, not just the fact: a backgrounding tab leaves its Space and stays nowhere,
+        /// but a window going FULLSCREEN also leaves its old Space — having just joined a new one — and must not
+        /// be forced Space-less at discovery, or it goes phantom
+        /// (`testMintedTabThatGoesFullscreenBeforeDiscoveryKeepsItsSpace`).
+        var pendingSpaceRemoval = [CGWindowID: UInt64]()
+        /// wids that received physical promotion evidence (a visible-Space join or an order-in in the front app)
+        /// while still untracked, with the time it happened. `.discoveryLanded` consumes it as structural repair,
+        /// so a rediscovered tab or re-shown window is neither stranded at the back nor wrongly given a front the
+        /// user has since left. Cleared on destroy/removal. See `TrackedWindowState.FocusPromotion`.
+        var pendingFocusPromotion = [CGWindowID: FocusPromotion]()
         /// Windows in no group still wearing a mirrored fullscreen flag, already asked about
         /// (`WindowEventReducer.mirrorActiveTabStateToInactiveTabs`). Rebuilt on every reconcile, so the next one
         /// after the answer clears its flag, it rejoins a group, or it is gone takes it out.

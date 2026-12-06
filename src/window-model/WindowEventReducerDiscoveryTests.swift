@@ -180,8 +180,8 @@ final class WindowEventReducerDiscoveryTests: XCTestCase {
         XCTAssertEqual(Set(state.groups.siblingWids(of: Self.incoming) ?? []), [Self.outgoing, Self.incoming])
         XCTAssertNil(state.carried.pendingHandoverEdge[Self.incoming])
         XCTAssertNil(state.carried.pendingGroupInheritance[Self.incoming])
-        XCTAssertNil(state.pendingFocusPromotion[Self.incoming])
-        XCTAssertFalse(state.recentlyCreated.contains(Self.incoming))
+        XCTAssertNil(state.carried.pendingFocusPromotion[Self.incoming])
+        XCTAssertFalse(state.carried.recentlyCreated.contains(Self.incoming))
     }
 
     /// Attention admits a window whose row is not on screen yet with no Space; that is not a leave, so the
@@ -201,11 +201,11 @@ final class WindowEventReducerDiscoveryTests: XCTestCase {
         reduce(&state, 1.2, .spaceMembershipChanged(wid: 12, spaceId: 1, added: true, now: 1.2, inSpaceTransition: false))
         reduce(&state, 1.21, .spaceMembershipChanged(wid: Self.incoming, spaceId: 1, added: false, now: 1.21,
                                                      inSpaceTransition: false))
-        XCTAssertNotNil(state.pendingFocusPromotion[Self.incoming], "precondition: the tracked leave drained nothing")
+        XCTAssertNotNil(state.carried.pendingFocusPromotion[Self.incoming], "precondition: the tracked leave drained nothing")
         let order = state.window(Self.incoming)?.lastFocusOrder
         landed(&state, 1.5, spaceIds: [])
         XCTAssertEqual(state.window(Self.incoming)?.lastFocusOrder, order)
-        XCTAssertNil(state.pendingFocusPromotion[Self.incoming])
+        XCTAssertNil(state.carried.pendingFocusPromotion[Self.incoming])
         XCTAssertNil(state.carried.pendingHandoverEdge[Self.incoming])
         XCTAssertNil(state.carried.pendingGroupInheritance[Self.incoming])
     }

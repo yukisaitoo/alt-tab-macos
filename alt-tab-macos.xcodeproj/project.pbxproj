@@ -310,6 +310,7 @@
 		F053969C7BDD89880C4FD830 /* QueryIssueOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06F24365FB3F7B7EE494CD1 /* QueryIssueOrder.swift */; };
 		F0E4FFAF854A8DE1AF8DE8B3 /* FocusedWindowReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08312F2F530945EAE6EAA53 /* FocusedWindowReads.swift */; };
 		F02ECB61AA107DC5A8C43ACC /* FlippedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F083556B4227FBA17979ED17 /* FlippedView.swift */; };
+		F05847CE24A62D7D508227D9 /* Locked.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FDA745EB547B60BA9E41A5 /* Locked.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -584,6 +585,7 @@
 		F06F24365FB3F7B7EE494CD1 /* QueryIssueOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryIssueOrder.swift; sourceTree = "<group>"; };
 		F08312F2F530945EAE6EAA53 /* FocusedWindowReads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusedWindowReads.swift; sourceTree = "<group>"; };
 		F083556B4227FBA17979ED17 /* FlippedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlippedView.swift; sourceTree = "<group>"; };
+		F0FDA745EB547B60BA9E41A5 /* Locked.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locked.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -616,6 +618,7 @@
 				5CC018000000000000000100 /* CoalescedWork.swift */,
 				5EA8E110000000000000F201 /* SchedulingPolicy.swift */,
 				5EA8E110000000000000F211 /* SchedulingPolicyTests.swift */,
+				F0FDA745EB547B60BA9E41A5 /* Locked.swift */,
 			);
 			path = util;
 			sourceTree = "<group>";
@@ -1431,6 +1434,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F05847CE24A62D7D508227D9 /* Locked.swift in Sources */,
 				F02ECB61AA107DC5A8C43ACC /* FlippedView.swift in Sources */,
 				F0E4FFAF854A8DE1AF8DE8B3 /* FocusedWindowReads.swift in Sources */,
 				F0642DF916F15DB34AA192CD /* QueryIssueOrder.swift in Sources */,

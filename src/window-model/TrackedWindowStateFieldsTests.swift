@@ -24,8 +24,7 @@ final class TrackedWindowStateFieldsTests: XCTestCase {
     /// it back in `apply()` only if the reducer mutates it and the live model owns the result (`apps`,
     /// `visibleSpaces` and `spaceIndexById` are snapshot-only).
     private static let projections: Set<String> = [
-        "windows", "apps", "groups", "held", "recentlyCreated", "pendingSpaceRemoval", "pendingFocusPromotion",
-        "visibleSpaces", "spaceIndexById", "frontmostPid",
+        "windows", "apps", "groups", "held", "visibleSpaces", "spaceIndexById", "frontmostPid",
     ]
 
     /// Stamped fresh per dispatch, on purpose.

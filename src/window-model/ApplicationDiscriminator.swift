@@ -1,6 +1,6 @@
 class ApplicationDiscriminator {
     static func isActualApplication(_ processIdentifier: pid_t, _ bundleIdentifier: String?,
-                                    evidence: ApplicationAdmissionEvidence = .discovery) -> Bool {
+                                    evidence: AdmissionEvidence = .discovery) -> Bool {
         let isZombie = processIdentifier.isZombie()
         let isWindowManager = bundleIdentifier == ApplicationAdmissionResolver.windowManagerBundleId
         // either fact alone refuses the process, so neither pays the process-type IPC below

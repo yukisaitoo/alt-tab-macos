@@ -65,7 +65,7 @@ class Window {
     var axUiElement: AXUIElement?
     /// Behavioral evidence is independent from AX availability. Once exact attention names this destination,
     /// later semantic refreshes may refine it but cannot pretend the interaction did not happen.
-    var admissionEvidence: WindowAdmissionEvidence
+    var admissionEvidence: AdmissionEvidence
     var semanticSurface: SemanticSurface?
     var application: Application
     var rowIndex: Int?
@@ -93,7 +93,7 @@ class Window {
     }
 
     /// `axUiElement` is optional for an exact-attention destination whose app has not answered yet.
-    init(_ axUiElement: AXUIElement?, _ application: Application, _ wid: CGWindowID, _ title: String?, _ isFullscreen: Bool, _ isMinimized: Bool, _ position: CGPoint?, _ size: CGSize?, _ axStatus: AxSemanticStatus, _ admissionEvidence: WindowAdmissionEvidence) {
+    init(_ axUiElement: AXUIElement?, _ application: Application, _ wid: CGWindowID, _ title: String?, _ isFullscreen: Bool, _ isMinimized: Bool, _ position: CGPoint?, _ size: CGSize?, _ axStatus: AxSemanticStatus, _ admissionEvidence: AdmissionEvidence) {
         tracked = TrackedWindow(id: "wid-\(wid)", wid: wid, pid: application.pid,
             spaceIds: [CGSSpaceID.max], spaceIndexes: [SpaceIndex.max])
         self.axUiElement = axUiElement

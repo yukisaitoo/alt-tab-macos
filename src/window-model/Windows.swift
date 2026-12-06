@@ -3,26 +3,6 @@ import Cocoa
 class Windows {
     static var list = [Window]()
     private(set) static var byWindowId = [CGWindowID: Window]()
-    /// wids that received physical promotion evidence (a visible-Space join or an order-in in the front app)
-    /// while still untracked, with the time it happened. `.discoveryLanded` consumes it as structural repair,
-    /// so a rediscovered tab or re-shown window is neither stranded at the back nor wrongly given a front the
-    /// user has since left. Cleared on destroy/removal. See `TrackedWindowState.FocusPromotion`.
-    static var windowsPendingFocusPromotion = [CGWindowID: TrackedWindowState.FocusPromotion]()
-    /// **Wids the WindowServer said were newly created, rather than existing surfaces shown again.** A create
-    /// event (811) is the only thing that tells the two apart, and the difference decides whether an arrival
-    /// may take the front: a wid that joins the visible Space with no create is a tab switch minting nothing,
-    /// so the user went there, while a wid that was born joins that same Space just by existing. Read as
-    /// attention, that join would front every new window whatever the user was doing, so `discoveryLanded`
-    /// keeps the promotion for a created wid only when it took another window's place. A window that really
-    /// did take keys is fronted by its app's own answer, not from here. Also gates tab-grouping's `activeIsNewlyDiscovered`. Cleared on focus, destroy and removal.
-    static var recentlyCreatedWindows = Set<CGWindowID>()
-    /// wids that got a `windowRemovedFromSpace` (1326) while still UNtracked — the delta was dropped because
-    /// there was no `Window` to apply it to. During a rapid tab burst a new tab backgrounds (loses its Space)
-    /// before its async discovery lands, so discovery would otherwise keep the wrong current-Space default and
-    /// the background tab would show as a separate window until the next show. The reducer's
-    /// `.discoveryLanded` consumes this to record the tab Space-less at discovery. Cleared if the wid is
-    /// re-added to a Space, or on destroy/removal.
-    static var windowsPendingSpaceRemoval = [CGWindowID: UInt64]()
     /// wids of tabs that just backgrounded (Space-less) as a new tab took over, kept visible through the
     /// ~250ms until the new tab is discovered and groups them — so the group never drops to zero tiles (the
     /// "window vanishes → app icon → window" gap). The derived `Window.isPhantom` reports a held wid
@@ -368,8 +348,8 @@ class Windows {
         if let wid = window.cgWindowId {
             byWindowId[wid] = window
             WindowServerEvents.subscribe(wid)
-            // The new-window MRU promotion (consuming `windowsPendingFocusPromotion` /
-            // `recentlyCreatedWindows`) is the reducer's `.discoveryLanded` branch.
+            // The new-window MRU promotion (consuming `pendingFocusPromotion` /
+            // `recentlyCreated`) is the reducer's `.discoveryLanded` branch.
         }
         TileGrid.growPoolToCoverWindows()
     }
@@ -453,9 +433,9 @@ class Windows {
                 Applications.invalidateWindowStateReads([wid])
                 AxObserverRegistry.noteTrackedElement(pid: w.application.pid, wid: wid, element: nil)
                 byWindowId.removeValue(forKey: wid)
-                windowsPendingFocusPromotion.removeValue(forKey: wid)
-                recentlyCreatedWindows.remove(wid)
-                windowsPendingSpaceRemoval.removeValue(forKey: wid)
+                TrackedWindowStateBridge.carried.pendingFocusPromotion.removeValue(forKey: wid)
+                TrackedWindowStateBridge.carried.recentlyCreated.remove(wid)
+                TrackedWindowStateBridge.carried.pendingSpaceRemoval.removeValue(forKey: wid)
                 windowsHeldVisibleForTab.remove(wid)
                 TrackedWindowStateBridge.carried.pendingHandoverEdge.removeValue(forKey: wid)
                 TrackedWindowStateBridge.carried.pendingGroupInheritance.removeValue(forKey: wid)
