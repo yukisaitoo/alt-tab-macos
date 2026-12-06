@@ -236,13 +236,15 @@ class TileView: FlippedView {
         assignIfDifferent(label, \.frame.size.width, frame.width - Appearance.edgeInsetsSize - titleLeading)
     }
 
-    /// Where the title starts: after the window buttons and the icon on a window's tile, at the edge on a windowless
-    /// app's (no buttons, no small icon).
+    /// Where the title starts: after the buttons the window offers and the icon on a window's tile, at the edge on a
+    /// windowless app's (no buttons, no small icon).
     private var titleLeading: CGFloat {
         let edge = Appearance.edgeInsetsSize
         guard !isWindowless else { return edge }
-        return edge + NativeLook.windowButtonsWidth + NativeLook.windowButtonsGap + appIcon.frame.width + Appearance.appIconLabelSpacing
+        return edge + buttonsWidth + appIcon.frame.width + Appearance.appIconLabelSpacing
     }
+
+    private var buttonsWidth: CGFloat { window_.map { TileOverView.buttonsWidth($0) } ?? 0 }
 
     /// Where a thumbnail goes: under the title row, across the tile.
     private var previewArea: CGRect {
@@ -259,14 +261,14 @@ class TileView: FlippedView {
         return CGPoint(x: edge, y: edge + ((Self.titleRowHeight - TrafficLightButton.size) / 2).rounded())
     }
 
-    /// One row at the top, like a window's title bar: close / minimize / fullscreen, the app icon, the title. The
+    /// One row at the top, like a window's title bar: the buttons the window offers, the app icon, the title. The
     /// thumbnail under it. An icon standing in for a thumbnail is centred in the preview area; a windowless app's,
     /// which has no buttons and usually no title, in the whole tile.
     private func updatePositions() {
         let edgeInsets = Appearance.edgeInsetsSize
         let labelHeight = TilesView.labelHeight
         let rowHeight = Self.titleRowHeight
-        let iconX = edgeInsets + NativeLook.windowButtonsWidth + NativeLook.windowButtonsGap
+        let iconX = edgeInsets + buttonsWidth
         assignIfDifferent(appIcon, \.frame.origin, NSPoint(x: iconX, y: edgeInsets + ((rowHeight - appIcon.frame.height) / 2).rounded()))
         assignIfDifferent(label, \.frame.origin, NSPoint(x: titleLeading, y: edgeInsets + ((rowHeight - labelHeight) / 2).rounded()))
         let area = previewArea

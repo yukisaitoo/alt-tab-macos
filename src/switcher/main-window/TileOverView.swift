@@ -120,12 +120,22 @@ class TileOverView: FlippedView {
         }
     }
 
-    /// Where each of `buttonTypes` goes, in a row from `anchor`'s top-left, or nil when the window can't take that
-    /// action. Slots stay fixed, so a missing button leaves a gap rather than moving the others.
+    /// Where each of `buttonTypes` goes, or nil when the window doesn't offer it. The offered ones sit side by side
+    /// from `anchor`'s top-left in their usual order, so a missing button leaves no gap.
     static func buttonOrigins(_ window: Window, anchor: CGPoint) -> [CGPoint?] {
-        buttonTypes.enumerated().map { i, type in
-            window.offers(type) ? CGPoint(x: anchor.x + CGFloat(i) * (TrafficLightButton.size + TrafficLightButton.spacing), y: anchor.y) : nil
+        var slot = 0
+        return buttonTypes.map { type in
+            guard window.offers(type) else { return nil }
+            defer { slot += 1 }
+            return CGPoint(x: anchor.x + CGFloat(slot) * (TrafficLightButton.size + TrafficLightButton.spacing), y: anchor.y)
         }
+    }
+
+    /// The width the offered buttons take in the title row, with the gap after them; zero when there are none.
+    static func buttonsWidth(_ window: Window) -> CGFloat {
+        let count = CGFloat(buttonTypes.filter { window.offers($0) }.count)
+        guard count > 0 else { return 0 }
+        return count * TrafficLightButton.size + (count - 1) * TrafficLightButton.spacing + NativeLook.windowButtonsGap
     }
 
     func hideWindowControls() {
