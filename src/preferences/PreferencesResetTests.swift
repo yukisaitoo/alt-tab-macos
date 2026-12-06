@@ -21,19 +21,23 @@ final class PreferencesResetTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "exceptions"))
     }
 
-    func testMarkersSurvive() {
-        defaults.set("true", forKey: "settingsWindowShownOnFirstLaunch")
+    func testTheScreenRecordingSkipSurvives() {
         defaults.set("true", forKey: "screenRecordingPermissionSkipped")
         PreferencesReset.resetAll(defaults, domain: domain)
-        XCTAssertEqual(defaults.string(forKey: "settingsWindowShownOnFirstLaunch"), "true")
         XCTAssertEqual(defaults.string(forKey: "screenRecordingPermissionSkipped"), "true")
     }
 
+    func testTheFirstLaunchMarkerIsWipedSoSettingsReopens() {
+        defaults.set("true", forKey: "settingsWindowShownOnFirstLaunch")
+        PreferencesReset.resetAll(defaults, domain: domain)
+        XCTAssertNil(defaults.object(forKey: "settingsWindowShownOnFirstLaunch"))
+    }
+
     func testAMarkerNeverSetStaysUnset() {
-        defaults.register(defaults: ["settingsWindowShownOnFirstLaunch": "false"])
+        defaults.register(defaults: ["screenRecordingPermissionSkipped": "false"])
         defaults.set("2", forKey: "appearanceSize")
         PreferencesReset.resetAll(defaults, domain: domain)
         let saved = defaults.persistentDomain(forName: domain) ?? [:]
-        XCTAssertNil(saved["settingsWindowShownOnFirstLaunch"])
+        XCTAssertNil(saved["screenRecordingPermissionSkipped"])
     }
 }

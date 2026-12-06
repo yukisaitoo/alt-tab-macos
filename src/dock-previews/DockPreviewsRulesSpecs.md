@@ -13,7 +13,8 @@ functions, so they are testable without the Dock. The shell's behaviour is liste
   switcher is open.
 - The item maps to a tracked app by bundle path, so two copies of one app (Xcode and Xcode-beta) each show their
   own windows, then by bundle id (some apps run from a different path than the Dock's URL). With several
-  processes of one path, the first wins. An app launched under 250ms ago is not tracked yet; the next hover
+  processes of one path, the first wins, even when each has its own Dock icon: the Dock's accessibility item
+  carries no process id, so nothing ties an icon to one of them. An app launched under 250ms ago is not tracked yet; the next hover
   finds it.
 - The read is ignored when the pointer is no longer on the item (8pt slop), when the app is already shown
   (the Dock repeats its notification), or when the app is dismissed (below).

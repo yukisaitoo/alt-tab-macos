@@ -1,9 +1,9 @@
 import Foundation
 
-/// "Reset all settings" (see `PreferencesResetSpecs.md`): wipes the preferences domain but keeps the markers of what
-/// the user already went through, so the restart doesn't replay it.
+/// "Reset all settings" (see `PreferencesResetSpecs.md`): wipes the preferences domain but keeps the declined Screen
+/// Recording permission, so the restart doesn't ask for it again.
 enum PreferencesReset {
-    static let keptKeys = ["settingsWindowShownOnFirstLaunch", "screenRecordingPermissionSkipped"]
+    static let keptKeys = ["screenRecordingPermissionSkipped"]
 
     /// Reads the saved domain, not `object(forKey:)`, which would also return registered defaults and write them back.
     static func resetAll(_ defaults: UserDefaults, domain: String) {

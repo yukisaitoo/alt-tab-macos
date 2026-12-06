@@ -1326,7 +1326,6 @@ enum WindowEventReducer {
             effects.append(.log("standalone #\(wid) peer=\(siblingWid.map { "#\($0)" } ?? "none") "
                 + "members=[\(standaloneSplitFacts(state, wid: wid))]"))
             if let siblingWid {
-                effects.append(.queryWindowServerState(wids: [wid, siblingWid]))
                 effects.append(.scheduleStandaloneTabCheck(wid: wid, siblingWid: siblingWid, attempt: 0))
             }
         }

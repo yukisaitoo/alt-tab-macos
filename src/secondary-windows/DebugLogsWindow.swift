@@ -22,6 +22,10 @@ class DebugLogsWindow: NSPanel {
     private static let logFont = NSFont.userFixedPitchFont(ofSize: 11)!
     private static let levels: [LogLevel] = [.debug, .info, .warning, .error]
     private static let defaultAttrs: [NSAttributedString.Key: Any] = [.font: logFont, .foregroundColor: NSColor.labelColor]
+    /// Lines kept while the window is open. A trim rebuilds the whole text, so it waits for `trimSlack` extra lines,
+    /// and it waits while the reader is scrolled up, where dropping lines above would shift what they are reading.
+    private static let maxEntries = 10_000
+    private static let trimSlack = 2_000
 
     convenience init() {
         self.init(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
@@ -193,6 +197,11 @@ class DebugLogsWindow: NSPanel {
     private func appendEntry(_ level: LogLevel, _ message: String, _ generation: Int) {
         guard isListening, generation == tapGeneration else { return }
         entries.append((level, message))
+        if isAutoScrolling, entries.count > Self.maxEntries + Self.trimSlack {
+            entries.removeFirst(entries.count - Self.maxEntries)
+            rebuildText()
+            return
+        }
         guard shouldShowEntry(level, message) else { return }
         let prefix = (textView.textStorage?.length ?? 0) == 0 ? "" : "\n"
         textView.textStorage?.append(attributedLine(prefix + message, level))
