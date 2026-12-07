@@ -10,7 +10,7 @@ enum ShortcutActions {
         ("minDeminWindowShortcut", NSLocalizedString("Minimize or restore window", comment: "")),
         ("toggleFullscreenWindowShortcut", NSLocalizedString("Enter or exit fullscreen", comment: "")),
         ("hideShowAppShortcut", NSLocalizedString("Hide or show app", comment: "")),
-        ("forceQuitAppShortcut", NSLocalizedString("Force quit app", comment: "")),
+        ("quitAppShortcut", NSLocalizedString("Quit app", comment: "")),
     ]
 
     static func execute(_ id: String) {
@@ -26,19 +26,54 @@ enum ShortcutActions {
             case "minDeminWindowShortcut": onSelectedWindow { $0.minDemin() }
             case "toggleFullscreenWindowShortcut": onSelectedWindow { $0.toggleFullscreen() }
             case "hideShowAppShortcut": onSelectedWindow { $0.application.hideOrShow() }
-            case "forceQuitAppShortcut": forceQuitSelectedApp()
+            case "quitAppShortcut": quitSelectedApp()
             default: break
         }
     }
 
-    /// `forceTerminate` kills the process: the app gets no chance to save or to refuse. It returns false when the
-    /// process isn't ours to kill.
-    private static func forceQuitSelectedApp() {
-        guard let app = SwitcherSelection.selectedWindow()?.application else { return }
-        switch ForceQuitPolicy.action(isARepeat: ShortcutBinding.lastEventIsARepeat, isOwnProcess: app.pid == getpid()) {
+    /// Only a press that would quit or kill needs to know whether macOS restarts the app, and finding out reads
+    /// launchd's job files: 36ms for 493 files, measured, so off main. Not through `BackgroundWork.addCommand`:
+    /// a hung app's commands hold its slots there for seconds, and a hung app is what the kill is for.
+    private static func quitSelectedApp() {
+        guard let session = SwitcherSession.current, let app = SwitcherSelection.selectedWindow()?.application else { return }
+        let (pid, runningApplication, isARepeat) = (app.pid, app.runningApplication, ShortcutBinding.lastEventIsARepeat)
+        let decide = { (isRestartedByMacos: Bool) in
+            QuitPolicy.action(isARepeat: isARepeat, isOwnProcess: pid == getpid(), isRestartedByMacos: isRestartedByMacos,
+                secondsSinceQuitRequest: session.quitRequest.flatMap { $0.pid == pid ? ProcessInfo.processInfo.systemUptime - $0.at : nil })
+        }
+        let withoutLookup = decide(false)
+        guard withoutLookup == .quit || withoutLookup == .kill else { return quit(withoutLookup, pid, session) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let isRestartedByMacos = runningApplication.executableURL.map { launchdRestarts($0.path) } ?? false
+            DispatchQueue.main.async {
+                guard SwitcherSession.current === session, SwitcherSelection.selectedWindow()?.application.pid == pid else { return }
+                quit(decide(isRestartedByMacos), pid, session)
+            }
+        }
+    }
+
+    /// `terminate` and `forceTerminate` return false when the request could not be sent, as for a process that
+    /// isn't ours to signal.
+    private static func quit(_ action: QuitPolicy.Action, _ pid: pid_t, _ session: SwitcherSession) {
+        switch action {
             case .nothing: break
-            case .quitNormally: App.shared.terminate(nil)
+            case .quitOwnProcess: App.shared.terminate(nil)
+            case .refuse: NSSound.beep()
+            case .quit:
+                session.quitRequest = (pid, ProcessInfo.processInfo.systemUptime)
+                onSelectedWindow { if !$0.application.runningApplication.terminate() { NSSound.beep() } }
             case .kill: onSelectedWindow { if !$0.application.runningApplication.forceTerminate() { NSSound.beep() } }
+        }
+    }
+
+    /// Whether one of the user session's launchd job files keeps this program alive; see `QuitPolicy.restartsAfterKill`.
+    private static func launchdRestarts(_ executablePath: String) -> Bool {
+        ["/System/Library/LaunchAgents", "/Library/LaunchAgents", NSHomeDirectory() + "/Library/LaunchAgents"].contains { folder in
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).contains { name in
+                guard name.hasSuffix(".plist"), let data = FileManager.default.contents(atPath: folder + "/" + name),
+                      let job = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { return false }
+                return QuitPolicy.restartsAfterKill(job, executablePath: executablePath)
+            }
         }
     }
 

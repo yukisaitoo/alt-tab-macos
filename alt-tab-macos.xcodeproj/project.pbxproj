@@ -311,9 +311,9 @@
 		F0E4FFAF854A8DE1AF8DE8B3 /* FocusedWindowReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08312F2F530945EAE6EAA53 /* FocusedWindowReads.swift */; };
 		F02ECB61AA107DC5A8C43ACC /* FlippedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F083556B4227FBA17979ED17 /* FlippedView.swift */; };
 		F05847CE24A62D7D508227D9 /* Locked.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FDA745EB547B60BA9E41A5 /* Locked.swift */; };
-		F05F46A9843099E9E4B1EB3C /* ForceQuitPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E35476AD37146A6ADC624E /* ForceQuitPolicy.swift */; };
-		F0EF2B7490DD72EE29BB53CF /* ForceQuitPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E35476AD37146A6ADC624E /* ForceQuitPolicy.swift */; };
-		F0CDB05606707D73223F9A21 /* ForceQuitPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F021245F3293E11DFD7B7B3E /* ForceQuitPolicyTests.swift */; };
+		F029E37B816C098EA31A7711 /* QuitPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A5932DEE762CC949472AD9 /* QuitPolicy.swift */; };
+		F087FB4C941407973B40D468 /* QuitPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A5932DEE762CC949472AD9 /* QuitPolicy.swift */; };
+		F0173BC76B84B7A62C388AFB /* QuitPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0554D593FAD71BDFC19D112 /* QuitPolicyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -589,8 +589,8 @@
 		F08312F2F530945EAE6EAA53 /* FocusedWindowReads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusedWindowReads.swift; sourceTree = "<group>"; };
 		F083556B4227FBA17979ED17 /* FlippedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlippedView.swift; sourceTree = "<group>"; };
 		F0FDA745EB547B60BA9E41A5 /* Locked.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locked.swift; sourceTree = "<group>"; };
-		F0E35476AD37146A6ADC624E /* ForceQuitPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceQuitPolicy.swift; sourceTree = "<group>"; };
-		F021245F3293E11DFD7B7B3E /* ForceQuitPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceQuitPolicyTests.swift; sourceTree = "<group>"; };
+		F0A5932DEE762CC949472AD9 /* QuitPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuitPolicy.swift; sourceTree = "<group>"; };
+		F0554D593FAD71BDFC19D112 /* QuitPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuitPolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -842,8 +842,8 @@
 				F0E08375F0FFF36EBA547AEB /* ShortcutDispatchTests.swift */,
 				F083151DAF2BAE71BC0F70E4 /* NativeHotkeyResolverTests.swift */,
 				F068C3AA2F333932865DD55C /* ShortcutModifierResolverTests.swift */,
-				F0E35476AD37146A6ADC624E /* ForceQuitPolicy.swift */,
-				F021245F3293E11DFD7B7B3E /* ForceQuitPolicyTests.swift */,
+				F0A5932DEE762CC949472AD9 /* QuitPolicy.swift */,
+				F0554D593FAD71BDFC19D112 /* QuitPolicyTests.swift */,
 			);
 			path = switcher;
 			sourceTree = "<group>";
@@ -1306,8 +1306,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F0CDB05606707D73223F9A21 /* ForceQuitPolicyTests.swift in Sources */,
-				F0EF2B7490DD72EE29BB53CF /* ForceQuitPolicy.swift in Sources */,
+				F0173BC76B84B7A62C388AFB /* QuitPolicyTests.swift in Sources */,
+				F087FB4C941407973B40D468 /* QuitPolicy.swift in Sources */,
 				F053969C7BDD89880C4FD830 /* QueryIssueOrder.swift in Sources */,
 				F03827EB6988CF580FD28142 /* ShortcutModifierResolverTests.swift in Sources */,
 				F00FB749D332E9BA57A74E98 /* NativeHotkeyResolverTests.swift in Sources */,
@@ -1443,7 +1443,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F05F46A9843099E9E4B1EB3C /* ForceQuitPolicy.swift in Sources */,
+				F029E37B816C098EA31A7711 /* QuitPolicy.swift in Sources */,
 				F05847CE24A62D7D508227D9 /* Locked.swift in Sources */,
 				F02ECB61AA107DC5A8C43ACC /* FlippedView.swift in Sources */,
 				F0E4FFAF854A8DE1AF8DE8B3 /* FocusedWindowReads.swift in Sources */,

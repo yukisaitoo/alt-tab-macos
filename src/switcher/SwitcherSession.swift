@@ -39,4 +39,6 @@ final class SwitcherSession {
     /// Set by a shortcut action on the selected window; see `SelectionRemovalFallback`. Any selection move
     /// the user makes afterwards supersedes it.
     var removalFallback: SelectionRemovalFallback?
+    /// The app the quit shortcut last asked to quit, and the `systemUptime` it asked at (`QuitPolicy.action`).
+    var quitRequest: (pid: pid_t, at: TimeInterval)?
 }

@@ -28,7 +28,7 @@ selection refresh chooses a visible replacement and updates the target even when
 2. **No target yet, or the user has not moved the selection** (`selectedTarget == nil` or
    `!userPickedSelection`) → "from scratch" initial pick.
 3. **Target still present** → follow it to its new index (`selectAt`).
-4. **Target gone after a shortcut action** (close, minimize, hide app, force quit app, fullscreen) → the heir recorded at the
+4. **Target gone after a shortcut action** (close, minimize, hide app, quit app, fullscreen) → the heir recorded at the
    press: after closing a native tab, a sibling tab that was hidden (the same window, now drawn by another
    tab); then the next drawn window, then the previous ones. Closing the frontmost window `[A1, A2, B]` makes
    the app focus A2, before or after the removal lands; following ids ends on B if the focus arrives first

@@ -197,11 +197,8 @@ class Application: NSObject {
         Switcher.refreshOpenUiAfterExternalEvent([])
     }
 
+    /// `hide` and `unhide` return false when the request could not be sent.
     func hideOrShow() {
-        if runningApplication.isHidden {
-            runningApplication.unhide()
-        } else {
-            runningApplication.hide()
-        }
+        if !(runningApplication.isHidden ? runningApplication.unhide() : runningApplication.hide()) { NSSound.beep() }
     }
 }
